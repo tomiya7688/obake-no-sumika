@@ -90,5 +90,9 @@ func parse(raw: Variant, room_size: Vector2i) -> Array:
 			if not error.is_empty():
 				return []
 		definition.behavior_weights = weights
+		var carry: Variant = item.get("carry_style", "hands")
+		if not carry is String or carry not in ["hands", "mouth"]:
+			return fail("carry_style must be hands or mouth")
+		definition.carry_style = carry
 		results.append(definition)
 	return results

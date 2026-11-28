@@ -120,7 +120,9 @@ func run_tests() -> void:
 		if controller.phase != "object_move":
 			break
 	check(waiting_still and silent and controller.phase == "object_pause", "Move completes before take or speech and only the selected actor moves")
-	check(device.visible and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18)), "Take executes beside the selected actor after arrival")
+	var maru = pair[1]
+	check(device.visible and device.holder == maru and maru.carry_style == "mouth" and device.position == maru.position + Vector2(maru.facing * maru.half_size.x * 0.3, maru.half_size.y * 0.4), "Maru, who has no hands, holds the taken object at the mouth")
+	check(device.draw_position() == maru.draw_position() + maru.carry_offset(), "A held object floats together with its holder")
 	for frame in 24:
 		advance(pair, controller)
 	check(controller.phase == "object_pause" and controller.step_index == 2, "Object action has a visible pause before advancing")
@@ -147,9 +149,11 @@ func run_tests() -> void:
 	controller = Controller.new(pair, both_cards.cards, 145, [device])
 	controller.start(pair[1])
 	check(until_phase(pair, controller, "object_move") and pair[0].target != null and pair[1].target != null and is_equal_approx(absf(pair[0].target.x - pair[1].target.x), 108), "Both moves use two separated destinations")
-	check(until_phase(pair, controller, "object_pause") and device.position.x == roundf(pair[1].position.x + pair[1].facing * 42), "Both take places one object using the initiator, matching Python")
+	check(until_phase(pair, controller, "object_pause") and device.holder == pair[1], "Both take gives one object to the initiator")
 	controller.cancel()
 	check(controller.phase == "idle" and controller.movers.is_empty() and pair[0].target == null and pair[1].target == null and device.visible, "Cancel releases navigation; already applied object changes are not rolled back")
+	check(device.holder == null and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18)), "Cancel puts the held object down beside its holder")
+	check_holding()
 	pair = make_pair()
 	controller = Controller.new(pair, both_cards.cards, 145, [device])
 	var visible_destination := device.position
@@ -180,7 +184,7 @@ func run_tests() -> void:
 	game.conversations.start(game.ghosts[0])
 	until_phase(game.ghosts, game.conversations, "talk")
 	game.refresh_views()
-	check(scene_device.visible and game.object_views.back().visible and game.object_views.back().position == scene_device.position and game.bubbles[1].visible, "Scene renders taken object and subsequent dialogue from the same models")
+	check(scene_device.visible and game.object_views.back().visible and game.object_views.back().position == scene_device.draw_position() and game.bubbles[1].visible, "Scene renders taken object and subsequent dialogue from the same models")
 	var output: String = game.option("screenshot")
 	if not output.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
@@ -192,6 +196,36 @@ func run_tests() -> void:
 	check(not game.object_views.back().visible, "Put removes the sprite from screen")
 	game.free()
 	finish()
+
+
+func check_holding() -> void:
+	var pair := make_pair()
+	var kadoka = pair[0]
+	var maru = pair[1]
+	var first := ObjectModel.new({"id": "first", "tag": "first", "x": 400, "y": 300, "width": 24})
+	var second := ObjectModel.new({"id": "second", "tag": "second", "x": 500, "y": 300, "width": 24})
+	first.hold(kadoka)
+	check(kadoka.carry_style == "hands" and first.position == kadoka.position + Vector2(kadoka.facing * kadoka.half_size.x * 0.85, kadoka.half_size.y * 0.25), "Kadoka holds at the short hand beside the body")
+	var hand: Vector2 = kadoka.carry_offset()
+	var mouth: Vector2 = maru.carry_offset()
+	check(absf(hand.x) > absf(mouth.x) and hand.y < mouth.y, "Hands hold farther out and higher than the mouth")
+	kadoka.position += Vector2(30, -10)
+	kadoka.facing *= -1
+	first.follow()
+	check(first.position == kadoka.position + kadoka.carry_offset() and signf(kadoka.carry_offset().x) == kadoka.facing, "A held object follows movement and facing")
+	var cards := Deck.parse([{"steps": [{"type": "take", "actor": "kadoka", "tag": "first"}, {"type": "take", "actor": "kadoka", "tag": "second"}, {"type": "say", "speaker": "kadoka", "text": "ひとつだけ"}, {"type": "put", "actor": "kadoka", "tag": "second"}, {"type": "say", "speaker": "kadoka", "text": "おしまい"}]}])
+	var controller := Controller.new(pair, cards.cards, 145, [first, second])
+	first.release()
+	controller.start(kadoka)
+	check(until_phase(pair, controller, "talk") and second.holder == kadoka and first.holder == null and first.visible, "Taking a second object puts the first one down")
+	var followed := true
+	for frame in 1800:
+		advance(pair, controller)
+		if second.holder != null:
+			followed = followed and second.position == kadoka.position + kadoka.carry_offset()
+		if controller.completed_count == 1:
+			break
+	check(followed and second.holder == null and not second.visible, "The object stays with the holder until it is put away")
 
 
 func finish() -> void:

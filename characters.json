@@ -21,7 +21,8 @@
         "dash": 2,
         "seek_talk": 2,
         "water_stop": 3
-      }
+      },
+      "carry_style": "hands"
     },
     {
       "id": "maru",
@@ -43,7 +44,8 @@
         "dash": 4,
         "seek_talk": 3,
         "water_stop": 2
-      }
+      },
+      "carry_style": "mouth"
     }
   ]
 }

@@ -155,7 +155,7 @@ func run_tests() -> void:
 				if seen.is_empty() or seen.back() != ghost.talk_text:
 					seen.append(ghost.talk_text)
 		if controller.events.phase == "device_flash":
-			saw_flash = device.visible and device.glowing and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18))
+			saw_flash = device.visible and device.glowing and device.holder == pair[1] and device.position == pair[1].position + pair[1].carry_offset()
 			if rng_at_flash.is_empty():
 				rng_at_flash = [pair[0].rng.state, pair[1].rng.state]
 		if controller.phase == "event" and not rng_at_flash.is_empty():

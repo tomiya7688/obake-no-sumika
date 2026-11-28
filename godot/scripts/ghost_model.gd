@@ -7,6 +7,7 @@ var display_name: String
 var native_facing: int
 var personality: float
 var weights: Dictionary
+var carry_style: String
 var rng := RandomNumberGenerator.new()
 var position: Vector2
 var velocity := Vector2.ZERO
@@ -50,6 +51,7 @@ func _init(definition: Dictionary, size: Vector2, movement: Rect2, water_zone: R
 	native_facing = int(definition.native_facing)
 	personality = float(definition.personality)
 	weights = definition.get("behavior_weights", {}).duplicate()
+	carry_style = definition.get("carry_style", "hands")
 	half_size = size * 0.5
 	bounds = movement.grow_individual(-half_size.x, -half_size.y - 7, -half_size.x, -half_size.y - 7)
 	water = water_zone
@@ -245,6 +247,14 @@ func step(delta: float) -> void:
 
 func draw_position() -> Vector2:
 	return position + Vector2(0, sin(elapsed * bob_speed * TAU + bob_phase) * bob_height)
+
+
+# {"責務": "持っている物を置く位置を体の中心からのずれで返す",
+#  "処理": "口でくわえる場合は顔の下寄り、手の場合は体の横の短い手の位置にする",
+#  "引数": [], "戻り値": ["向きを反映したずれ"]}
+func carry_offset() -> Vector2:
+	var ratio := Vector2(0.3, 0.4) if carry_style == "mouth" else Vector2(0.85, 0.25)
+	return Vector2(facing * half_size.x * ratio.x, half_size.y * ratio.y)
 
 
 func snapshot() -> Dictionary:

@@ -18,6 +18,7 @@ CHARACTER_PATH = PROJECT_DIR / "characters.json"
 ROOM_PATH = PROJECT_DIR / "room.json"
 ROOM = RoomRepository(ROOM_PATH).load()
 FACING_LABELS = {"右向き（1）": 1, "左向き（-1）": -1}
+CARRY_LABELS = {"手で持つ": "hands", "口でくわえる": "mouth"}
 
 
 class CharacterEditor:
@@ -46,6 +47,7 @@ class CharacterEditor:
         self.height_var = tk.StringVar()
         self.personality_var = tk.StringVar()
         self.facing_var = tk.StringVar()
+        self.carry_style_var = tk.StringVar()
         self.bubble_y_var = tk.StringVar()
         self.behavior_weights_var = tk.StringVar()
         self.status_var = tk.StringVar(value="キャラクターを選択してください")
@@ -56,6 +58,8 @@ class CharacterEditor:
             self.character_list.selection_set(0)
             self._select_character()
 
+    # {"責務": "一覧・プレビュー・設定欄・ボタンを組み立てる",
+    #  "処理": "最小サイズに収まるようプレビューは一覧の下に置く", "引数": [], "戻り値": []}
     def _build_ui(self) -> None:
         outer = ttk.Frame(self.root, padding=16)
         outer.pack(fill="both", expand=True)
@@ -67,7 +71,7 @@ class CharacterEditor:
         list_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         list_frame.columnconfigure(0, weight=1)
         list_frame.rowconfigure(0, weight=1)
-        self.character_list = tk.Listbox(list_frame, exportselection=False)
+        self.character_list = tk.Listbox(list_frame, exportselection=False, height=6)
         self.character_list.grid(row=0, column=0, sticky="nsew")
         self.character_list.bind("<<ListboxSelect>>", self._select_character)
 
@@ -102,7 +106,16 @@ class CharacterEditor:
             values=list(FACING_LABELS),
         ).grid(row=facing_row, column=1, sticky="ew", pady=5)
 
-        image_row = facing_row + 1
+        carry_row = facing_row + 1
+        ttk.Label(form, text="物の持ち方").grid(row=carry_row, column=0, sticky="w", pady=5)
+        ttk.Combobox(
+            form,
+            state="readonly",
+            textvariable=self.carry_style_var,
+            values=list(CARRY_LABELS),
+        ).grid(row=carry_row, column=1, sticky="ew", pady=5)
+
+        image_row = carry_row + 1
         ttk.Label(form, text="画像").grid(row=image_row, column=0, sticky="w", pady=5)
         image_frame = ttk.Frame(form)
         image_frame.grid(row=image_row, column=1, sticky="ew", pady=5)
@@ -114,12 +127,11 @@ class CharacterEditor:
             row=0, column=1, padx=(6, 0)
         )
 
-        preview_row = image_row + 1
-        self.preview_label = ttk.Label(form, anchor="center")
-        self.preview_label.grid(row=preview_row, column=0, columnspan=2, pady=12)
+        self.preview_label = ttk.Label(list_frame, anchor="center")
+        self.preview_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
         buttons = ttk.Frame(form)
-        buttons.grid(row=preview_row + 1, column=0, columnspan=2, sticky="ew")
+        buttons.grid(row=image_row + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         ttk.Button(buttons, text="変更を反映", command=self._apply_fields).pack(side="left")
         ttk.Button(buttons, text="characters.jsonへ保存", command=self._save).pack(
             side="left", padx=(8, 0)
@@ -152,6 +164,9 @@ class CharacterEditor:
             )
         )
         self.bubble_y_var.set(str(definition.bubble_y_offset))
+        self.carry_style_var.set(
+            next(label for label, value in CARRY_LABELS.items() if value == definition.carry_style)
+        )
         self.behavior_weights_var.set(
             ", ".join(f"{action}={weight:g}" for action, weight in definition.behavior_weights)
         )
@@ -173,6 +188,8 @@ class CharacterEditor:
         self.image_var.set(path.relative_to(PROJECT_DIR).as_posix())
         self._show_preview(path)
 
+    # {"責務": "入力欄から検証済みのキャラクター定義を作る",
+    #  "処理": "各欄を型変換し、リポジトリで検証する", "引数": [], "戻り値": ["キャラクター定義"]}
     def _definition_from_fields(self) -> CharacterDefinition:
         if self.selected_index is None:
             raise ValueError("キャラクターが選択されていません")
@@ -187,6 +204,7 @@ class CharacterEditor:
             native_facing=FACING_LABELS.get(self.facing_var.get(), 1),
             bubble_y_offset=int(self.bubble_y_var.get()),
             behavior_weights=self._behavior_weights_from_text(),
+            carry_style=CARRY_LABELS.get(self.carry_style_var.get(), "hands"),
         )
         self.repository.validate(definition)
         return definition

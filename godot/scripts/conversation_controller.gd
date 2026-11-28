@@ -121,6 +121,9 @@ func align_pair(center: Variant = null) -> void:
 	phase = "align"
 
 
+# {"責務": "会話カードの次の手順を実行する",
+#  "処理": "必要なら再整列し、台詞・移動・取り出し・収納・イベントのいずれかを始める",
+#  "引数": [], "戻り値": []}
 func advance_sequence() -> void:
 	for ghost in ghosts:
 		ghost.talk_text = ""
@@ -164,8 +167,12 @@ func advance_sequence() -> void:
 			phase = "object_move"
 		else:
 			if instruction.type == "take":
-				# As in Python, `both` takes out once using the initiator's side.
-				item.take_out(actors[0].position, actors[0].facing)
+				# 手も口も1個まで。別の物を持っていれば先に置く。
+				for other in objects.values():
+					if other != item and other.holder == actors[0]:
+						other.release()
+				# As in Python, `both` takes out once, by the initiator.
+				item.hold(actors[0])
 			else:
 				item.put_away()
 			phase = "object_pause"
@@ -178,7 +185,12 @@ func advance_sequence() -> void:
 	phase = "talk"
 
 
+# {"責務": "持たれている物を追従させてから会話の進行を1回分進める",
+#  "処理": "追従、待機中の会話開始、イベント、移動期限、各段階の遷移",
+#  "引数": ["経過秒"], "戻り値": []}
 func step(delta: float) -> void:
+	for item in objects.values():
+		item.follow()
 	if phase == "idle":
 		for ghost in ghosts:
 			if ghost.talk_request:
@@ -249,8 +261,12 @@ func step(delta: float) -> void:
 					advance_sequence()
 
 
+# {"責務": "会話を終了・中断して2匹を通常行動へ戻す",
+#  "処理": "イベント片付け、持っている物を置く、拘束と進行状態の解除", "引数": [], "戻り値": []}
 func cancel() -> void:
 	events.cancel()
+	for item in objects.values():
+		item.release()
 	for ghost in ghosts:
 		ghost.conversation_controlled = false
 		ghost.conversation_available = not deck.is_empty()
