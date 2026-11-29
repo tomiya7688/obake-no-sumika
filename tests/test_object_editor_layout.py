@@ -2,6 +2,7 @@ import sys
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tkinter import ttk
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
@@ -51,6 +52,34 @@ class ObjectEditorLayoutTests(unittest.TestCase):
             self.assertGreaterEqual(last_button.winfo_rooty(), canvas.winfo_rooty())
         finally:
             root.destroy()
+
+    def collect_buttons(self, widget: tk.Misc) -> list[ttk.Button]:
+        found: list[ttk.Button] = []
+        for child in widget.winfo_children():
+            if isinstance(child, ttk.Button):
+                found.append(child)
+            found.extend(self.collect_buttons(child))
+        return found
+
+    def check_right_panel_buttons_fit_width(self, width: int, height: int) -> None:
+        root, editor = self.open_editor(width, height)
+        try:
+            panel = editor.library_list.master
+            buttons = self.collect_buttons(panel)
+            self.assertGreaterEqual(len(buttons), 5)
+            for button in buttons:
+                right = button.winfo_rootx() - panel.winfo_rootx() + button.winfo_width()
+                self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth())
+                self.assertLessEqual(
+                    right,
+                    panel.winfo_width(),
+                    f"{button.cget('text')!r} が右パネル({panel.winfo_width()}px)からはみ出しています",
+                )
+        finally:
+            root.destroy()
+
+    def test_right_panel_buttons_fit_width_at_initial_size(self):
+        self.check_right_panel_buttons_fit_width(1380, 860)
 
 
 if __name__ == "__main__":

@@ -322,13 +322,18 @@ class ObjectEditor:
 
         buttons = ttk.Frame(placement)
         buttons.grid(row=4, column=0, sticky="ew")
-        ttk.Button(buttons, text="新しく住処に置く", command=self.add_to_habitat).pack(side="left")
-        ttk.Button(buttons, text="選択中の位置・大きさを更新", command=self.update_placement).pack(
-            side="left", padx=6
-        )
-        ttk.Button(buttons, text="選択中を住処から外す", command=self.delete_placement).pack(
-            side="left"
-        )
+        buttons.columnconfigure(0, weight=1)
+        # 右パネルの幅に入るよう、ボタンは縦に積んで全幅に広げる。
+        for row, (label, command) in enumerate(
+            (
+                ("新しく住処に置く", self.add_to_habitat),
+                ("選択中の位置・大きさを更新", self.update_placement),
+                ("選択中を住処から外す", self.delete_placement),
+            )
+        ):
+            ttk.Button(buttons, text=label, command=command).grid(
+                row=row, column=0, sticky="ew", pady=(0, 4)
+            )
 
         ttk.Label(placement, text="住処に置かれているもの").grid(
             row=5, column=0, sticky="w", pady=(12, 3)
@@ -343,17 +348,18 @@ class ObjectEditor:
         self.library_list = tk.Listbox(placement, height=5, exportselection=False)
         self.library_list.grid(row=8, column=0, sticky="ew")
         library_buttons = ttk.Frame(placement)
-        library_buttons.grid(row=9, column=0, sticky="w", pady=(4, 0))
+        library_buttons.grid(row=9, column=0, sticky="ew", pady=(4, 0))
+        library_buttons.columnconfigure(0, weight=1)
         ttk.Button(
             library_buttons,
             text="選択した画像を住処に挿入",
             command=self.insert_library_object,
-        ).pack(side="left")
+        ).grid(row=0, column=0, sticky="ew", pady=(0, 4))
         ttk.Button(
             library_buttons,
             text="編集キャンバスへ読み込む",
             command=self.load_library_object,
-        ).pack(side="left", padx=6)
+        ).grid(row=1, column=0, sticky="ew")
         ttk.Label(placement, textvariable=self.status_var, style="Status.TLabel").grid(
             row=10, column=0, sticky="w", pady=(8, 0)
         )
