@@ -55,9 +55,13 @@ class ReleaseBuildTests(unittest.TestCase):
             with zipfile.ZipFile(built[f"obake-no-sumika-editors-v{version}.zip"]) as editors:
                 names = editors.namelist()
                 prefix = f"obake-no-sumika-editors-v{version}/"
-                for expected in ("engine_app.py", "conversation_editor.py", "run_editor.bat"):
+                for expected in (
+                    "engine_app.py",
+                    "conversation_editor.py",
+                    "run_editor.bat",
+                    "game.py",
+                ):
                     self.assertIn(prefix + expected, names)
-                self.assertNotIn(prefix + "game.py", names)
 
     def test_sha256sums_match_archives(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,6 +84,27 @@ class ReleaseBuildTests(unittest.TestCase):
             )
             with self.assertRaises(build_release.ReleaseBuildError):
                 build_release.load_manifest(bad)
+
+    def test_extracted_archives_pass_project_validation(self):
+        # 展開しただけの状態で、engine_project.json の参照先が全部そろっていることを確認する
+        with tempfile.TemporaryDirectory() as directory:
+            for archive in self.build(directory):
+                if archive.suffix != ".zip":
+                    continue
+                target = Path(directory) / archive.stem
+                with zipfile.ZipFile(archive) as zf:
+                    zf.extractall(target)
+                project_root = next(target.iterdir())
+                manifest_file = project_root / "engine_project.json"
+                if not manifest_file.exists():
+                    continue
+                raw = json.loads(manifest_file.read_text(encoding="utf-8"))
+                referenced = [raw["entrypoint"], raw["content_manifest"]]
+                referenced += [editor["script"] for editor in raw["editors"]]
+                for name in referenced:
+                    self.assertTrue(
+                        (project_root / name).is_file(), f"{archive.name}: {name} がありません"
+                    )
 
     def test_missing_manifest_entry_fails(self):
         with tempfile.TemporaryDirectory() as directory:

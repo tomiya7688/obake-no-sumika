@@ -26,6 +26,7 @@
       "description": "エディター類（単体で動くよう engine と編集対象データを含む）",
       "include": [
         "engine_app.py",
+        "game.py",
         "engine_project.json",
         "character_editor.py",
         "conversation_editor.py",
