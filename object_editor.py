@@ -248,8 +248,7 @@ class ObjectEditor:
             justify="left",
         ).grid(row=22, column=0, sticky="w", pady=(7, 0))
 
-        placement = ttk.Frame(outer)
-        placement.grid(row=0, column=2, sticky="nsew")
+        placement = self.build_scrollable_panel(outer, column=2)
         placement.columnconfigure(0, weight=1)
         ttk.Label(placement, text="2. おばけの住処に置く", style="Title.TLabel").grid(
             row=0, column=0, sticky="w"
@@ -358,6 +357,52 @@ class ObjectEditor:
         ttk.Label(placement, textvariable=self.status_var, foreground="#475e68").grid(
             row=10, column=0, sticky="w", pady=(8, 0)
         )
+
+    def build_scrollable_panel(self, parent: ttk.Frame, column: int) -> ttk.Frame:
+        """ウィンドウを縮めても全部の部品に届くよう、縦スクロールできる枠を作る。"""
+        host = ttk.Frame(parent)
+        host.grid(row=0, column=column, sticky="nsew")
+        host.columnconfigure(0, weight=1)
+        host.rowconfigure(0, weight=1)
+        canvas = tk.Canvas(host, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(host, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        panel = ttk.Frame(canvas)
+        window = canvas.create_window((0, 0), window=panel, anchor="nw")
+        self.panel_canvas = canvas
+
+        def sync_region(_event: tk.Event) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def sync_width(event: tk.Event) -> None:
+            canvas.itemconfigure(window, width=event.width)
+
+        def scroll_wheel(event: tk.Event) -> None:
+            first, last = canvas.yview()
+            if first <= 0.0 and last >= 1.0:
+                return
+            if getattr(event, "num", 0) == 4 or event.delta > 0:
+                canvas.yview_scroll(-3, "units")
+            else:
+                canvas.yview_scroll(3, "units")
+
+        panel.bind("<Configure>", sync_region)
+        canvas.bind("<Configure>", sync_width)
+        wheel_sequences = ("<MouseWheel>", "<Button-4>", "<Button-5>")
+
+        def bind_wheel(_event: tk.Event) -> None:
+            for sequence in wheel_sequences:
+                canvas.bind_all(sequence, scroll_wheel)
+
+        def unbind_wheel(_event: tk.Event) -> None:
+            for sequence in wheel_sequences:
+                canvas.unbind_all(sequence)
+
+        host.bind("<Enter>", bind_wheel)
+        host.bind("<Leave>", unbind_wheel)
+        return panel
 
     def snapshot(self) -> None:
         self.undo_stack.append([row[:] for row in self.pixels])
