@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox, ttk
 
+from engine import ui_theme
 from engine.character_repository import CharacterRepository
 from engine.conversation_repository import ConversationRepository
 from engine.event_repository import EventRepository
@@ -59,6 +60,7 @@ CONVERSATION_REPOSITORY = ConversationRepository(
 class ConversationEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        ui_theme.apply_theme(root)
         self.root.title("おばけの住処・会話エディタ")
         self.root.geometry("1180x680")
         self.root.minsize(960, 560)
@@ -133,7 +135,7 @@ class ConversationEditor:
         ttk.Label(
             weight_frame,
             text="大きいほど選ばれやすい",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).pack(side="left", padx=(7, 0))
 
         steps = ttk.LabelFrame(outer, text="この会話の順番", padding=8)
@@ -184,7 +186,7 @@ class ConversationEditor:
         ttk.Label(
             fields,
             text="タグはオブジェクトエディタで設定します。取り出す＝表示、しまう＝非表示です。",
-            foreground="#666666",
+            style="Muted.TLabel",
             wraplength=420,
         ).grid(row=8, column=0, sticky="w", pady=(0, 10))
 

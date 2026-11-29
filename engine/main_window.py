@@ -9,6 +9,7 @@ from .manifest_loader import load_project_manifest
 from .process_launcher import ProcessLauncher
 from .project_creator import ProjectCreator
 from .project_manifest import ProjectManifest
+from .ui_theme import apply_theme
 
 
 class MainWindow:
@@ -22,6 +23,7 @@ class MainWindow:
         project_creator: ProjectCreator | None = None,
     ) -> None:
         self.root = root
+        apply_theme(root)
         self.manifest = manifest
         self.launcher = launcher
         self.project_creator = project_creator or ProjectCreator()
@@ -36,10 +38,10 @@ class MainWindow:
         ttk.Label(frame, text=self.manifest.name, font=("Yu Gothic UI", 18, "bold")).pack(
             anchor="w", pady=(0, 4)
         )
-        ttk.Label(frame, text=f"type: {self.manifest.project_type}", foreground="#666666").pack(
+        ttk.Label(frame, text=f"type: {self.manifest.project_type}", style="Muted.TLabel").pack(
             anchor="w", pady=(0, 4)
         )
-        ttk.Label(frame, text=str(self.manifest.root), foreground="#666666").pack(
+        ttk.Label(frame, text=str(self.manifest.root), style="Muted.TLabel").pack(
             anchor="w", pady=(0, 20)
         )
         ttk.Button(frame, text="ゲームを実行", command=self._launch_game).pack(fill="x", pady=4)

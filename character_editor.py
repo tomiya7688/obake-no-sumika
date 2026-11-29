@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
+from engine import ui_theme
 from engine.character_definition import CharacterDefinition
 from engine.character_repository import CharacterRepository
 from engine.room_repository import RoomRepository
@@ -24,6 +25,7 @@ class CharacterEditor:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        ui_theme.apply_theme(root)
         self.root.title("おばけの住処・キャラクターエディター")
         self.root.geometry("920x620")
         self.root.minsize(820, 560)

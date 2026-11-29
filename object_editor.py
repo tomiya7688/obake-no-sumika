@@ -9,6 +9,7 @@ from tkinter import colorchooser, messagebox, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
+from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
 from engine.room_repository import RoomRepository
@@ -47,6 +48,7 @@ BUILTIN_LIBRARY = {
 class ObjectEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        ui_theme.apply_theme(root)
         self.root.title("おばけの住処　オブジェクトエディター")
         self.root.geometry("1380x860")
         self.root.minsize(1160, 720)
@@ -109,8 +111,6 @@ class ObjectEditor:
         return image
 
     def build_ui(self) -> None:
-        style = ttk.Style()
-        style.configure("Title.TLabel", font=("Yu Gothic UI", 13, "bold"))
         outer = ttk.Frame(self.root, padding=12)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=0)
@@ -129,7 +129,7 @@ class ObjectEditor:
             width=EDITOR_PIXELS,
             height=EDITOR_PIXELS,
             highlightthickness=1,
-            highlightbackground="#6f747c",
+            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         draw_scroll_y = ttk.Scrollbar(
@@ -179,7 +179,7 @@ class ObjectEditor:
         )
         zoom_box.grid(row=4, column=0, sticky="ew", pady=(2, 4))
         zoom_box.bind("<<ComboboxSelected>>", self.zoom_changed)
-        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", foreground="#666666").grid(
+        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", style="Muted.TLabel").grid(
             row=5, column=0, sticky="w", pady=(0, 10)
         )
         ttk.Checkbutton(
@@ -244,7 +244,7 @@ class ObjectEditor:
         ttk.Label(
             tools,
             text="透明部分も含め、常に\n1024×1024で保存します。",
-            foreground="#666666",
+            style="Muted.TLabel",
             justify="left",
         ).grid(row=22, column=0, sticky="w", pady=(7, 0))
 
@@ -256,14 +256,14 @@ class ObjectEditor:
         ttk.Label(
             placement,
             text="住処をクリックすると中心位置が決まります。",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).grid(row=1, column=0, sticky="w", pady=(2, 6))
         self.preview_canvas = tk.Canvas(
             placement,
             width=PREVIEW_SIZE[0],
             height=PREVIEW_SIZE[1],
             highlightthickness=1,
-            highlightbackground="#6f747c",
+            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         self.preview_canvas.grid(row=2, column=0, sticky="w")
@@ -317,7 +317,7 @@ class ObjectEditor:
             settings,
             text="タグは配置ごとに一意。会話エディタから移動・取り出す・しまう対象にできます。\n"
             "縦横比は固定。保存画像の1024pxとは別の表示サイズです。",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(5, 0))
 
         buttons = ttk.Frame(placement)
@@ -354,7 +354,7 @@ class ObjectEditor:
             text="編集キャンバスへ読み込む",
             command=self.load_library_object,
         ).pack(side="left", padx=6)
-        ttk.Label(placement, textvariable=self.status_var, foreground="#475e68").grid(
+        ttk.Label(placement, textvariable=self.status_var, style="Status.TLabel").grid(
             row=10, column=0, sticky="w", pady=(8, 0)
         )
 
@@ -619,8 +619,10 @@ class ObjectEditor:
         x0, y0 = round(x * cell), round(y * cell)
         x1, y1 = round((x + 1) * cell), round((y + 1) * cell)
         value = self.pixels[y][x]
-        fill = value if value else ("#c7c9cc" if (x + y) % 2 else "#eeeeee")
-        outline = "#50545a" if self.show_grid_var.get() and cell >= 6 else ""
+        fill = (
+            value if value else (ui_theme.CHECKER_LIGHT if (x + y) % 2 else ui_theme.CHECKER_DARK)
+        )
+        outline = ui_theme.GRID_LINE if self.show_grid_var.get() and cell >= 6 else ""
         self.draw_canvas.create_rectangle(
             x0, y0, x1 + 1, y1 + 1, fill=fill, outline=outline, tags=tag
         )
