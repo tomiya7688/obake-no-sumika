@@ -4,7 +4,7 @@
 
 | 対象 | 責務 | 関連テスト |
 | --- | --- | --- |
-| `character_editor.py` | キャラクターJSONの編集 | `tests/test_character_repository.py` |
+| `character_editor.py` | キャラクターJSONの編集（物の持ち方を含む） | `tests/test_character_repository.py`、`tests/test_character_editor_carry.py` |
 | `conversation_editor.py` | 会話・イベントJSONの編集。話者・イベントの既定値は読み込んだ定義から選び、特定IDに依存しない | `tests/test_tagged_conversations.py`, `tests/test_conversation_editor_generic_ids.py` |
 | `object_editor.py` | ドット絵作成と住処への配置 | `tests/test_object_editor_tools.py` |
 | `run_manual_check.bat`, `tools/manual_check/` | 本人に頼む実画面確認のキット。確認用データのコピーでエディターを開き、手順と結果を記録 | `tests/test_manual_check.py` |

@@ -28,7 +28,10 @@ class ContextSelectionTests(unittest.TestCase):
         self.assertEqual(
             result["contexts"], ["docs/context/project.md", "docs/context/developer_tools.md"]
         )
-        self.assertEqual(result["tests"], ["tests/test_character_repository.py"])
+        self.assertEqual(
+            result["tests"],
+            ["tests/test_character_repository.py", "tests/test_character_editor_carry.py"],
+        )
 
     def test_policy_change_selects_only_router_and_contract(self) -> None:
         result = select_files(["AGENTS.md"], self.rules)
