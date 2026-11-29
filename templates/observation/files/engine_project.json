@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "name": "{{name}}",
+  "project_type": "standard",
+  "entrypoint": "game.py",
+  "editors": [],
+  "content_manifest": "game_content.json"
+}

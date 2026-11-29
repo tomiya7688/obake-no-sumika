@@ -37,6 +37,7 @@
         "requirements.txt",
         "engine",
         "projects",
+        "templates",
         "characters.json",
         "conversations.json",
         "events.json",

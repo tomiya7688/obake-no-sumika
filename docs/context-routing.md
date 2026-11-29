@@ -13,7 +13,7 @@
 | 配置物・オブジェクト編集 | `placed_objects.json`, `engine/placement_repository.py`, `engine/pixel_object_repository.py`, `object_editor.py` | `tests/test_object_editor_tools.py`, `tests/test_content_repositories.py` | `objects/*.source.json` |
 | エンジンmanifest / project読込 | `engine_project.json`, `game_content.json`, `engine/manifest_loader.py` | `tests/test_engine_manifest.py` | `docs/エンジン化機能説明書.md` |
 | 統合エンジンGUI | `engine_app.py`, `engine/main_window.py` | `tests/test_main_window.py`, `tests/test_engine_manifest.py` | `docs/エンジン化機能説明書.md` |
-| 新規プロジェクト生成 | `engine/project_creator.py` | `tests/test_project_creator.py` | `engine/manifest_loader.py` |
+| 新規プロジェクト生成 | `engine/project_creator.py`、`templates/` | `tests/test_project_creator.py`、`tests/test_template_dialog.py` | `engine/manifest_loader.py` |
 | special版分離 | `projects/obakeno_sumika_special/` | `tests/test_special_project_isolation.py` | root側manifest / contentとの差分 |
 | 自動評価 | `scripts/evaluate_project.py` | `tests/test_evaluate_project.py` | `docs/自動評価システム機能説明書.md` |
 | 評価ログ | `engine/evaluation_logger.py` | `tests/test_evaluation_logger.py` | `docs/評価ログ機能説明書.md`, `game.py` |

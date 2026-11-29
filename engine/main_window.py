@@ -7,8 +7,9 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .manifest_loader import load_project_manifest
 from .process_launcher import ProcessLauncher
-from .project_creator import ProjectCreator
+from .project_creator import DEFAULT_TEMPLATE_ID, ProjectCreator, TemplateError
 from .project_manifest import ProjectManifest
+from .template_dialog import choose_template
 from .ui_theme import apply_theme
 
 
@@ -116,6 +117,14 @@ class MainWindow:
         if not name:
             messagebox.showerror("作成できません", "プロジェクト名を入力してください。")
             return
+        try:
+            templates = self.project_creator.list_templates()
+        except TemplateError as exc:
+            messagebox.showerror("作成できません", str(exc))
+            return
+        template_id = choose_template(self.root, templates, DEFAULT_TEMPLATE_ID)
+        if template_id is None:
+            return
         parent = filedialog.askdirectory(
             title="作成先フォルダーを選択",
             parent=self.root,
@@ -124,7 +133,7 @@ class MainWindow:
         if not parent:
             return
         try:
-            manifest_path = self.project_creator.create_project(Path(parent), name)
+            manifest_path = self.project_creator.create_project(Path(parent), name, template_id)
             manifest = load_project_manifest(manifest_path)
             self._set_project(manifest)
         except (OSError, ValueError) as exc:
