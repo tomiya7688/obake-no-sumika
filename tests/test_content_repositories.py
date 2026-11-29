@@ -63,7 +63,9 @@ class ContentRepositoryTests(unittest.TestCase):
 
     def make_conversation_repository(self, path):
         return ConversationRepository(
-            path, ("kadoka", "maru"), ("kadoka", "maru", "both"),
+            path,
+            ("kadoka", "maru"),
+            ("kadoka", "maru", "both"),
             ("water_bath", "game_device"),
         )
 
@@ -91,9 +93,7 @@ class ContentRepositoryTests(unittest.TestCase):
             path.write_text(json.dumps({"a": 1}), encoding="utf-8")
             self.assertEqual(len(repository.load_problems()), 1)
         self.assertEqual(
-            self.make_conversation_repository(
-                PROJECT_DIR / "conversations.json"
-            ).load_problems(),
+            self.make_conversation_repository(PROJECT_DIR / "conversations.json").load_problems(),
             [],
         )
 
@@ -133,9 +133,7 @@ class ContentRepositoryTests(unittest.TestCase):
             self.assertIn("配置4", problems[2])
             data_path.write_text("{broken", encoding="utf-8")
             self.assertEqual(len(repository.load_problems()), 1)
-        current = PlacementRepository(
-            PROJECT_DIR, PROJECT_DIR / "placed_objects.json", (960, 540)
-        )
+        current = PlacementRepository(PROJECT_DIR, PROJECT_DIR / "placed_objects.json", (960, 540))
         self.assertEqual(current.load_problems(), [])
 
     def test_placement_save_rejects_duplicate_tags(self):
