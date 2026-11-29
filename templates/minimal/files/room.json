@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "size": {
+    "width": 960,
+    "height": 540
+  },
+  "fps": 60,
+  "movement_bounds": [
+    72,
+    72,
+    816,
+    420
+  ],
+  "zones": {
+    "water_rest": [
+      360,
+      360,
+      240,
+      120
+    ]
+  },
+  "conversation_distance": 140.0,
+  "motes": {
+    "count": 16,
+    "x_range": [
+      80,
+      880
+    ],
+    "y_range": [
+      80,
+      520
+    ],
+    "reset_y_range": [
+      500,
+      545
+    ],
+    "top": 72,
+    "speed_range": [
+      2.0,
+      6.0
+    ],
+    "drift_speed": 0.35,
+    "drift_amount": 1.8,
+    "radii": [
+      1,
+      1,
+      2
+    ],
+    "alpha_range": [
+      16,
+      40
+    ],
+    "color": [
+      140,
+      150,
+      170
+    ]
+  },
+  "background": {
+    "gradient": {
+      "top": [
+        9,
+        10,
+        18
+      ],
+      "bottom": [
+        18,
+        18,
+        27
+      ],
+      "step": 8
+    },
+    "polygons": [
+      {
+        "color": [
+          6,
+          7,
+          13
+        ],
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            960,
+            0
+          ],
+          [
+            960,
+            64
+          ],
+          [
+            0,
+            64
+          ]
+        ]
+      },
+      {
+        "color": [
+          12,
+          13,
+          21
+        ],
+        "points": [
+          [
+            0,
+            320
+          ],
+          [
+            960,
+            300
+          ],
+          [
+            960,
+            540
+          ],
+          [
+            0,
+            540
+          ]
+        ]
+      }
+    ],
+    "vignette": {
+      "color": [
+        0,
+        0,
+        4
+      ],
+      "max_inset": 96,
+      "step": 8,
+      "border_width": 10,
+      "radius": 48,
+      "alpha_start": 12,
+      "alpha_divisor": 10,
+      "min_alpha": 2
+    }
+  }
+}
