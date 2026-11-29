@@ -33,6 +33,11 @@ class ContextSelectionTests(unittest.TestCase):
             ["tests/test_character_repository.py", "tests/test_character_editor_carry.py"],
         )
 
+    def test_carry_editor_test_change_is_mapped(self) -> None:
+        result = select_files(["tests/test_character_editor_carry.py"], self.rules)
+        self.assertEqual(result["unmapped_files"], [])
+        self.assertIn("tests/test_character_editor_carry.py", result["tests"])
+
     def test_policy_change_selects_only_router_and_contract(self) -> None:
         result = select_files(["AGENTS.md"], self.rules)
         self.assertEqual(

@@ -2,6 +2,7 @@ extends RefCounted
 ## Pair choreography and shared say/move/take/put sequencing; no rendering.
 
 const ScriptedEvents = preload("res://scripts/scripted_events.gd")
+const ObjectModel = preload("res://scripts/object_model.gd")
 const EventCatalog = preload("res://scripts/event_catalog.gd")
 var ghosts: Array
 var deck: Array
@@ -168,9 +169,7 @@ func advance_sequence() -> void:
 		else:
 			if instruction.type == "take":
 				# 手も口も1個まで。別の物を持っていれば先に置く。
-				for other in objects.values():
-					if other != item and other.holder == actors[0]:
-						other.release()
+				ObjectModel.release_others(objects.values(), actors[0], item)
 				# As in Python, `both` takes out once, by the initiator.
 				item.hold(actors[0])
 			else:

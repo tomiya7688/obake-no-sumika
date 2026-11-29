@@ -2,6 +2,7 @@ extends RefCounted
 ## Timed terminal/nonterminal event choreography; no scenes, I/O or RNG draws.
 
 const Catalog = preload("res://scripts/event_catalog.gd")
+const ObjectModel = preload("res://scripts/object_model.gd")
 var ghosts: Array
 var objects: Dictionary
 var distance: float
@@ -92,7 +93,7 @@ func begin_flee() -> void:
 
 
 # {"責務": "実行中のイベントを進める",
-#  "処理": "移動期限か待ち時間を減らし、段階ごとの演出へ遷移する",
+#  "処理": "移動期限か待ち時間を減らし、段階ごとの演出へ遷移する。まるにゲーム機を持たせる前に別の保持物を置かせる",
 #  "引数": ["経過秒"], "戻り値": ["running / complete / failed"]}
 func step(delta: float) -> String:
 	if phase == "idle":
@@ -121,6 +122,7 @@ func step(delta: float) -> String:
 		"device_wait":
 			if timer <= 0:
 				var maru = ghost_named("maru")
+				ObjectModel.release_others(objects.values(), maru, device)
 				device.hold(maru)
 				device.glowing = true
 				maru.talk_text = "ピカーン"

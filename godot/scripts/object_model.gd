@@ -61,6 +61,14 @@ func follow() -> void:
 		position = holder.position + holder.carry_offset()
 
 
+# {"責務": "おばけが持っている別の物を置かせる", "処理": "指定した物以外で持ち主が一致する物を手放す。手も口も1個まで",
+#  "引数": ["配置物の一覧", "持っているおばけ", "対象から外す物"], "戻り値": []}
+static func release_others(items: Array, ghost: Variant, keep: Variant) -> void:
+	for other in items:
+		if other != keep and other.holder == ghost:
+			other.release()
+
+
 # {"責務": "持っている物を手放す", "処理": "持たれている時だけ持ち主の前方へ置く。発光は変えない",
 #  "引数": [], "戻り値": []}
 func release() -> void:
