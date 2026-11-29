@@ -22,6 +22,7 @@
 Python 3.10 以上が必要です。インターネット接続が必要なのは、pygame が未導入の初回起動時だけです。
 
 ベータ版の変更内容は `CHANGELOG.md`、公開時の説明文は `RELEASE_NOTES.md`、利用条件は `LICENSE.md` を参照してください。
+配布zipの真正性（SHA-256・Artifact Attestation）の確認方法は `docs/配布物の検証手順.md` を参照してください。
 
 ## コマンドで起動する場合
 
