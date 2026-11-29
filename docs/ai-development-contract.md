@@ -1,11 +1,10 @@
-# AI Development Contract
+# AI開発の詳細契約
 
-AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/context-routing.md` から必要な節だけ参照してください。
+入口は [project context](context/project.md)。ゲーム固有の不変条件・データ契約・検証方法が必要な時に、以下の対象節だけを読む。パスはリポジトリルートからの相対パス。移動前の `AGENTS.md` の契約本文を保持しており、仕様変更ではない。
 
 ## Required roadmap
 
-- `docs/開発予定.md` を現在の開発予定と優先順位の正とする。
-- 通常タスクでは対象節を検索して読む。ロードマップ全体・優先順位・横断変更を判断するときは全文確認する。
+- 実装を始める前に `docs/開発予定.md` を毎回全文読む。この文書を現在の開発予定と優先順位の正とする。
 - 深い設計が必要な機能は、同文書の指示に従って機能説明書を作る。表はMarkdown、図はMermaidを使う。
 - 実装完了後は、対応する項目を `docs/開発予定.md` から削除する。
 - 文書内の対象ファイル名や `doc/`・`docs/` の違いが実装範囲に影響する場合は、推測で直さずユーザーへ確認する。
@@ -38,7 +37,7 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 - `engine_project.json`: 統合エンジンが読むゲーム・エディター・コンテンツの定義。
 - `game_content.json`: 通常版ゲーム固有のコンテンツ定義。エンジン共通マニフェストから分離して読み込む。
 - `engine/`: プロジェクト定義、読込処理、起動処理、プロジェクト選択、統合GUIを分離した共通層。
-- `engine/project_creator.py`: `templates/` のテンプレートから新規プロジェクトを生成する処理。選択UIは `engine/template_dialog.py`。
+- `engine/project_creator.py`: エンジンから新規プロジェクト用の最小テンプレートを生成する処理。
 - `engine/*_repository.py`: キャラクター、部屋、会話、イベント、配置物、ドット絵ソースの共有JSON処理。GUIから直接JSONを読み書きしない。
 - `projects/obakeno_sumika_special/`: 将来の高機能版用の別プロジェクトルート。通常版データを直接参照しない。
 - `projects/obakeno_sumika_special/game_content.json`: special版固有のコンテンツ定義。
@@ -52,7 +51,7 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 
 ## Data contracts
 
-### 部屋
+部屋:
 
 ```json
 {"schema_version":1,"size":{"width":960,"height":540},"movement_bounds":[74,80,812,446],"zones":{"water_rest":[335,348,354,168]}}
@@ -62,17 +61,18 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 - 背景は `background.gradient`、`background.polygons`、`background.vignette` の順で描画する。
 - 洞窟形状を変える場合は `room.json` を編集し、分離前基準との比較ではなく新しい意図した見た目を実画面確認する。
 
-### キャラクター1件
+キャラクター1件:
 
 ```json
-{"id":"kadoka","display_name":"かどか","image":"assets/kadoka.png","start_position":[320,340],"display_height":64,"personality":0.92,"native_facing":1,"bubble_y_offset":0}
+{"id":"kadoka","display_name":"かどか","image":"assets/kadoka.png","start_position":[320,340],"display_height":64,"personality":0.92,"native_facing":1,"bubble_y_offset":0,"behavior_weights":{"stop":3,"forward":4,"dash":2}}
 ```
 
 - `id` は会話・イベントとの接続に使うため、現在のゲームでは `kadoka` と `maru` を維持する。
 - 画像はプロジェクト内の相対パスだけを許可する。
 - 2匹を同じ身長・横並びにするときは `display_height` と開始位置Yを同じにする。
+- `behavior_weights` は任意の `{行動名: 重み}`。未指定行動は共通AIの既定重みを使い、`0` はその行動を選ばない。既知の行動は `stop`、`forward`、`turn`、`loop`、`dash`、`seek_talk`、`water_stop`。
 
-### 会話1件
+会話1件:
 
 ```json
 {"weight": 1, "steps": [{"type": "say", "speaker": "kadoka", "text": "..."}]}
@@ -84,7 +84,7 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 - `event`: `event` は `water_bath|game_device`。終了イベントなので原則最後に置く。
 - 不透明な中間形式を作らず、エディタとゲームは同じJSONを直接使う。
 
-### イベント1件
+イベント1件:
 
 ```json
 {"id":"game_device","label":"ゲーム機イベント","terminal":true,"required_tag":"game_device"}
@@ -93,7 +93,7 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 - 会話の `event` は `events.json` に存在するIDだけを許可する。
 - `required_tag` があるイベントは、配置物に同じタグが存在しない場合に起動を拒否する。
 
-### 配置物
+配置物:
 
 ```json
 {"id":"...","name":"...","image":"objects/x.png","tag":"x","x":480,"y":270,"width":64,"visible":true}
@@ -103,7 +103,7 @@ AI開発時に必要な詳細契約です。通常は `AI_CONTEXT.md` と `docs/
 - `game_device` は初期非表示で、イベント中にまるが取り出して発光させ、2匹が反対側へ高速で逃げる。
 - 保存画像は1024x1024透過PNG。`width` はゲーム内表示幅で、画像の保存解像度とは別。
 
-### エンジンマニフェスト
+エンジンマニフェスト:
 
 ```json
 {"schema_version":1,"name":"...","project_type":"standard","entrypoint":"game.py","content_manifest":"game_content.json","editors":[]}

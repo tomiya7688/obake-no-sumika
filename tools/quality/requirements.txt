@@ -1,3 +1,2 @@
+# First migration slice: mandatory Ruff lint; other main quality gates remain in Issue #86.
 ruff
-mypy
-upd-commander-checker @ git+https://github.com/tomiya7688/upd-commander-base-design.git#subdirectory=support_tools/python/upd_commander_checker

@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import argparse
 import math
-import os
 import random
+import sys
 from pathlib import Path
-
-os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "nearest")
 
 import pygame
 
@@ -54,10 +52,33 @@ SPRING_REST_AREA = pygame.Rect(ROOM.water_rest_area)
 CONVERSATION_DISTANCE = ROOM.conversation_distance
 
 
+# events.json may define more IDs than this runtime can play. Only these have
+# handlers in Ghost.begin_scripted_event (mirrors godot EventCatalog.IMPLEMENTED).
+IMPLEMENTED_EVENTS = frozenset({"water_bath", "game_device"})
+
+
+def unimplemented_events(definition: ConversationDefinition) -> list[str]:
+    return [
+        str(step.get("event"))
+        for step in definition.steps
+        if step.get("type") == "event" and step.get("event") not in IMPLEMENTED_EVENTS
+    ]
+
+
 def load_conversation_deck() -> tuple[ConversationDefinition, ...]:
     """Load the shared deck, with a small safe fallback for broken data."""
-    deck = CONVERSATION_REPOSITORY.load()
+    deck = []
+    for definition in CONVERSATION_REPOSITORY.load():
+        missing = unimplemented_events(definition)
+        if missing:
+            print(
+                f"warning: skipping conversation with unimplemented event(s) {missing}",
+                file=sys.stderr,
+            )
+            continue
+        deck.append(definition)
     if deck:
+        return tuple(deck)
         return deck
     return (
         ConversationDefinition(
@@ -197,6 +218,7 @@ class Ghost:
         target_height: int,
         rng: random.Random,
         personality: float,
+        behavior_weights: dict[str, float] | None = None,
         native_facing: int = 1,
         name: str = "ghost",
         display_name: str | None = None,
@@ -209,10 +231,11 @@ class Ghost:
         if visible_bounds.width and visible_bounds.height:
             source = source.subsurface(visible_bounds).copy()
         target_width = max(1, round(source.get_width() * target_height / source.get_height()))
-        self.image = pygame.transform.scale(source, (target_width, target_height))
+        self.image = pygame.transform.smoothscale(source, (target_width, target_height))
         self.position = pygame.Vector2(position)
         self.rng = rng
         self.personality = personality
+        self.behavior_weights = dict(behavior_weights or {})
         self.native_facing = 1 if native_facing >= 0 else -1
         self.name = name
         self.display_name = display_name or name
@@ -295,6 +318,10 @@ class Ghost:
             speed = self.rng.uniform(17.0, 38.0)
         return speed * self.personality
 
+    def action_weight(self, action: str, default: float) -> float:
+        """Use a character override when present, otherwise the shared default."""
+        return self.behavior_weights.get(action, default)
+
     def can_seek_conversation(self, partner: "Ghost | None") -> bool:
         return (
             partner is not None
@@ -304,34 +331,15 @@ class Ghost:
             and not partner.turning
             and self.spin_elapsed is None
             and partner.spin_elapsed is None
-            and self.current_action
-            not in (
-                "talk",
-                "talk_turn",
-                "talk_align",
-                "talk_wait_align",
-                "talk_pause",
-                "seek_talk",
-                "talk_sequence",
-                "sequence_move",
-                "sequence_wait",
-                "sequence_pause",
+            and self.current_action not in (
+                "talk", "talk_turn", "talk_align", "talk_wait_align",
+                "talk_pause", "talk_afterglow", "talk_depart", "seek_talk", "talk_sequence", "sequence_move",
+                "sequence_wait", "sequence_pause",
             )
-            and partner.current_action
-            not in (
-                "talk",
-                "talk_turn",
-                "talk_align",
-                "talk_wait_align",
-                "talk_pause",
-                "seek_talk",
-                "loop",
-                "turn",
-                "approach",
-                "talk_sequence",
-                "sequence_move",
-                "sequence_wait",
-                "sequence_pause",
+            and partner.current_action not in (
+                "talk", "talk_turn", "talk_align", "talk_wait_align",
+                "talk_pause", "talk_afterglow", "talk_depart", "seek_talk", "loop", "turn", "approach",
+                "talk_sequence", "sequence_move", "sequence_wait", "sequence_pause",
             )
         )
 
@@ -407,15 +415,39 @@ class Ghost:
             return ghosts
         return [next((ghost for ghost in ghosts if ghost.name == actor), self)]
 
+    def begin_conversation_afterglow(self, partner: "Ghost") -> None:
+        """Keep both ghosts facing each other briefly after their conversation."""
+        for ghost, target in ((self, partner), (partner, self)):
+            ghost.talk_text = ""
+            ghost.talk_target = target
+            ghost.current_action = "talk_afterglow"
+            ghost.action_timer = ghost.rng.uniform(1.1, 1.8)
+            ghost.velocity.update(0.0, 0.0)
+            ghost.desired_velocity.update(0.0, 0.0)
+            ghost.pending_velocity.update(0.0, 0.0)
+            ghost.face_toward(target)
+            ghost.event_owner = ghost is self
+
+    def begin_afterglow_departure(self) -> None:
+        """Leave a completed conversation slowly, each ghost moving outward."""
+        partner = self.talk_target
+        if partner is None:
+            return
+        horizontal = 1.0 if self.position.x >= partner.position.x else -1.0
+        direction = pygame.Vector2(horizontal, self.rng.uniform(-0.16, 0.16))
+        self.current_action = "talk_depart"
+        self.action_timer = self.rng.uniform(1.2, 2.0)
+        self.steering_speed = self.rng.uniform(0.65, 1.1)
+        self.set_motion_target(direction.normalize() * self.random_speed())
+        self.talk_target = None
+        self.event_owner = False
+
     def finish_conversation_sequence(self, partner: "Ghost", bounds: pygame.Rect) -> None:
         for ghost in (self, partner):
-            ghost.talk_text = ""
-            ghost.talk_target = None
-            ghost.event_owner = False
             ghost.sequence_movers.clear()
-            ghost.begin_random_action(bounds, partner if ghost is self else self)
         self.sequence_steps = []
         self.sequence_index = 0
+        self.begin_conversation_afterglow(partner)
 
     def run_next_conversation_step(
         self,
@@ -451,9 +483,7 @@ class Ghost:
                 if step_type == "move" and bounds is not None:
                     self.sequence_movers = {ghost.name for ghost in actors}
                     spacing = 54 if len(actors) > 1 else 42
-                    destination = (
-                        target_object.center if target_object.visible else target_object.home_center
-                    )
+                    destination = target_object.center if target_object.visible else target_object.home_center
                     for index, ghost in enumerate(actors):
                         offset = (index * 2 - (len(actors) - 1)) * spacing
                         ghost.go_to(
@@ -505,42 +535,27 @@ class Ghost:
             and partner.talk_target is self
         )
         self.talk_target = None
-        if self.personality < 1.0:
-            actions = (
-                "stop",
-                "stop",
-                "forward",
-                "forward",
-                "forward",
-                "forward",
-                "turn",
-                "loop",
-                "dash",
-                "dash",
-            )
-        else:
-            actions = (
-                "stop",
-                "forward",
-                "forward",
-                "forward",
-                "forward",
-                "turn",
-                "loop",
-                "dash",
-                "dash",
-                "dash",
-            )
+        action_weights = {
+            "stop": 2.0 if self.personality < 1.0 else 1.0,
+            "forward": 4.0,
+            "turn": 1.0,
+            "loop": 1.0,
+            "dash": 2.0 if self.personality < 1.0 else 3.0,
+        }
+        for action, default in tuple(action_weights.items()):
+            action_weights[action] = self.action_weight(action, default)
 
         if being_approached:
-            actions = tuple(action for action in actions if action != "loop")
+            action_weights.pop("loop", None)
 
         if self.can_seek_conversation(partner):
-            actions += ("seek_talk", "seek_talk")
+            action_weights["seek_talk"] = self.action_weight("seek_talk", 2.0)
         if SPRING_REST_AREA.collidepoint(self.position):
-            actions += ("water_stop", "water_stop")
+            action_weights["water_stop"] = self.action_weight("water_stop", 2.0)
 
-        action = self.rng.choice(actions)
+        actions = tuple(action for action, weight in action_weights.items() if weight > 0.0)
+        weights = [action_weights[action] for action in actions]
+        action = self.rng.choices(actions, weights=weights, k=1)[0]
         if action == "seek_talk" and partner is not None:
             self.seek_conversation(partner)
             return
@@ -583,7 +598,9 @@ class Ghost:
                 if self.desired_velocity.length_squared() > 0.1
                 else pygame.Vector2(self.facing, 0.0)
             )
-            self.desired_velocity = heading * self.rng.uniform(110.0, 160.0) * self.personality
+            self.desired_velocity = (
+                heading * self.rng.uniform(110.0, 160.0) * self.personality
+            )
             self.pending_velocity = self.desired_velocity.copy()
             self.steering_speed = self.rng.uniform(4.0, 6.5)
             self.action_timer = self.rng.uniform(0.65, 1.7)
@@ -655,7 +672,9 @@ class Ghost:
     def flee_from(self, source: "Ghost", bounds: pygame.Rect) -> None:
         direction_sign = 1 if self.position.x >= source.position.x else -1
         target_x = (
-            bounds.right - self.half_width if direction_sign > 0 else bounds.left + self.half_width
+            bounds.right - self.half_width
+            if direction_sign > 0
+            else bounds.left + self.half_width
         )
         target_y = clamp(
             self.position.y + self.rng.uniform(-100.0, 100.0),
@@ -713,6 +732,17 @@ class Ghost:
             kadoka.talk_text = ""
             kadoka.velocity.update(0.0, 0.0)
             maru.velocity.update(0.0, 0.0)
+            return
+
+        # Events can be defined in events.json without a runtime handler. Never
+        # leave both ghosts parked in sequence_wait: report it and end the
+        # conversation through the normal afterglow so they resume behavior.
+        print(
+            f"warning: no runtime handler for event {event_name!r}; "
+            "ending the conversation",
+            file=sys.stderr,
+        )
+        self.finish_conversation_sequence(partner, bounds)
 
     def update_script(
         self,
@@ -745,7 +775,9 @@ class Ghost:
                 device.put_away()
             self.talk_text = ""
             partner.talk_text = ""
-            left_ghost, right_ghost = sorted((self, partner), key=lambda ghost: ghost.position.x)
+            left_ghost, right_ghost = sorted(
+                (self, partner), key=lambda ghost: ghost.position.x
+            )
             left_ghost.go_to(
                 (bounds.left + left_ghost.half_width, left_ghost.position.y),
                 bounds,
@@ -767,11 +799,17 @@ class Ghost:
     def start_spin(self, bounds: pygame.Rect) -> bool:
         """Begin a slow travelling loop when there is space around the ghost."""
         forward_edge = (
-            bounds.right - self.half_width if self.facing > 0 else bounds.left + self.half_width
+            bounds.right - self.half_width
+            if self.facing > 0
+            else bounds.left + self.half_width
         )
         forward_room = (forward_edge - self.position.x) * self.facing
         top_room = self.position.y - (bounds.top + self.half_height)
-        if forward_room < 115.0 or top_room < 164.0 or self.turning:
+        if (
+            forward_room < 115.0
+            or top_room < 164.0
+            or self.turning
+        ):
             return False
 
         self.spin_elapsed = 0.0
@@ -817,7 +855,8 @@ class Ghost:
             # A travelling loop: enter along the baseline, make one large loop,
             # then leave farther ahead instead of returning to the start.
             self.spin_offset.update(
-                self.facing * (self.spin_travel * progress + self.spin_radius.x * math.sin(orbit)),
+                self.facing
+                * (self.spin_travel * progress + self.spin_radius.x * math.sin(orbit)),
                 -self.spin_radius.y * (1.0 - math.cos(orbit)),
             )
             # Turn with the loop's tangent. Rightward loops rotate CCW on screen;
@@ -867,7 +906,8 @@ class Ghost:
             right = bounds.right - self.half_width
             meeting_point = pygame.Vector2(
                 clamp(
-                    self.talk_target.position.x + self.talk_side * CONVERSATION_DISTANCE,
+                    self.talk_target.position.x
+                    + self.talk_side * CONVERSATION_DISTANCE,
                     left,
                     right,
                 ),
@@ -901,9 +941,26 @@ class Ghost:
             elif (
                 not self.event_owner
                 and self.action_timer <= -1.0
-                and (self.talk_target is None or self.talk_target.current_action != "talk_pause")
+                and (
+                    self.talk_target is None
+                    or self.talk_target.current_action != "talk_pause"
+                )
             ):
                 self.talk_target = None
+                self.begin_random_action(bounds, partner)
+        elif self.current_action == "talk_afterglow":
+            self.velocity.update(0.0, 0.0)
+            self.action_timer -= dt
+            if self.event_owner and self.action_timer <= 0.0 and self.talk_target is not None:
+                partner_afterglow = self.talk_target
+                self.begin_afterglow_departure()
+                partner_afterglow.begin_afterglow_departure()
+        elif self.current_action == "talk_depart":
+            self.action_timer -= dt
+            self.velocity = self.velocity.lerp(
+                self.desired_velocity, min(1.0, dt * self.steering_speed)
+            )
+            if self.action_timer <= 0.0:
                 self.begin_random_action(bounds, partner)
         elif self.current_action == "talk_sequence":
             self.velocity = self.velocity.lerp(pygame.Vector2(), min(1.0, dt * 8.0))
@@ -935,10 +992,16 @@ class Ghost:
             self.action_timer -= dt
             left = bounds.left + self.half_width
             right = bounds.right - self.half_width
-            meeting_x = self.talk_target.position.x + self.talk_side * CONVERSATION_DISTANCE
+            meeting_x = (
+                self.talk_target.position.x
+                + self.talk_side * CONVERSATION_DISTANCE
+            )
             if meeting_x < left or meeting_x > right:
                 self.talk_side *= -1
-                meeting_x = self.talk_target.position.x + self.talk_side * CONVERSATION_DISTANCE
+                meeting_x = (
+                    self.talk_target.position.x
+                    + self.talk_side * CONVERSATION_DISTANCE
+                )
             meeting_point = pygame.Vector2(
                 clamp(meeting_x, left, right),
                 self.talk_target.position.y,
@@ -962,10 +1025,7 @@ class Ghost:
                     self.desired_velocity,
                     min(1.0, dt * self.steering_speed),
                 )
-        elif (
-            self.current_action in ("approach", "event_move", "flee", "sequence_move")
-            and self.click_target is not None
-        ):
+        elif self.current_action in ("approach", "event_move", "flee", "sequence_move") and self.click_target is not None:
             direction = self.click_target - self.position
             if direction.length() <= 10.0:
                 self.position = self.click_target.copy()
@@ -1013,7 +1073,11 @@ class Ghost:
             self.velocity = self.velocity.lerp(pygame.Vector2(), blend)
             if self.action_timer <= 0.0:
                 self.talk_text = ""
-                if finished_action == "talk" and self.pending_event and partner is not None:
+                if (
+                    finished_action == "talk"
+                    and self.pending_event
+                    and partner is not None
+                ):
                     if self.event_owner:
                         self.begin_scripted_event(self.pending_event, partner, bounds)
                     else:
@@ -1115,10 +1179,7 @@ class Ghost:
         rect = rendered.get_rect(center=(round(draw_position.x), round(draw_position.y)))
         surface.blit(rendered, rect)
 
-        if (
-            self.current_action in ("talk", "talk_sequence", "script", "script_wait")
-            and self.talk_text
-        ):
+        if self.current_action in ("talk", "talk_sequence", "script", "script_wait") and self.talk_text:
             text_surface = talk_font.render(self.talk_text, True, (25, 27, 34))
             bubble = text_surface.get_rect()
             bubble.inflate_ip(16, 10)
@@ -1133,11 +1194,7 @@ class Ghost:
             pygame.draw.polygon(
                 surface,
                 (225, 226, 218),
-                [
-                    (tail_x - 5, bubble.bottom),
-                    (tail_x + 5, bubble.bottom),
-                    (rect.centerx, bubble.bottom + 7),
-                ],
+                [(tail_x - 5, bubble.bottom), (tail_x + 5, bubble.bottom), (rect.centerx, bubble.bottom + 7)],
             )
             surface.blit(text_surface, text_surface.get_rect(center=bubble.center))
 
@@ -1200,7 +1257,8 @@ def main() -> int:
     # Each ghost owns a separate random stream. One ghost's choices never
     # consume or synchronize the other ghost's future behavior.
     character_rngs = {
-        character_id: random.Random(rng.getrandbits(64)) for character_id in ("kadoka", "maru")
+        character_id: random.Random(rng.getrandbits(64))
+        for character_id in ("kadoka", "maru")
     }
     scenery_rng = random.Random(rng.getrandbits(64))
 
@@ -1225,6 +1283,7 @@ def main() -> int:
                 definition.display_height,
                 character_rngs[character_id],
                 definition.personality,
+                behavior_weights=dict(definition.behavior_weights),
                 native_facing=definition.native_facing,
                 name=definition.id,
                 display_name=definition.display_name,
@@ -1260,7 +1319,8 @@ def main() -> int:
                     if event.key == pygame.K_ESCAPE:
                         running = False
                     elif event.key == pygame.K_F11 or (
-                        event.key == pygame.K_RETURN and event.mod & pygame.KMOD_ALT
+                        event.key == pygame.K_RETURN
+                        and event.mod & pygame.KMOD_ALT
                     ):
                         fullscreen = not fullscreen
                         screen = create_display(fullscreen)

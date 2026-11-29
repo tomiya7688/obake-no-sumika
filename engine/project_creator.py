@@ -2,178 +2,109 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-from dataclasses import dataclass
+import struct
+import zlib
 from pathlib import Path
 
-TEMPLATE_SCHEMA_VERSION = 1
-DEFAULT_TEMPLATE_ID = "minimal"
-DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
-NAME_PLACEHOLDER = "{{name}}"
+STARTER_GAME = '''from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import pygame
 
 
-class TemplateError(ValueError):
-    """テンプレートの定義が壊れている、または見つからない。"""
+ROOT = Path(__file__).resolve().parent
 
 
-@dataclass(frozen=True)
-class ProjectTemplate:
-    """
-    {
-      責務: [
-        ProjectTemplate: 新規プロジェクトの雛形1つ分の説明と置き場所を保持する
-      ]
-      フィールド: [
-        id: テンプレートID（フォルダー名と一致）
-        label: 画面に表示する名前
-        description: 用途の短い説明
-        runtime: 必要なランタイム
-        root: テンプレートのフォルダー
-        directories: 作成時に空でも用意するフォルダー
-        text_files: {{name}} を置換する対象ファイル（files からの相対パス）
-      ]
-    }
-    """
-
-    id: str
-    label: str
-    description: str
-    runtime: str
-    root: Path
-    directories: tuple[str, ...]
-    text_files: tuple[str, ...]
+def load_room() -> dict:
+    return json.loads((ROOT / "room.json").read_text(encoding="utf-8"))
 
 
-# {
-#   責務: [
-#     load_template: template.json を検証して ProjectTemplate に変換する
-#   ]
-#   処理: [
-#     1: JSONを読み込む
-#     2: schema_version・必須項目・IDとフォルダー名の一致・files の存在を検証する
-#   ]
-#   引数: [
-#     template_root: テンプレートのフォルダー
-#   ]
-#   戻り値: [
-#     template: 検証済みのテンプレート
-#   ]
-#   エラー: [
-#     TemplateError: 定義が不正なとき
-#   ]
-# }
-def load_template(template_root: Path) -> ProjectTemplate:
-    definition_path = template_root / "template.json"
-    try:
-        raw = json.loads(definition_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise TemplateError(f"テンプレート定義を読めません: {definition_path}") from error
-    if not isinstance(raw, dict) or raw.get("schema_version") != TEMPLATE_SCHEMA_VERSION:
-        raise TemplateError(f"未対応のテンプレート形式です: {definition_path}")
-    for key in ("id", "label", "description", "runtime"):
-        if not isinstance(raw.get(key), str) or not raw[key].strip():
-            raise TemplateError(f"{definition_path}: {key} が必要です")
-    if raw["id"] != template_root.name:
-        raise TemplateError(f"{definition_path}: id がフォルダー名と一致しません")
-    if not (template_root / "files").is_dir():
-        raise TemplateError(f"{template_root}: files フォルダーがありません")
-    lists: dict[str, tuple[str, ...]] = {}
-    for key in ("directories", "text_files"):
-        values = raw.get(key, [])
-        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
-            raise TemplateError(f"{definition_path}: {key} は文字列の配列にしてください")
-        for value in values:
-            parts = Path(value).parts
-            if Path(value).is_absolute() or ".." in parts:
-                raise TemplateError(f"{definition_path}: {key} にフォルダー外の指定があります")
-        lists[key] = tuple(values)
-    for value in lists["text_files"]:
-        if not (template_root / "files" / value).is_file():
-            raise TemplateError(f"{definition_path}: text_files の {value} がありません")
-    return ProjectTemplate(
-        id=raw["id"],
-        label=raw["label"],
-        description=raw["description"],
-        runtime=raw["runtime"],
-        root=template_root,
-        directories=lists["directories"],
-        text_files=lists["text_files"],
-    )
+MARGIN = 40
+MAX_DT = 0.1
+
+
+def bounce(x: float, vx: float, dt: float, width: float) -> tuple[float, float]:
+    """Move along x and reflect at the walls; the position always ends inside them."""
+    dt = min(max(dt, 0.0), MAX_DT)
+    x += vx * dt
+    low, high = MARGIN, width - MARGIN
+    if x <= low:
+        x, vx = low, abs(vx)
+    elif x >= high:
+        x, vx = high, -abs(vx)
+    return x, vx
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Starter engine project")
+    parser.add_argument("--test-frames", type=int, default=0)
+    args = parser.parse_args()
+
+    room = load_room()
+    width = int(room["size"]["width"])
+    height = int(room["size"]["height"])
+    pygame.init()
+    screen = pygame.display.set_mode((width, height))
+    pygame.display.set_caption("Engine Starter Project")
+    clock = pygame.time.Clock()
+    image = pygame.image.load(str(ROOT / "assets" / "player.png")).convert_alpha()
+    image = pygame.transform.scale(image, (48, 48))
+    pos = pygame.Vector2(width * 0.5, height * 0.5)
+    velocity = pygame.Vector2(80, 0)
+    frames = 0
+    running = True
+    while running:
+        dt = clock.tick(int(room.get("fps", 60))) / 1000.0
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                running = False
+        pos.y += velocity.y * min(max(dt, 0.0), MAX_DT)
+        pos.x, velocity.x = bounce(pos.x, velocity.x, dt, width)
+        top = tuple(room["background"]["gradient"]["top"])
+        bottom = tuple(room["background"]["gradient"]["bottom"])
+        screen.fill(top)
+        pygame.draw.rect(screen, bottom, (0, height * 0.55, width, height * 0.45))
+        screen.blit(image, image.get_rect(center=(round(pos.x), round(pos.y))))
+        pygame.display.flip()
+        frames += 1
+        if args.test_frames and frames >= args.test_frames:
+            running = False
+    pygame.quit()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
 
 
 class ProjectCreator:
-    """
-    {
-      責務: [
-        ProjectCreator: テンプレートの一覧取得と、テンプレートからの新規プロジェクト作成を担当する
-      ]
-      フィールド: [
-        templates_dir: テンプレートを置いたフォルダー
-      ]
-    }
-    """
+    """Create a minimal engine project that validates immediately."""
 
-    def __init__(self, templates_dir: Path | None = None) -> None:
-        self.templates_dir = templates_dir or DEFAULT_TEMPLATES_DIR
-
-    def list_templates(self) -> list[ProjectTemplate]:
-        if not self.templates_dir.is_dir():
-            raise TemplateError(f"テンプレートのフォルダーがありません: {self.templates_dir}")
-        return [
-            load_template(path)
-            for path in sorted(self.templates_dir.iterdir())
-            if (path / "template.json").is_file()
-        ]
-
-    def get_template(self, template_id: str) -> ProjectTemplate:
-        for template in self.list_templates():
-            if template.id == template_id:
-                return template
-        raise TemplateError(f"テンプレートが見つかりません: {template_id}")
-
-    # {
-    #   責務: [
-    #     create_project: テンプレートをコピーし、プロジェクト名を埋めて新規プロジェクトを作る
-    #   ]
-    #   処理: [
-    #     1: テンプレートを検証し、作成先が未使用か確認する
-    #     2: files を丸ごとコピーし、directories を用意する
-    #     3: text_files の {{name}} をプロジェクト名に置換する（JSONは文字列として安全にする）
-    #   ]
-    #   引数: [
-    #     parent: 作成先の親フォルダー
-    #     name: プロジェクト名
-    #     template_id: 使うテンプレートID
-    #   ]
-    #   戻り値: [
-    #     manifest_path: 作成した engine_project.json のパス
-    #   ]
-    #   副作用: [
-    #     parent 配下にプロジェクトのフォルダーとファイルを作る
-    #   ]
-    #   エラー: [
-    #     FileExistsError: 同名のプロジェクトがあるとき
-    #     TemplateError: テンプレートが不正・不明なとき
-    #   ]
-    # }
-    def create_project(
-        self, parent: Path, name: str, template_id: str = DEFAULT_TEMPLATE_ID
-    ) -> Path:
-        template = self.get_template(template_id)
+    def create_project(self, parent: Path, name: str) -> Path:
         project_name = self._clean_name(name)
         project_root = parent.resolve() / project_name
         if project_root.exists():
             raise FileExistsError(f"Project already exists: {project_root}")
-        shutil.copytree(template.root / "files", project_root)
-        for directory in template.directories:
-            (project_root / directory).mkdir(parents=True, exist_ok=True)
-        for relative in template.text_files:
-            target = project_root / relative
-            text = target.read_text(encoding="utf-8")
-            value = name.strip()
-            if target.suffix == ".json":
-                value = json.dumps(value, ensure_ascii=False)[1:-1]
-            target.write_text(text.replace(NAME_PLACEHOLDER, value), encoding="utf-8")
+        project_root.mkdir(parents=True)
+        (project_root / "assets").mkdir()
+        (project_root / "objects").mkdir()
+        self._write_json(project_root / "engine_project.json", self._manifest(name))
+        self._write_json(project_root / "game_content.json", self._content_manifest())
+        self._write_json(project_root / "room.json", self._room())
+        self._write_json(project_root / "characters.json", self._characters())
+        self._write_json(project_root / "placed_objects.json", {"objects": []})
+        self._write_json(project_root / "events.json", self._events())
+        self._write_json(project_root / "conversations.json", self._conversations())
+        (project_root / "game.py").write_text(STARTER_GAME, encoding="utf-8")
+        (project_root / "requirements.txt").write_text("pygame>=2.5\n", encoding="utf-8")
+        (project_root / "README.md").write_text(self._readme(name), encoding="utf-8")
+        self._write_placeholder_png(project_root / "assets" / "player.png")
         return project_root / "engine_project.json"
 
     def _clean_name(self, name: str) -> str:
@@ -182,3 +113,139 @@ class ProjectCreator:
         if not cleaned:
             raise ValueError("Project name is required")
         return cleaned
+
+    def _write_json(self, path: Path, payload: object) -> None:
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+    def _write_placeholder_png(self, path: Path) -> None:
+        width = 16
+        height = 16
+        row = b"\x00" + bytes([255, 255, 255, 255]) * width
+        raw = row * height
+        payload = (
+            b"\x89PNG\r\n\x1a\n"
+            + self._png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + self._png_chunk(b"IDAT", zlib.compress(raw))
+            + self._png_chunk(b"IEND", b"")
+        )
+        path.write_bytes(payload)
+
+    def _png_chunk(self, chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    def _manifest(self, name: str) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "name": name.strip(),
+            "project_type": "standard",
+            "entrypoint": "game.py",
+            "editors": [],
+            "content_manifest": "game_content.json",
+        }
+
+    def _content_manifest(self) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "content": {
+                "characters": "characters.json",
+                "character_assets": "assets",
+                "room": "room.json",
+                "placements": "placed_objects.json",
+                "objects": "objects",
+                "conversations": "conversations.json",
+                "events": "events.json",
+            },
+        }
+
+    def _room(self) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "size": {"width": 960, "height": 540},
+            "fps": 60,
+            "movement_bounds": [72, 72, 816, 420],
+            "zones": {"water_rest": [360, 360, 240, 120]},
+            "conversation_distance": 140.0,
+            "motes": {
+                "count": 16,
+                "x_range": [80, 880],
+                "y_range": [80, 520],
+                "reset_y_range": [500, 545],
+                "top": 72,
+                "speed_range": [2.0, 6.0],
+                "drift_speed": 0.35,
+                "drift_amount": 1.8,
+                "radii": [1, 1, 2],
+                "alpha_range": [16, 40],
+                "color": [140, 150, 170],
+            },
+            "background": {
+                "gradient": {"top": [9, 10, 18], "bottom": [18, 18, 27], "step": 8},
+                "polygons": [
+                    {
+                        "color": [6, 7, 13],
+                        "points": [[0, 0], [960, 0], [960, 64], [0, 64]],
+                    },
+                    {
+                        "color": [12, 13, 21],
+                        "points": [[0, 320], [960, 300], [960, 540], [0, 540]],
+                    },
+                ],
+                "vignette": {
+                    "color": [0, 0, 4],
+                    "max_inset": 96,
+                    "step": 8,
+                    "border_width": 10,
+                    "radius": 48,
+                    "alpha_start": 12,
+                    "alpha_divisor": 10,
+                    "min_alpha": 2,
+                },
+            },
+        }
+
+    def _characters(self) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "characters": [
+                {
+                    "id": "player",
+                    "display_name": "player",
+                    "image": "assets/player.png",
+                    "start_position": [480, 270],
+                    "display_height": 48,
+                    "personality": 1.0,
+                    "native_facing": 1,
+                    "bubble_y_offset": 0,
+                }
+            ],
+        }
+
+    def _events(self) -> dict[str, object]:
+        return {
+            "schema_version": 1,
+            "events": [
+                {"id": "idle", "label": "idle", "terminal": False},
+            ],
+        }
+
+    def _conversations(self) -> list[dict[str, object]]:
+        return [
+            {
+                "weight": 1,
+                "steps": [{"type": "say", "speaker": "player", "text": "..."}],
+            }
+        ]
+
+    def _readme(self, name: str) -> str:
+        return (
+            f"# {name.strip()}\n\n"
+            "This is a minimal project created by the engine launcher.\n\n"
+            "## Run\n\n"
+            "```powershell\n"
+            "python game.py\n"
+            "```\n"
+        )

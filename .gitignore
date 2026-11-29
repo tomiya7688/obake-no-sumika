@@ -1,4 +1,5 @@
 .venv/
+.venv-setup.lock/
 __pycache__/
 *.py[cod]
 *.pyo
@@ -17,3 +18,15 @@ NVIDIA Corporation/
 
 # Development evaluation output
 tmp/
+
+# Godot editor/import cache; source scripts and scenes stay tracked
+godot/.godot/
+
+# Review v2 private artifacts
+.review-private/
+.review-work/
+provider-keys.clixml
+provider-keys.clixml.tmp
+# Any other exported credential store (repository has no tracked .clixml files)
+*.clixml
+*.clixml.tmp

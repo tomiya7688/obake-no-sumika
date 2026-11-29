@@ -1,0 +1,203 @@
+extends RefCounted
+## Read-only adapter for the source checkout's shared JSON/PNG.
+## Full Python validation parity and exported/PCK layouts are later milestones.
+
+const ConversationDeck = preload("res://scripts/conversation_deck.gd")
+const ObjectModel = preload("res://scripts/object_model.gd")
+const EventCatalog = preload("res://scripts/event_catalog.gd")
+const VignetteView = preload("res://scripts/vignette_view.gd")
+const MoteField = preload("res://scripts/mote_field.gd")
+const ProjectManifest = preload("res://scripts/project_manifest.gd")
+const CharacterSchema = preload("res://scripts/character_schema.gd")
+const RoomGeometry = preload("res://scripts/room_geometry.gd")
+const BackgroundPalette = preload("res://scripts/background_palette.gd")
+const PolygonGeometry = preload("res://scripts/polygon_geometry.gd")
+var root: String
+var error: String = ""
+
+
+func fail(message: String) -> Dictionary:
+	error = message
+	return {}
+
+
+func path_for(raw: Variant) -> String:
+	if not raw is String or raw.strip_edges().is_empty():
+		error = "Content path must be a non-empty string"
+		return ""
+	var relative: String = raw.replace("\\", "/")
+	if relative.is_absolute_path() or ":" in relative:
+		error = "Content paths must be project-relative: " + relative
+		return ""
+	var current := root
+	for part in relative.split("/"):
+		if part == ".." or part.is_empty():
+			error = "Unsafe content path: " + relative
+			return ""
+		if part == ".":
+			continue
+		var directory := DirAccess.open(current)
+		if directory == null or directory.is_link(part):
+			error = "Missing directory or unsupported linked path: " + relative
+			return ""
+		current = current.path_join(part)
+	if not FileAccess.file_exists(current) and not DirAccess.dir_exists_absolute(current):
+		error = "Missing content: " + relative
+		return ""
+	return current
+
+
+func read_json_value(raw: Variant) -> Variant:
+	var path := path_for(raw)
+	if path.is_empty():
+		return null
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		error = "Cannot read JSON: " + str(raw)
+		return null
+	var parser := JSON.new()
+	if parser.parse(file.get_as_text()) != OK:
+		error = "Invalid JSON: " + str(raw)
+		return null
+	return parser.data
+
+
+func read_json(raw: Variant) -> Dictionary:
+	var data: Variant = read_json_value(raw)
+	if not error.is_empty():
+		return {}
+	if not data is Dictionary:
+		return fail("Invalid JSON object: " + str(raw))
+	return data
+
+
+func read_image(raw: Variant, crop: bool) -> Image:
+	var path := path_for(raw)
+	if path.is_empty():
+		return null
+	var image := Image.new()
+	if image.load(path) != OK:
+		error = "Cannot load image: " + str(raw)
+		return null
+	if crop:
+		var used := image.get_used_rect()
+		if not used.has_area():
+			error = "Character image has no visible pixels: " + str(raw)
+			return null
+		image = image.get_region(used)
+	return image
+
+
+func finite_number(value: Variant) -> bool:
+	return (value is float or value is int) and is_finite(float(value))
+
+
+func validate_placements(value: Variant) -> bool:
+	if not value is Array:
+		error = "Placements must contain an objects array"
+		return false
+	var ids: Array = []
+	var tags: Array = []
+	for definition in value:
+		if not definition is Dictionary or not definition.get("id") is String or definition.id.strip_edges().is_empty() or definition.id in ids:
+			error = "Object IDs must be non-empty and unique"
+			return false
+		if not definition.get("name", definition.id) is String or not definition.get("tag", "") is String or not definition.get("visible", true) is bool:
+			error = "Invalid object name, tag or visibility"
+			return false
+		if not finite_number(definition.get("width")) or definition.width <= 0 or not finite_number(definition.get("x")) or not finite_number(definition.get("y")):
+			error = "Invalid object placement"
+			return false
+		var tag := ObjectModel.normalize_tag(definition.get("tag", ""))
+		if not tag.is_empty() and tag in tags:
+			error = "Object tags must be unique"
+			return false
+		ids.append(definition.id)
+		if not tag.is_empty():
+			tags.append(tag)
+	return true
+
+
+func load_project(project_root: String) -> Dictionary:
+	error = ""
+	root = ""
+	var project_directory := DirAccess.open(project_root)
+	if project_directory == null:
+		return fail("Cannot open project root: " + project_root)
+	# Preserve relative --content-root inputs while the definition API takes
+	# an absolute filename. Directory resolution follows Godot's path rules.
+	root = ProjectSettings.globalize_path(project_directory.get_current_dir()).replace("\\", "/").simplify_path()
+	if root != "/" and not root.ends_with(":/"):
+		root = root.trim_suffix("/")
+	var reader := ProjectManifest.new()
+	var manifest := reader.load_manifest(root.path_join("engine_project.json"))
+	if not reader.error.is_empty():
+		return fail(reader.error)
+	if manifest.project_type != "standard":
+		return fail("This first-stage runtime supports standard schema v1 projects only")
+	var content: Dictionary = manifest.content
+	var room := read_json(content.get("room"))
+	var characters := read_json(content.get("characters"))
+	var placements := read_json(content.get("placements"))
+	if not error.is_empty():
+		return {}
+	var room_reader := RoomGeometry.new()
+	room = room_reader.parse(room)
+	if not room_reader.error.is_empty():
+		return fail(room_reader.error)
+	var size: Dictionary = room.size
+	if size.width != 960 or size.height != 540:
+		return fail("First-stage room size must be 960x540")
+	if room.conversation_distance < 80 or room.conversation_distance > 300:
+		return fail("Conversation distance must be between 80 and 300")
+	var mote_error := MoteField.validate(room.get("motes"), int(size.height))
+	if not mote_error.is_empty():
+		return fail(mote_error)
+	var palette_reader := BackgroundPalette.new()
+	var background := palette_reader.parse(room.get("background"), int(size.height))
+	if not palette_reader.error.is_empty():
+		return fail(palette_reader.error)
+	room.background = background
+	var vignette_error := VignetteView.validate(room.background.get("vignette"), Vector2i(size.width, size.height))
+	if not vignette_error.is_empty():
+		return fail(vignette_error)
+	var polygon_reader := PolygonGeometry.new()
+	room.background.polygons = polygon_reader.parse(room.background.polygons)
+	if not polygon_reader.error.is_empty():
+		return fail(polygon_reader.error)
+	var character_reader := CharacterSchema.new()
+	var definitions := character_reader.parse(characters, Vector2i(size.width, size.height))
+	if not character_reader.error.is_empty():
+		return fail(character_reader.error)
+	if definitions.size() != 2:
+		return fail("First-stage runtime requires two characters")
+	var ghost_data: Array = []
+	var ids: Array = []
+	for definition in definitions:
+		if definition.id not in ["kadoka", "maru"] or definition.id in ids:
+			return fail("Expected distinct kadoka and maru IDs")
+		ids.append(definition.id)
+	for definition in definitions:
+		var image := read_image(definition.get("image"), true)
+		if image == null:
+			return {}
+		ghost_data.append({"definition": definition, "image": image})
+	if not validate_placements(placements.get("objects")):
+		return {}
+	var object_data: Array = []
+	for definition in placements.objects:
+		var image := read_image(definition.get("image"), false)
+		if image == null:
+			return {}
+		object_data.append({"definition": definition, "image": image})
+	var raw_deck: Variant = read_json_value(content.get("conversations"))
+	var raw_events := read_json(content.get("events"))
+	if not error.is_empty():
+		return {}
+	var catalog := EventCatalog.parse(raw_events)
+	if not catalog.error.is_empty():
+		return fail(catalog.error)
+	var deck := ConversationDeck.parse(raw_deck, catalog.events)
+	if not deck.error.is_empty():
+		return fail(deck.error)
+	return {"room": room, "characters": ghost_data, "objects": object_data, "conversations": deck.cards, "events": catalog.events, "skipped_conversations": deck.skipped}
