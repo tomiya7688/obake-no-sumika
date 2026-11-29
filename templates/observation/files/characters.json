@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "characters": [
+    {
+      "id": "first",
+      "display_name": "ひとりめ",
+      "image": "assets/first.png",
+      "start_position": [
+        360,
+        270
+      ],
+      "display_height": 48,
+      "personality": 1.0,
+      "native_facing": 1,
+      "bubble_y_offset": 0
+    },
+    {
+      "id": "second",
+      "display_name": "ふたりめ",
+      "image": "assets/second.png",
+      "start_position": [
+        600,
+        270
+      ],
+      "display_height": 48,
+      "personality": 1.0,
+      "native_facing": 1,
+      "bubble_y_offset": 0
+    }
+  ]
+}
