@@ -9,6 +9,7 @@ from tkinter import colorchooser, messagebox, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
+from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
 from engine.room_repository import RoomRepository
@@ -47,6 +48,7 @@ BUILTIN_LIBRARY = {
 class ObjectEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        ui_theme.apply_theme(root)
         self.root.title("おばけの住処　オブジェクトエディター")
         self.root.geometry("1380x860")
         self.root.minsize(1160, 720)
@@ -109,8 +111,6 @@ class ObjectEditor:
         return image
 
     def build_ui(self) -> None:
-        style = ttk.Style()
-        style.configure("Title.TLabel", font=("Yu Gothic UI", 13, "bold"))
         outer = ttk.Frame(self.root, padding=12)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=0)
@@ -129,7 +129,7 @@ class ObjectEditor:
             width=EDITOR_PIXELS,
             height=EDITOR_PIXELS,
             highlightthickness=1,
-            highlightbackground="#6f747c",
+            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         draw_scroll_y = ttk.Scrollbar(
@@ -179,7 +179,7 @@ class ObjectEditor:
         )
         zoom_box.grid(row=4, column=0, sticky="ew", pady=(2, 4))
         zoom_box.bind("<<ComboboxSelected>>", self.zoom_changed)
-        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", foreground="#666666").grid(
+        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", style="Muted.TLabel").grid(
             row=5, column=0, sticky="w", pady=(0, 10)
         )
         ttk.Checkbutton(
@@ -244,12 +244,11 @@ class ObjectEditor:
         ttk.Label(
             tools,
             text="透明部分も含め、常に\n1024×1024で保存します。",
-            foreground="#666666",
+            style="Muted.TLabel",
             justify="left",
         ).grid(row=22, column=0, sticky="w", pady=(7, 0))
 
-        placement = ttk.Frame(outer)
-        placement.grid(row=0, column=2, sticky="nsew")
+        placement = self.build_scrollable_panel(outer, column=2)
         placement.columnconfigure(0, weight=1)
         ttk.Label(placement, text="2. おばけの住処に置く", style="Title.TLabel").grid(
             row=0, column=0, sticky="w"
@@ -257,14 +256,14 @@ class ObjectEditor:
         ttk.Label(
             placement,
             text="住処をクリックすると中心位置が決まります。",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).grid(row=1, column=0, sticky="w", pady=(2, 6))
         self.preview_canvas = tk.Canvas(
             placement,
             width=PREVIEW_SIZE[0],
             height=PREVIEW_SIZE[1],
             highlightthickness=1,
-            highlightbackground="#6f747c",
+            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         self.preview_canvas.grid(row=2, column=0, sticky="w")
@@ -318,18 +317,23 @@ class ObjectEditor:
             settings,
             text="タグは配置ごとに一意。会話エディタから移動・取り出す・しまう対象にできます。\n"
             "縦横比は固定。保存画像の1024pxとは別の表示サイズです。",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(5, 0))
 
         buttons = ttk.Frame(placement)
         buttons.grid(row=4, column=0, sticky="ew")
-        ttk.Button(buttons, text="新しく住処に置く", command=self.add_to_habitat).pack(side="left")
-        ttk.Button(buttons, text="選択中の位置・大きさを更新", command=self.update_placement).pack(
-            side="left", padx=6
-        )
-        ttk.Button(buttons, text="選択中を住処から外す", command=self.delete_placement).pack(
-            side="left"
-        )
+        buttons.columnconfigure(0, weight=1)
+        # 右パネルの幅に入るよう、ボタンは縦に積んで全幅に広げる。
+        for row, (label, command) in enumerate(
+            (
+                ("新しく住処に置く", self.add_to_habitat),
+                ("選択中の位置・大きさを更新", self.update_placement),
+                ("選択中を住処から外す", self.delete_placement),
+            )
+        ):
+            ttk.Button(buttons, text=label, command=command).grid(
+                row=row, column=0, sticky="ew", pady=(0, 4)
+            )
 
         ttk.Label(placement, text="住処に置かれているもの").grid(
             row=5, column=0, sticky="w", pady=(12, 3)
@@ -344,20 +348,67 @@ class ObjectEditor:
         self.library_list = tk.Listbox(placement, height=5, exportselection=False)
         self.library_list.grid(row=8, column=0, sticky="ew")
         library_buttons = ttk.Frame(placement)
-        library_buttons.grid(row=9, column=0, sticky="w", pady=(4, 0))
+        library_buttons.grid(row=9, column=0, sticky="ew", pady=(4, 0))
+        library_buttons.columnconfigure(0, weight=1)
         ttk.Button(
             library_buttons,
             text="選択した画像を住処に挿入",
             command=self.insert_library_object,
-        ).pack(side="left")
+        ).grid(row=0, column=0, sticky="ew", pady=(0, 4))
         ttk.Button(
             library_buttons,
             text="編集キャンバスへ読み込む",
             command=self.load_library_object,
-        ).pack(side="left", padx=6)
-        ttk.Label(placement, textvariable=self.status_var, foreground="#475e68").grid(
+        ).grid(row=1, column=0, sticky="ew")
+        ttk.Label(placement, textvariable=self.status_var, style="Status.TLabel").grid(
             row=10, column=0, sticky="w", pady=(8, 0)
         )
+
+    def build_scrollable_panel(self, parent: ttk.Frame, column: int) -> ttk.Frame:
+        """ウィンドウを縮めても全部の部品に届くよう、縦スクロールできる枠を作る。"""
+        host = ttk.Frame(parent)
+        host.grid(row=0, column=column, sticky="nsew")
+        host.columnconfigure(0, weight=1)
+        host.rowconfigure(0, weight=1)
+        canvas = tk.Canvas(host, highlightthickness=0, borderwidth=0)
+        scrollbar = ttk.Scrollbar(host, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        panel = ttk.Frame(canvas)
+        window = canvas.create_window((0, 0), window=panel, anchor="nw")
+        self.panel_canvas = canvas
+
+        def sync_region(_event: tk.Event) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def sync_width(event: tk.Event) -> None:
+            canvas.itemconfigure(window, width=event.width)
+
+        def scroll_wheel(event: tk.Event) -> None:
+            first, last = canvas.yview()
+            if first <= 0.0 and last >= 1.0:
+                return
+            if getattr(event, "num", 0) == 4 or event.delta > 0:
+                canvas.yview_scroll(-3, "units")
+            else:
+                canvas.yview_scroll(3, "units")
+
+        panel.bind("<Configure>", sync_region)
+        canvas.bind("<Configure>", sync_width)
+        wheel_sequences = ("<MouseWheel>", "<Button-4>", "<Button-5>")
+
+        def bind_wheel(_event: tk.Event) -> None:
+            for sequence in wheel_sequences:
+                canvas.bind_all(sequence, scroll_wheel)
+
+        def unbind_wheel(_event: tk.Event) -> None:
+            for sequence in wheel_sequences:
+                canvas.unbind_all(sequence)
+
+        host.bind("<Enter>", bind_wheel)
+        host.bind("<Leave>", unbind_wheel)
+        return panel
 
     def snapshot(self) -> None:
         self.undo_stack.append([row[:] for row in self.pixels])
@@ -574,8 +625,10 @@ class ObjectEditor:
         x0, y0 = round(x * cell), round(y * cell)
         x1, y1 = round((x + 1) * cell), round((y + 1) * cell)
         value = self.pixels[y][x]
-        fill = value if value else ("#c7c9cc" if (x + y) % 2 else "#eeeeee")
-        outline = "#50545a" if self.show_grid_var.get() and cell >= 6 else ""
+        fill = (
+            value if value else (ui_theme.CHECKER_LIGHT if (x + y) % 2 else ui_theme.CHECKER_DARK)
+        )
+        outline = ui_theme.GRID_LINE if self.show_grid_var.get() and cell >= 6 else ""
         self.draw_canvas.create_rectangle(
             x0, y0, x1 + 1, y1 + 1, fill=fill, outline=outline, tags=tag
         )

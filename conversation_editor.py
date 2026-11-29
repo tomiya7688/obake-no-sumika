@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox, ttk
 
+from engine import ui_theme
 from engine.character_repository import CharacterRepository
 from engine.conversation_repository import ConversationRepository
 from engine.event_repository import EventRepository
@@ -18,6 +20,7 @@ PLACEMENTS_PATH = PROJECT_DIR / "placed_objects.json"
 CHARACTER_PATH = PROJECT_DIR / "characters.json"
 EVENT_PATH = PROJECT_DIR / "events.json"
 ROOM_PATH = PROJECT_DIR / "room.json"
+LIST_BUTTON_WIDTH = 6
 ROOM = RoomRepository(ROOM_PATH).load()
 CHARACTERS = CharacterRepository(
     PROJECT_DIR,
@@ -57,6 +60,7 @@ CONVERSATION_REPOSITORY = ConversationRepository(
 class ConversationEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        ui_theme.apply_theme(root)
         self.root.title("おばけの住処・会話エディタ")
         self.root.geometry("1180x680")
         self.root.minsize(960, 560)
@@ -77,6 +81,19 @@ class ConversationEditor:
         self.refresh_conversations(0 if self.data else None)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
+    def place_list_button(self, parent: ttk.Frame, label: str, command: Callable[[], None]) -> None:
+        # 狭い列でも切れないよう、2列のグリッドに並べて幅を小さく固定する。
+        index = len(parent.grid_slaves())
+        column = index % 2
+        parent.columnconfigure(column, weight=1, uniform="list_buttons")
+        ttk.Button(parent, text=label, command=command, width=LIST_BUTTON_WIDTH).grid(
+            row=index // 2,
+            column=column,
+            sticky="ew",
+            padx=(0, 4) if column == 0 else 0,
+            pady=(0, 4),
+        )
+
     def build_ui(self) -> None:
         outer = ttk.Frame(self.root, padding=12)
         outer.pack(fill="both", expand=True)
@@ -92,7 +109,7 @@ class ConversationEditor:
         self.conversation_list = tk.Listbox(conversations, exportselection=False)
         self.conversation_list.grid(row=0, column=0, sticky="nsew")
         self.conversation_list.bind("<<ListboxSelect>>", self.select_conversation)
-        conversation_buttons = ttk.Frame(conversations)
+        self.conversation_buttons = conversation_buttons = ttk.Frame(conversations)
         conversation_buttons.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         for label, command in (
             ("会話追加", self.add_conversation),
@@ -100,9 +117,7 @@ class ConversationEditor:
             ("↑", lambda: self.move_conversation(-1)),
             ("↓", lambda: self.move_conversation(1)),
         ):
-            ttk.Button(conversation_buttons, text=label, command=command).pack(
-                side="left", padx=(0, 4)
-            )
+            self.place_list_button(conversation_buttons, label, command)
         weight_frame = ttk.Frame(conversations)
         weight_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         ttk.Label(weight_frame, text="発生の重み").pack(side="left")
@@ -120,7 +135,7 @@ class ConversationEditor:
         ttk.Label(
             weight_frame,
             text="大きいほど選ばれやすい",
-            foreground="#666666",
+            style="Muted.TLabel",
         ).pack(side="left", padx=(7, 0))
 
         steps = ttk.LabelFrame(outer, text="この会話の順番", padding=8)
@@ -130,7 +145,7 @@ class ConversationEditor:
         self.step_list = tk.Listbox(steps, exportselection=False)
         self.step_list.grid(row=0, column=0, sticky="nsew")
         self.step_list.bind("<<ListboxSelect>>", self.select_step)
-        step_buttons = ttk.Frame(steps)
+        self.step_buttons = step_buttons = ttk.Frame(steps)
         step_buttons.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         for label, command in (
             ("手順追加", self.add_step),
@@ -138,7 +153,7 @@ class ConversationEditor:
             ("↑", lambda: self.move_step(-1)),
             ("↓", lambda: self.move_step(1)),
         ):
-            ttk.Button(step_buttons, text=label, command=command).pack(side="left", padx=(0, 4))
+            self.place_list_button(step_buttons, label, command)
         fields = ttk.LabelFrame(outer, text="選択した手順を編集", padding=12)
         fields.grid(row=0, column=2, sticky="nsew")
         fields.columnconfigure(0, weight=1)
@@ -159,7 +174,7 @@ class ConversationEditor:
         self.actor_combo.bind("<<ComboboxSelected>>", self.on_edit)
 
         ttk.Label(fields, text="セリフ").grid(row=4, column=0, sticky="w")
-        self.text = tk.Text(fields, height=7, wrap="word", font=("Yu Gothic UI", 12))
+        self.text = tk.Text(fields, width=24, height=7, wrap="word", font=("Yu Gothic UI", 12))
         self.text.grid(row=5, column=0, sticky="nsew", pady=(3, 10))
         self.text.bind("<KeyRelease>", self.on_edit)
 
@@ -171,7 +186,7 @@ class ConversationEditor:
         ttk.Label(
             fields,
             text="タグはオブジェクトエディタで設定します。取り出す＝表示、しまう＝非表示です。",
-            foreground="#666666",
+            style="Muted.TLabel",
             wraplength=420,
         ).grid(row=8, column=0, sticky="w", pady=(0, 10))
 
