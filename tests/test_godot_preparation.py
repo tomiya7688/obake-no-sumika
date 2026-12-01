@@ -8,6 +8,7 @@ from concurrent.futures import CancelledError
 from dataclasses import replace
 from pathlib import Path
 from threading import Event, get_ident
+from typing import Any
 from unittest.mock import Mock, patch
 
 if __name__ == "__main__" and not __package__:
@@ -155,11 +156,12 @@ class GodotPreparationTests(unittest.TestCase):
             self.assertEqual(first.result(timeout=5), self.invocation())
 
     def test_shared_validation_errors_do_not_create_launch_logs(self):
-        for launcher, options in (
+        cases: list[tuple[ProcessLauncher, dict[str, Any]]] = [
             (self.launcher, {"headless": True}),
             (ProcessLauncher(replace(self.manifest, name="different")), {}),
             (ProcessLauncher(replace(self.manifest, project_type="special")), {}),
-        ):
+        ]
+        for launcher, options in cases:
             with self.subTest(options=options, manifest=launcher.manifest.name), \
                     patch.object(godot_runner, "verify_godot") as verify, \
                     patch("engine.process_launcher.subprocess.Popen") as popen:

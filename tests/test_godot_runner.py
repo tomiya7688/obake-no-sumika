@@ -168,6 +168,62 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertEqual(engine_app.main(), 7)
         run.assert_called_once_with(MANIFEST, executable=None, headless=True, test_frames=60, seed=4)
 
+    def test_evaluation_log_is_passed_as_an_absolute_game_option(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            invocation = godot_runner.prepare_godot_invocation(
+                MANIFEST, executable=self.executable, headless=True, test_frames=60, seed=1,
+                evaluation_log=log,
+            )
+        # ゲーム用の引数は '--' の後ろに置き、ログの場所は絶対パスにする
+        self.assertEqual(invocation.command[-2:], ("--evaluation-log", str(log.absolute())))
+        self.assertLess(invocation.command.index("--"), invocation.command.index("--evaluation-log"))
+
+    def test_relative_evaluation_log_becomes_absolute_before_godot_starts(self) -> None:
+        with patch.object(godot_runner, "verify_godot"):
+            invocation = godot_runner.prepare_godot_invocation(
+                MANIFEST, executable=self.executable, evaluation_log=Path("relative.jsonl"),
+            )
+        self.assertEqual(invocation.command[-1], str(Path("relative.jsonl").absolute()))
+        self.assertTrue(Path(invocation.command[-1]).is_absolute())
+
+    def test_evaluation_log_needs_an_existing_folder_and_a_file_path(self) -> None:
+        missing = Path(self.temp.name) / "no_such_folder" / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            with self.assertRaisesRegex(ValueError, "親フォルダー"):
+                godot_runner.prepare_godot_invocation(
+                    MANIFEST, executable=self.executable, evaluation_log=missing
+                )
+            with self.assertRaisesRegex(ValueError, "ファイル"):
+                godot_runner.prepare_godot_invocation(
+                    MANIFEST, executable=self.executable, evaluation_log=Path(self.temp.name)
+                )
+
+    def test_run_godot_forwards_the_evaluation_log(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            with patch.object(
+                godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
+            ) as run:
+                godot_runner.run_godot(
+                    MANIFEST, executable=self.executable, headless=True, test_frames=60,
+                    evaluation_log=log,
+                )
+        self.assertIn(str(log.absolute()), run.call_args.args[0])
+
+    def test_cli_forwards_the_evaluation_log_and_rejects_it_without_playtest(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        argv = ["engine_app.py", "--playtest-godot", "--headless", "--test-frames", "60",
+                "--evaluation-log", str(log)]
+        with patch.object(sys, "argv", argv):
+            with patch.object(godot_runner, "run_godot", return_value=0) as run:
+                self.assertEqual(engine_app.main(), 0)
+        self.assertEqual(run.call_args.kwargs["evaluation_log"], log)
+        with patch.object(sys, "argv", ["engine_app.py", "--validate", "--evaluation-log", str(log)]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                engine_app.parse_args()
+            self.assertEqual(caught.exception.code, 2)
+
     def test_cli_configuration_failure_is_visible_and_nonzero(self) -> None:
         error = io.StringIO()
         with patch.object(sys, "argv", ["engine_app.py", "--playtest-godot"]):

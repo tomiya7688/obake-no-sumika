@@ -53,6 +53,24 @@ class EvaluateProjectTests(unittest.TestCase):
         self.assertEqual(kwargs["cwd"], PROJECT_DIR)
         self.assertEqual(kwargs["env"]["X_TEST"], "1")
 
+    def test_required_mode_compares_a_real_godot_log_with_the_python_log(self):
+        checks = {label: command for label, command, _env in build_checks(PROJECT_DIR, 12, require_godot=True)}
+        labels = list(checks)
+        # Pythonのログを作ってから、Godotのログを作り、最後に比べる
+        self.assertLess(labels.index("runtime evaluation log"), labels.index("Godot evaluation log"))
+        self.assertLess(labels.index("Godot evaluation log"), labels.index("evaluation log comparison"))
+        self.assertIn("--playtest-godot", checks["Godot evaluation log"])
+        self.assertIn("--evaluation-log", checks["Godot evaluation log"])
+        comparison = checks["evaluation log comparison"]
+        self.assertIn("tools/evaluation_compare/script/compare.py", comparison)
+        self.assertIn("tmp/evaluation/runtime.jsonl", comparison)
+        self.assertIn("tmp/evaluation/godot.jsonl", comparison)
+
+    def test_optional_mode_does_not_need_godot_for_the_comparison(self):
+        labels = [label for label, _command, _env in build_checks(PROJECT_DIR, 12)]
+        self.assertNotIn("Godot evaluation log", labels)
+        self.assertNotIn("evaluation log comparison", labels)
+
     def test_required_mode_uses_real_cli_and_strict_audit(self):
         checks = build_checks(PROJECT_DIR, 12, require_godot=True)
         label, command, environment = checks[0]

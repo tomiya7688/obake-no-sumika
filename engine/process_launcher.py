@@ -7,6 +7,7 @@ import tempfile
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .godot_runner import GodotInvocation, prepare_godot_invocation, prepare_godot_invocation_async
 from .project_manifest import ProjectManifest
@@ -47,26 +48,30 @@ class ProcessLauncher:
     def launch_godot(
         self, *, executable: Path | None = None, headless: bool = False,
         test_frames: int | None = None, seed: int | None = None,
+        evaluation_log: Path | None = None,
     ) -> LaunchedProcess:
         """Prepare synchronously; then return without waiting for Godot to exit."""
         if self.manifest.project_type != "standard":
             raise ValueError("Godot playtests currently support standard projects only")
+        extra: dict[str, Any] = {"evaluation_log": evaluation_log} if evaluation_log is not None else {}
         invocation = prepare_godot_invocation(
             self.manifest.root / "engine_project.json", executable=executable,
             headless=headless, test_frames=test_frames, seed=seed,
-            expected_manifest=self.manifest,
+            expected_manifest=self.manifest, **extra,
         )
         return self.launch_prepared_godot(invocation)
 
     def prepare_godot_async(
         self, *, executable: Path | None = None, headless: bool = False,
         test_frames: int | None = None, seed: int | None = None,
+        evaluation_log: Path | None = None,
     ) -> Future[GodotInvocation]:
         """Return preparation status; the caller must explicitly start the game."""
+        extra: dict[str, Any] = {"evaluation_log": evaluation_log} if evaluation_log is not None else {}
         return prepare_godot_invocation_async(
             self.manifest.root / "engine_project.json", executable=executable,
             headless=headless, test_frames=test_frames, seed=seed,
-            expected_manifest=self.manifest,
+            expected_manifest=self.manifest, **extra,
         )
 
     def launch_prepared_godot(self, invocation: GodotInvocation) -> LaunchedProcess:

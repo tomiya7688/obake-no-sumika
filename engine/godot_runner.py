@@ -11,6 +11,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
+from typing import Any
 
 from .manifest_loader import load_project_manifest
 from .project_manifest import ProjectManifest
@@ -72,6 +73,7 @@ def prepare_godot_invocation(
     test_frames: int | None = None,
     seed: int | None = None,
     expected_manifest: ProjectManifest | None = None,
+    evaluation_log: Path | None = None,
 ) -> GodotInvocation:
     """Validate synchronously (probe <=10s), without starting the gameplay process."""
     project_path = project_path.resolve()
@@ -88,6 +90,13 @@ def prepare_godot_invocation(
         raise ValueError("--headless requires --test-frames to finish without a window")
     if seed is not None and (type(seed) is not int or not -(2**63) <= seed < 2**63):
         raise ValueError("--seed must be a signed 64-bit integer")
+    if evaluation_log is not None:
+        # Godotは作業ディレクトリを基準に書くため、絶対パスで渡す。親フォルダーは自動作成しない
+        evaluation_log = evaluation_log.absolute()
+        if not evaluation_log.parent.is_dir():
+            raise ValueError(f"--evaluation-log の親フォルダーがありません: {evaluation_log.parent}")
+        if evaluation_log.is_dir():
+            raise ValueError(f"--evaluation-log はファイルを指定してください: {evaluation_log}")
     if not (RUNTIME_ROOT / "project.godot").is_file():
         raise FileNotFoundError(f"Source Godot runtime is missing: {RUNTIME_ROOT}")
     godot = resolve_godot(executable)
@@ -103,6 +112,8 @@ def prepare_godot_invocation(
         command.extend(["--test-frames", str(test_frames)])
     if seed is not None:
         command.extend(["--seed", str(seed)])
+    if evaluation_log is not None:
+        command.extend(["--evaluation-log", str(evaluation_log)])
     return GodotInvocation(tuple(command), manifest)
 
 
@@ -114,12 +125,15 @@ def prepare_godot_invocation_async(
     test_frames: int | None = None,
     seed: int | None = None,
     expected_manifest: ProjectManifest | None = None,
+    evaluation_log: Path | None = None,
 ) -> Future[GodotInvocation]:
     """Prepare on a daemon worker; never start gameplay or access GUI widgets."""
     # Capture relative paths and mutable selection data before another project
     # or working directory can be selected. Files are read by the worker.
     project_path = project_path.absolute()
     executable = executable.absolute() if executable is not None else None
+    # 指定したときだけ渡す（指定なしの呼び出しは従来どおり）
+    extra: dict[str, Any] = {"evaluation_log": evaluation_log.absolute()} if evaluation_log is not None else {}
     selection = copy.deepcopy(expected_manifest)
     future: Future[GodotInvocation] = Future()
 
@@ -129,7 +143,7 @@ def prepare_godot_invocation_async(
         try:
             invocation = prepare_godot_invocation(
                 project_path, executable=executable, headless=headless,
-                test_frames=test_frames, seed=seed, expected_manifest=selection,
+                test_frames=test_frames, seed=seed, expected_manifest=selection, **extra,
             )
         except BaseException as exc:
             # Match Future executors: failures belong to the requesting caller,
@@ -152,9 +166,12 @@ def run_godot(
     headless: bool = False,
     test_frames: int | None = None,
     seed: int | None = None,
+    evaluation_log: Path | None = None,
 ) -> int:
     """Run until the game exits, inheriting output and returning its exit code."""
+    extra: dict[str, Any] = {"evaluation_log": evaluation_log} if evaluation_log is not None else {}
     invocation = prepare_godot_invocation(
         project_path, executable=executable, headless=headless, test_frames=test_frames, seed=seed,
+        **extra,
     )
     return subprocess.run(list(invocation.command), cwd=invocation.manifest.root, check=False).returncode

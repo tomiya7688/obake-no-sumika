@@ -9,6 +9,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_LOG = Path("tmp/evaluation/runtime.jsonl")
+GODOT_LOG = Path("tmp/evaluation/godot.jsonl")
 
 
 def project_python(project_root: Path) -> Path:
@@ -72,6 +73,20 @@ def build_checks(
             "required Godot smoke",
             [python, "engine_app.py", "--playtest-godot", "--headless",
              "--test-frames", str(frame_count), "--seed", "12345"],
+            {},
+        ))
+        # Godotの評価ログを実際に作り、Python版のログと形・範囲を比べる（値は比べない）。
+        # Python側のログは上の "runtime evaluation log" が先に作る
+        checks.append((
+            "Godot evaluation log",
+            [python, "engine_app.py", "--playtest-godot", "--headless", "--test-frames", "60",
+             "--seed", "12345", "--evaluation-log", str(GODOT_LOG)],
+            {},
+        ))
+        checks.append((
+            "evaluation log comparison",
+            [python, "tools/evaluation_compare/script/compare.py",
+             "--python-log", str(RUNTIME_LOG), "--godot-log", str(GODOT_LOG)],
             {},
         ))
         checks.append((
