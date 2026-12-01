@@ -61,7 +61,7 @@ mainの変更をworkへ取り込んだ（`git merge`、強制pushなし）。競
 | --- | --- |
 | 配布zipの再現可能な生成、SHA-256、Artifact Attestation（#122） | workへ取り込み。`tools/release/`、`.github/workflows/release-artifacts.yml`、[配布物の検証手順](../配布物の検証手順.md)。mainでの手動実行は全ステップ成功。workでの実行は未確認 |
 | 新規プロジェクトのテンプレート方式（#13） | workの `ProjectCreator`・`ui_theme` に合わせて再適用。mainの版そのものは取り込んでいない |
-| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。workのCIには未接続 |
+| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。Mypy は `Mypy baseline` ジョブ（上限165件）、性能は `Python runtime performance` ジョブとして Work CI に接続（共有エンジンは絶対上限とPRのbase比較、Pythonゲームは参照版の指標） |
 | Tkエディターの崩れ修正・黒基調テーマ（#131〜#133） | mainで重ねて作った分は採用せず、workの実装を維持 |
 | `AI_CONTEXT.md`、`docs/context-routing.md`、mainの `ci.yml` | 採用しない（上記の方針と、work側の `tools/context/`・`work-ci.yml` に適応済みのため） |
 | `LICENSE.md`・`LICENSES/` | workのまま。ライセンスは所有者確認の別単位 |

@@ -66,3 +66,12 @@ python tools/performance/compare_runtime.py \
 ```
 
 計測結果は標準出力と指定した JSON に出力されます。
+
+## Work CI での位置づけ（work ブランチ）
+
+`Python runtime performance (Python 3.10)` ジョブとして Work CI に接続している（Ubuntu の GitHub-hosted runner）。
+
+- **共有エンジン**: 編集ツールにも残る Python の共有エンジンの読込・背景生成を、絶対上限で確認する。
+- **Python ゲーム（参照実装）**: `game.py --test-frames` の結果は参照版の指標であり、Godot 版の性能として読み替えない。Godot の測定は別。
+- **PRの回帰判定**: PRのbaseコミットを同じrunnerの一時worktreeに展開し、base と head を連続計測して `compare_runtime.py` で比べる。baseにチェッカーが無い最初のPRだけは、比較対象がないため理由を表示して省く。
+- 絶対上限は Windows の runner での実測を元にした値。Ubuntu で初めて測った値は、このREADMEの「実測」に追記する。単にCIを通すために閾値を緩めない。
