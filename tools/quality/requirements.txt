@@ -1,2 +1,3 @@
-# First migration slice: mandatory Ruff lint; other main quality gates remain in Issue #86.
+# Mandatory quality gates: Ruff lint and the Mypy error baseline (Issue #39). Latest-first, see POLICY.md.
 ruff
+mypy

@@ -72,3 +72,13 @@ Work CI の `Ruff lint baseline (Python 3.10)` ジョブは、変更されたPyt
 整形コマンドとcheckは別々の1コマンドである。対象限定checkの成功は、全Pythonのformat成功を意味しない。旧ソース全体の整形と全体ゲートはIssue #86で引き続き扱う。
 
 GDScript（`godot/`）にはformatterを導入していない（Godot 4.7.2 標準のCLI整形はなく、gdtoolkit等は未採用）。JSONは各repositoryの保存処理が `indent=2` で書き出す形式を正とし、手編集時もその形式に合わせる。
+
+## Mypy の上限付き基準（Issue #39）
+
+mainにあった型チェックを `Mypy baseline (Python 3.10)` ジョブとして Work CI に接続した。`python tools/quality/check_mypy.py` が `mypy.ini` で検査し、エラー数を `mypy_baseline.json` の `max_errors` と比べる。上限を超えると失敗し、下回っても「基準を下げてください」と失敗する（改善した分を取り戻せなくするため）。
+
+- 現在の上限は work の現行コードを最新版 mypy で測った165件（main の36件は main のコード量での値で、そのままでは work に使えない）。この数は「型エラー165件を許す」ではなく、悪化させないための出発点。
+- 修正が入ったPRは `max_errors` も同じPRで下げる。0になったら基準ファイルとラッパーをやめ、CIで直接 `mypy .` を実行する。
+- `templates/` は新規プロジェクトの雛形（データ）なので検査対象から外した。
+- チェック名は他のジョブと同じく変えない。ブランチ保護設定は変更しない。
+- 性能計測（`tools/performance/`）の CI 接続は別単位（同じ実行環境での base/head 比較が必要）。
