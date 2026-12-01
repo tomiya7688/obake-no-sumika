@@ -17,7 +17,9 @@ def parse_args() -> argparse.Namespace:
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--validate", action="store_true")
     action.add_argument("--describe", action="store_true", help="プロジェクト構成をJSONで表示")
-    action.add_argument("--playtest-godot", action="store_true", help="共有データでGodot版を実行（終了まで待機）")
+    action.add_argument(
+        "--playtest-godot", action="store_true", help="共有データでGodot版を実行（終了まで待機）"
+    )
     parser.add_argument("--godot-bin", type=Path, help="Godot 4実行ファイルのパス")
     parser.add_argument("--headless", action="store_true", help="Godotを画面なしで検証")
     parser.add_argument("--test-frames", type=int, help="Godotを指定フレーム数で終了")
@@ -25,8 +27,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--evaluation-log", type=Path, help="Godotの評価ログ（JSONL）の出力先")
     args = parser.parse_args()
     if not args.playtest_godot and (
-        args.godot_bin is not None or args.headless or args.test_frames is not None
-        or args.seed is not None or args.evaluation_log is not None
+        args.godot_bin is not None
+        or args.headless
+        or args.test_frames is not None
+        or args.seed is not None
+        or args.evaluation_log is not None
     ):
         parser.error(
             "--godot-bin / --headless / --test-frames / --seed / --evaluation-log は"
@@ -41,7 +46,9 @@ def main() -> int:
         from engine.godot_runner import run_godot
 
         # 指定したときだけ渡す（指定なしの呼び出しは従来どおり）
-        extra: dict[str, Any] = {"evaluation_log": args.evaluation_log} if args.evaluation_log is not None else {}
+        extra: dict[str, Any] = (
+            {"evaluation_log": args.evaluation_log} if args.evaluation_log is not None else {}
+        )
         try:
             return run_godot(
                 args.project,
@@ -62,6 +69,7 @@ def main() -> int:
         )
         return 0
     if args.describe:
+
         def relative(path: Path) -> str:
             return path.relative_to(manifest.root).as_posix()
 
@@ -80,7 +88,9 @@ def main() -> int:
     try:
         import tkinter as tk
     except ModuleNotFoundError as exc:
-        raise RuntimeError("GUIの起動にはTkinterが必要です。--validate はTkinterなしで実行できます。") from exc
+        raise RuntimeError(
+            "GUIの起動にはTkinterが必要です。--validate はTkinterなしで実行できます。"
+        ) from exc
     from engine.main_window import MainWindow
     from engine.process_launcher import ProcessLauncher
 

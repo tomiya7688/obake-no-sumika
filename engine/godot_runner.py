@@ -94,7 +94,9 @@ def prepare_godot_invocation(
         # Godotは作業ディレクトリを基準に書くため、絶対パスで渡す。親フォルダーは自動作成しない
         evaluation_log = evaluation_log.absolute()
         if not evaluation_log.parent.is_dir():
-            raise ValueError(f"--evaluation-log の親フォルダーがありません: {evaluation_log.parent}")
+            raise ValueError(
+                f"--evaluation-log の親フォルダーがありません: {evaluation_log.parent}"
+            )
         if evaluation_log.is_dir():
             raise ValueError(f"--evaluation-log はファイルを指定してください: {evaluation_log}")
     if not (RUNTIME_ROOT / "project.godot").is_file():
@@ -133,7 +135,9 @@ def prepare_godot_invocation_async(
     project_path = project_path.absolute()
     executable = executable.absolute() if executable is not None else None
     # 指定したときだけ渡す（指定なしの呼び出しは従来どおり）
-    extra: dict[str, Any] = {"evaluation_log": evaluation_log.absolute()} if evaluation_log is not None else {}
+    extra: dict[str, Any] = (
+        {"evaluation_log": evaluation_log.absolute()} if evaluation_log is not None else {}
+    )
     selection = copy.deepcopy(expected_manifest)
     future: Future[GodotInvocation] = Future()
 
@@ -142,8 +146,13 @@ def prepare_godot_invocation_async(
             return
         try:
             invocation = prepare_godot_invocation(
-                project_path, executable=executable, headless=headless,
-                test_frames=test_frames, seed=seed, expected_manifest=selection, **extra,
+                project_path,
+                executable=executable,
+                headless=headless,
+                test_frames=test_frames,
+                seed=seed,
+                expected_manifest=selection,
+                **extra,
             )
         except BaseException as exc:
             # Match Future executors: failures belong to the requesting caller,
@@ -171,7 +180,13 @@ def run_godot(
     """Run until the game exits, inheriting output and returning its exit code."""
     extra: dict[str, Any] = {"evaluation_log": evaluation_log} if evaluation_log is not None else {}
     invocation = prepare_godot_invocation(
-        project_path, executable=executable, headless=headless, test_frames=test_frames, seed=seed,
+        project_path,
+        executable=executable,
+        headless=headless,
+        test_frames=test_frames,
+        seed=seed,
         **extra,
     )
-    return subprocess.run(list(invocation.command), cwd=invocation.manifest.root, check=False).returncode
+    return subprocess.run(
+        list(invocation.command), cwd=invocation.manifest.root, check=False
+    ).returncode
