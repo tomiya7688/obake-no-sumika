@@ -8,6 +8,7 @@ from concurrent.futures import CancelledError
 from dataclasses import replace
 from pathlib import Path
 from threading import Event, get_ident
+from typing import Any
 from unittest.mock import Mock, patch
 
 if __name__ == "__main__" and not __package__:
@@ -32,7 +33,9 @@ class GodotPreparationTests(unittest.TestCase):
 
     def invocation(self, manifest=None):
         selected = manifest if manifest is not None else self.manifest
-        return godot_runner.GodotInvocation((str(self.executable), "--", "--content-root", str(selected.root)), selected)
+        return godot_runner.GodotInvocation(
+            (str(self.executable), "--", "--content-root", str(selected.root)), selected
+        )
 
     def test_blocked_worker_returns_future_without_spawning_game(self):
         entered, release = Event(), Event()
@@ -44,8 +47,10 @@ class GodotPreparationTests(unittest.TestCase):
             self.assertTrue(release.wait(5))
             return self.invocation(kwargs["expected_manifest"])
 
-        with patch.object(godot_runner, "prepare_godot_invocation", side_effect=blocked), \
-                patch("engine.process_launcher.subprocess.Popen") as popen:
+        with (
+            patch.object(godot_runner, "prepare_godot_invocation", side_effect=blocked),
+            patch("engine.process_launcher.subprocess.Popen") as popen,
+        ):
             future = self.launcher.prepare_godot_async(executable=self.executable)
             try:
                 self.assertTrue(entered.wait(2))
@@ -61,9 +66,11 @@ class GodotPreparationTests(unittest.TestCase):
 
     def test_worker_failures_are_reported_through_future(self):
         for problem in (RuntimeError("準備に失敗"), SystemExit(9)):
-            with self.subTest(problem=problem), \
-                    patch.object(godot_runner, "prepare_godot_invocation", side_effect=problem), \
-                    patch("engine.process_launcher.subprocess.Popen") as popen:
+            with (
+                self.subTest(problem=problem),
+                patch.object(godot_runner, "prepare_godot_invocation", side_effect=problem),
+                patch("engine.process_launcher.subprocess.Popen") as popen,
+            ):
                 future = self.launcher.prepare_godot_async(executable=self.executable)
                 with self.assertRaises(type(problem)) as caught:
                     future.result(timeout=5)
@@ -72,8 +79,10 @@ class GodotPreparationTests(unittest.TestCase):
         self.assertFalse(self.launcher.log_dir.exists())
 
     def test_unstarted_request_can_cancel_without_preparation(self):
-        with patch.object(godot_runner, "Thread") as thread, \
-                patch.object(godot_runner, "prepare_godot_invocation") as prepare:
+        with (
+            patch.object(godot_runner, "Thread") as thread,
+            patch.object(godot_runner, "prepare_godot_invocation") as prepare,
+        ):
             future = self.launcher.prepare_godot_async(executable=self.executable)
             self.assertTrue(future.cancel())
             thread.call_args.kwargs["target"]()
@@ -94,7 +103,9 @@ class GodotPreparationTests(unittest.TestCase):
 
     def test_selection_is_deep_copied_before_worker_runs(self):
         with patch.object(godot_runner, "Thread") as thread:
-            future = self.launcher.prepare_godot_async(executable=self.executable, test_frames=60, seed=4)
+            future = self.launcher.prepare_godot_async(
+                executable=self.executable, test_frames=60, seed=4
+            )
             original = dict(self.manifest.content)
             self.manifest.content["room"] = self.root / "changed-room.json"
 
@@ -122,9 +133,13 @@ class GodotPreparationTests(unittest.TestCase):
         try:
             os.chdir(first)
             with patch.object(godot_runner, "Thread") as thread:
-                future = godot_runner.prepare_godot_invocation_async(Path("engine_project.json"), executable=Path("godot.exe"))
+                future = godot_runner.prepare_godot_invocation_async(
+                    Path("engine_project.json"), executable=Path("godot.exe")
+                )
             os.chdir(second)
-            with patch.object(godot_runner, "prepare_godot_invocation", return_value=self.invocation()) as prepare:
+            with patch.object(
+                godot_runner, "prepare_godot_invocation", return_value=self.invocation()
+            ) as prepare:
                 thread.call_args.kwargs["target"]()
         finally:
             os.chdir(original)
@@ -155,14 +170,17 @@ class GodotPreparationTests(unittest.TestCase):
             self.assertEqual(first.result(timeout=5), self.invocation())
 
     def test_shared_validation_errors_do_not_create_launch_logs(self):
-        for launcher, options in (
+        cases: list[tuple[ProcessLauncher, dict[str, Any]]] = [
             (self.launcher, {"headless": True}),
             (ProcessLauncher(replace(self.manifest, name="different")), {}),
             (ProcessLauncher(replace(self.manifest, project_type="special")), {}),
-        ):
-            with self.subTest(options=options, manifest=launcher.manifest.name), \
-                    patch.object(godot_runner, "verify_godot") as verify, \
-                    patch("engine.process_launcher.subprocess.Popen") as popen:
+        ]
+        for launcher, options in cases:
+            with (
+                self.subTest(options=options, manifest=launcher.manifest.name),
+                patch.object(godot_runner, "verify_godot") as verify,
+                patch("engine.process_launcher.subprocess.Popen") as popen,
+            ):
                 future = launcher.prepare_godot_async(executable=self.executable, **options)
                 with self.assertRaises(ValueError):
                     future.result(timeout=5)
@@ -172,9 +190,11 @@ class GodotPreparationTests(unittest.TestCase):
 
     def test_explicit_launch_uses_completed_invocation_without_reprobing(self):
         invocation = self.invocation()
-        with patch.object(godot_runner, "verify_godot") as verify, \
-                patch("engine.process_launcher.prepare_godot_invocation") as prepare, \
-                patch("engine.process_launcher.subprocess.Popen", return_value=Mock()) as popen:
+        with (
+            patch.object(godot_runner, "verify_godot") as verify,
+            patch("engine.process_launcher.prepare_godot_invocation") as prepare,
+            patch("engine.process_launcher.subprocess.Popen", return_value=Mock()) as popen,
+        ):
             child = self.launcher.launch_prepared_godot(invocation)
             self.assertEqual(popen.call_args.args[0], list(invocation.command))
             self.assertTrue(child.log_path.is_file())

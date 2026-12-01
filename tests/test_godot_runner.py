@@ -53,7 +53,9 @@ class GodotRunnerTests(unittest.TestCase):
 
     def test_path_discovery_supports_godot4(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
-            with patch.object(godot_runner.shutil, "which", side_effect=[None, str(self.executable)]) as which:
+            with patch.object(
+                godot_runner.shutil, "which", side_effect=[None, str(self.executable)]
+            ) as which:
                 self.assertEqual(godot_runner.resolve_godot(), self.executable.resolve())
                 self.assertEqual(which.call_count, 2)
 
@@ -68,13 +70,22 @@ class GodotRunnerTests(unittest.TestCase):
         with patch.object(godot_runner.subprocess, "run", return_value=result) as run:
             godot_runner.verify_godot(self.executable)
         run.assert_called_once_with(
-            [str(self.executable), "--version"], capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=10, check=False,
+            [str(self.executable), "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+            check=False,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
 
     def test_failed_or_unsupported_probe_never_starts_game(self) -> None:
-        for code, version, error in [(0, "3.6.stable", ""), (0, "not Godot", ""), (9, "4.7.2.stable", "probe failed")]:
+        for code, version, error in [
+            (0, "3.6.stable", ""),
+            (0, "not Godot", ""),
+            (9, "4.7.2.stable", "probe failed"),
+        ]:
             with self.subTest(code=code, version=version):
                 result = subprocess.CompletedProcess([], code, version, error)
                 with patch.object(godot_runner.subprocess, "run", return_value=result) as run:
@@ -84,7 +95,9 @@ class GodotRunnerTests(unittest.TestCase):
                     self.assertEqual(run.call_count, 1)
 
     def test_probe_timeout_never_starts_game(self) -> None:
-        with patch.object(godot_runner.subprocess, "run", side_effect=subprocess.TimeoutExpired([], 10)) as run:
+        with patch.object(
+            godot_runner.subprocess, "run", side_effect=subprocess.TimeoutExpired([], 10)
+        ) as run:
             with self.assertRaisesRegex(RuntimeError, "timed out"):
                 godot_runner.run_godot(MANIFEST, executable=self.executable)
             self.assertEqual(run.call_count, 1)
@@ -94,30 +107,61 @@ class GodotRunnerTests(unittest.TestCase):
         parent.mkdir()
         selected = ProjectCreator().create_project(parent, "別の 住処")
         with patch.object(godot_runner, "verify_godot"):
-            with patch.object(godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
+            with patch.object(
+                godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)
+            ) as run:
                 result = godot_runner.run_godot(
-                    selected, executable=self.executable, headless=True, test_frames=180, seed=12345,
+                    selected,
+                    executable=self.executable,
+                    headless=True,
+                    test_frames=180,
+                    seed=12345,
                 )
         self.assertEqual(result, 7)
         run.assert_called_once_with(
-            [str(self.executable.resolve()), "--path", str(ROOT / "godot"), "--headless",
-             "--fixed-fps", "60", "--", "--content-root", str(selected.parent.resolve()),
-             "--test-frames", "180", "--seed", "12345"],
-            cwd=selected.parent.resolve(), check=False,
+            [
+                str(self.executable.resolve()),
+                "--path",
+                str(ROOT / "godot"),
+                "--headless",
+                "--fixed-fps",
+                "60",
+                "--",
+                "--content-root",
+                str(selected.parent.resolve()),
+                "--test-frames",
+                "180",
+                "--seed",
+                "12345",
+            ],
+            cwd=selected.parent.resolve(),
+            check=False,
         )
 
     def test_interactive_run_has_no_headless_or_fixed_frame_options(self) -> None:
         with patch.object(godot_runner, "verify_godot"):
-            with patch.object(godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            with patch.object(
+                godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
+            ) as run:
                 self.assertEqual(godot_runner.run_godot(MANIFEST, executable=self.executable), 0)
         run.assert_called_once_with(
-            [str(self.executable.resolve()), "--path", str(ROOT / "godot"), "--", "--content-root", str(ROOT)],
-            cwd=ROOT, check=False,
+            [
+                str(self.executable.resolve()),
+                "--path",
+                str(ROOT / "godot"),
+                "--",
+                "--content-root",
+                str(ROOT),
+            ],
+            cwd=ROOT,
+            check=False,
         )
 
     def test_preparation_does_not_start_game_and_returns_tuple_arguments(self) -> None:
-        with patch.object(godot_runner, "verify_godot") as verify, \
-                patch.object(godot_runner.subprocess, "run") as run:
+        with (
+            patch.object(godot_runner, "verify_godot") as verify,
+            patch.object(godot_runner.subprocess, "run") as run,
+        ):
             invocation = godot_runner.prepare_godot_invocation(MANIFEST, executable=self.executable)
         verify.assert_called_once_with(self.executable.resolve())
         run.assert_not_called()
@@ -126,17 +170,36 @@ class GodotRunnerTests(unittest.TestCase):
         self.assertEqual(invocation.command[-2:], ("--content-root", str(ROOT)))
 
     def test_synchronous_runner_uses_shared_preparation(self) -> None:
-        invocation = godot_runner.GodotInvocation(("godot", "--", "--content-root", str(ROOT)),
-                                                godot_runner.load_project_manifest(MANIFEST))
-        with patch.object(godot_runner, "prepare_godot_invocation", return_value=invocation) as prepare, \
-                patch.object(godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
-            self.assertEqual(godot_runner.run_godot(MANIFEST, executable=self.executable, test_frames=60), 7)
-        prepare.assert_called_once_with(MANIFEST, executable=self.executable, headless=False, test_frames=60, seed=None)
+        invocation = godot_runner.GodotInvocation(
+            ("godot", "--", "--content-root", str(ROOT)),
+            godot_runner.load_project_manifest(MANIFEST),
+        )
+        with (
+            patch.object(
+                godot_runner, "prepare_godot_invocation", return_value=invocation
+            ) as prepare,
+            patch.object(
+                godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)
+            ) as run,
+        ):
+            self.assertEqual(
+                godot_runner.run_godot(MANIFEST, executable=self.executable, test_frames=60), 7
+            )
+        prepare.assert_called_once_with(
+            MANIFEST, executable=self.executable, headless=False, test_frames=60, seed=None
+        )
         run.assert_called_once_with(list(invocation.command), cwd=ROOT, check=False)
 
     def test_invalid_simulation_options_stop_before_process_start(self) -> None:
-        for options in ({"headless": True}, {"test_frames": 0}, {"test_frames": -1},
-                        {"test_frames": True}, {"seed": True}, {"seed": 2**63}, {"seed": -(2**63) - 1}):
+        for options in (
+            {"headless": True},
+            {"test_frames": 0},
+            {"test_frames": -1},
+            {"test_frames": True},
+            {"seed": True},
+            {"seed": 2**63},
+            {"seed": -(2**63) - 1},
+        ):
             with self.subTest(options=options), patch.object(godot_runner.subprocess, "run") as run:
                 with self.assertRaises(ValueError):
                     godot_runner.run_godot(MANIFEST, executable=self.executable, **options)
@@ -162,25 +225,123 @@ class GodotRunnerTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_cli_requires_no_tk_or_python_game_import_and_returns_exit_code(self) -> None:
-        argv = ["engine_app.py", "--playtest-godot", "--headless", "--test-frames", "60", "--seed", "4"]
-        with patch.object(sys, "argv", argv), patch.dict(sys.modules, {"tkinter": None, "game": None}):
+        argv = [
+            "engine_app.py",
+            "--playtest-godot",
+            "--headless",
+            "--test-frames",
+            "60",
+            "--seed",
+            "4",
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.dict(sys.modules, {"tkinter": None, "game": None}),
+        ):
             with patch.object(godot_runner, "run_godot", return_value=7) as run:
                 self.assertEqual(engine_app.main(), 7)
-        run.assert_called_once_with(MANIFEST, executable=None, headless=True, test_frames=60, seed=4)
+        run.assert_called_once_with(
+            MANIFEST, executable=None, headless=True, test_frames=60, seed=4
+        )
+
+    def test_evaluation_log_is_passed_as_an_absolute_game_option(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            invocation = godot_runner.prepare_godot_invocation(
+                MANIFEST,
+                executable=self.executable,
+                headless=True,
+                test_frames=60,
+                seed=1,
+                evaluation_log=log,
+            )
+        # ゲーム用の引数は '--' の後ろに置き、ログの場所は絶対パスにする
+        self.assertEqual(invocation.command[-2:], ("--evaluation-log", str(log.absolute())))
+        self.assertLess(
+            invocation.command.index("--"), invocation.command.index("--evaluation-log")
+        )
+
+    def test_relative_evaluation_log_becomes_absolute_before_godot_starts(self) -> None:
+        with patch.object(godot_runner, "verify_godot"):
+            invocation = godot_runner.prepare_godot_invocation(
+                MANIFEST,
+                executable=self.executable,
+                evaluation_log=Path("relative.jsonl"),
+            )
+        self.assertEqual(invocation.command[-1], str(Path("relative.jsonl").absolute()))
+        self.assertTrue(Path(invocation.command[-1]).is_absolute())
+
+    def test_evaluation_log_needs_an_existing_folder_and_a_file_path(self) -> None:
+        missing = Path(self.temp.name) / "no_such_folder" / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            with self.assertRaisesRegex(ValueError, "親フォルダー"):
+                godot_runner.prepare_godot_invocation(
+                    MANIFEST, executable=self.executable, evaluation_log=missing
+                )
+            with self.assertRaisesRegex(ValueError, "ファイル"):
+                godot_runner.prepare_godot_invocation(
+                    MANIFEST, executable=self.executable, evaluation_log=Path(self.temp.name)
+                )
+
+    def test_run_godot_forwards_the_evaluation_log(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        with patch.object(godot_runner, "verify_godot"):
+            with patch.object(
+                godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
+            ) as run:
+                godot_runner.run_godot(
+                    MANIFEST,
+                    executable=self.executable,
+                    headless=True,
+                    test_frames=60,
+                    evaluation_log=log,
+                )
+        self.assertIn(str(log.absolute()), run.call_args.args[0])
+
+    def test_cli_forwards_the_evaluation_log_and_rejects_it_without_playtest(self) -> None:
+        log = Path(self.temp.name) / "godot.jsonl"
+        argv = [
+            "engine_app.py",
+            "--playtest-godot",
+            "--headless",
+            "--test-frames",
+            "60",
+            "--evaluation-log",
+            str(log),
+        ]
+        with patch.object(sys, "argv", argv):
+            with patch.object(godot_runner, "run_godot", return_value=0) as run:
+                self.assertEqual(engine_app.main(), 0)
+        self.assertEqual(run.call_args.kwargs["evaluation_log"], log)
+        with patch.object(
+            sys, "argv", ["engine_app.py", "--validate", "--evaluation-log", str(log)]
+        ):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                engine_app.parse_args()
+            self.assertEqual(caught.exception.code, 2)
 
     def test_cli_configuration_failure_is_visible_and_nonzero(self) -> None:
         error = io.StringIO()
         with patch.object(sys, "argv", ["engine_app.py", "--playtest-godot"]):
-            with patch.object(godot_runner, "run_godot", side_effect=FileNotFoundError("missing Godot")):
+            with patch.object(
+                godot_runner, "run_godot", side_effect=FileNotFoundError("missing Godot")
+            ):
                 with redirect_stderr(error):
                     self.assertEqual(engine_app.main(), 1)
         self.assertIn("Godot playtest failed: missing Godot", error.getvalue())
 
     def test_godot_options_are_not_silently_ignored_by_other_modes(self) -> None:
-        for options in (["--validate", "--headless"], ["--describe", "--seed", "0"],
-                        ["--godot-bin", "missing.exe"], ["--test-frames", "60"],
-                        ["--playtest-godot", "--validate"]):
-            with self.subTest(options=options), patch.object(sys, "argv", ["engine_app.py", *options]):
+        for options in (
+            ["--validate", "--headless"],
+            ["--describe", "--seed", "0"],
+            ["--godot-bin", "missing.exe"],
+            ["--test-frames", "60"],
+            ["--playtest-godot", "--validate"],
+        ):
+            with (
+                self.subTest(options=options),
+                patch.object(sys, "argv", ["engine_app.py", *options]),
+            ):
                 with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                     engine_app.parse_args()
                 self.assertEqual(caught.exception.code, 2)

@@ -20,5 +20,5 @@ python tools/evaluation_compare/script/compare.py --python-log a.jsonl --godot-l
 ## 使い方の注意
 
 - 「互換」は、同じ形式で読めることだけを意味する。挙動が同じという意味ではない。
-- Godot 版のログは `godot --headless --path godot -- --evaluation-log <path>` のように Godot の起動引数で出す（詳細は [Godot版README](../../godot/README.md)）。エンジンのCLI（`--playtest-godot`）はまだこの引数を渡さない。
-- CI（`scripts/evaluate_project.py`）への自動接続は未実施。接続には、エンジンCLIの引数の拡張が必要。
+- Godot 版のログは `python engine_app.py --playtest-godot --headless --test-frames 60 --seed 12345 --evaluation-log tmp/evaluation/godot.jsonl` で出せる（エンジンCLIが Godot の起動引数へ渡す）。
+- `scripts/evaluate_project.py --require-godot`（Work CI）は、Godot のログを実際に作り、Python のログと比べる（`Godot evaluation log` と `evaluation log comparison`）。Godot が無い環境の通常の評価では実行しない。
