@@ -65,7 +65,7 @@ mainの変更をworkへ取り込んだ（`git merge`、強制pushなし）。競
 | Tkエディターの崩れ修正・黒基調テーマ（#131〜#133） | mainで重ねて作った分は採用せず、workの実装を維持 |
 | `AI_CONTEXT.md`、`docs/context-routing.md`、mainの `ci.yml` | 採用しない（上記の方針と、work側の `tools/context/`・`work-ci.yml` に適応済みのため） |
 | `LICENSE.md`・`LICENSES/` | workのまま。ライセンスは所有者確認の別単位 |
-| かどか・まるの画像（mainは192×192、workは1152×1152） | workのまま。素材・描画の確認の別単位 |
+| かどか・まるの画像（mainは192×192、workは1152×1152） | mainの192×192をファイル名のまま採用（本人の指示 2026-12-01）。workの1152×1152とは別の絵で、拡大しても一致しない。mainの絵はかどかに手がなく、まるに手があり、#10の設定（かどか＝短い手あり、まる＝手なし）と逆に見える。#154の持ち方（かどかは手、まるは口）との整合は未確認 |
 
 棚卸しの旧データ（2026-10-17、23コミット）は [history/main_work_inventory_2026-10-17.json](../../tools/repo_sync/history/main_work_inventory_2026-10-17.json) に残した。統合後にmainだけに残るコミットは `main_work_inventory.json` に分類している。
 
