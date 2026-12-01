@@ -290,6 +290,6 @@ GUIへ接続する時は未完了でresultを待たず、main threadのafter等�
 
 ## 未移植
 
-全部屋・キャラクター入力の完全な共有検証、Python/Godot評価ログ比較、配布構成。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
+全部屋・キャラクター入力の完全な共有検証、配布構成。Python/Godot評価ログの比較は、形と範囲を比べる `tools/evaluation_compare/` を追加済み（値は比べない。CIへの自動接続は未実施）。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
 
 評価ログは10フレームごとに `frame`、`ghosts`（name/x/y/vx/vy/facing/action/turning/spin/target/talk）、`conversation`（phase/initiator/step/completed/movers/event/last_event）、`objects`（id/tag/x/y/visible/glowing）をJSONLに記録する。eventにはid/phase/timerを含む。Python版の評価ログとの完全互換ではない。
