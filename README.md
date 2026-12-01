@@ -50,8 +50,8 @@ Windowsの4起動バッチも同じ共通入口を使い、依存取得前と起
 - `characters.json` — 画像・表示名・開始位置・大きさ・移動傾向などのキャラクター定義
 - `character_editor.py` — キャラクター定義を編集するエディター
 - `room.json` — 16:9の部屋寸法、移動範囲、水場領域、背景レイヤー、環境粒子の定義
-- `assets/kadoka.png` — 192×192・背景透過済みのかどか（短い手あり）
-- `assets/maru.png` — 192×192・背景透過済みのまる（手なし）
+- `assets/kadoka.png` — 192×192・背景透過済みのかどか
+- `assets/maru.png` — 192×192・背景透過済みのまる
 - `assets/game_device.png` — 背景透過済みの小さなゲーム機
 - `assets/editor_cave_preview.png` — オブジェクト配置用の住処プレビュー
 - `requirements.txt` — 必要なPythonパッケージ
