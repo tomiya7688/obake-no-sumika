@@ -160,7 +160,7 @@ func run_tests() -> void:
 				if seen.is_empty() or seen.back() != ghost.talk_text:
 					seen.append(ghost.talk_text)
 		if controller.events.phase == "device_flash":
-			saw_flash = device.visible and device.glowing and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18))
+			saw_flash = device.visible and device.glowing and device.holder == pair[1] and device.position == pair[1].position + pair[1].carry_offset()
 			if rng_at_flash.is_empty():
 				rng_at_flash = [pair[0].rng.state, pair[1].rng.state]
 		if controller.phase == "event" and not rng_at_flash.is_empty():
@@ -187,6 +187,15 @@ func run_tests() -> void:
 		controller.cancel()
 		device = named(objects, "game_device")
 		check(not device.visible and not device.glowing and other.snapshot() == other_state and pair[0].target == null and pair[1].target == null and not pair[0].conversation_controlled and controller.completed_count == 0, "Cancel cleans only event-owned device and releases movement: " + cancellation_phase)
+	pair = make_pair()
+	objects = make_objects()
+	var carried = named(objects, "found_item")
+	device = named(objects, "game_device")
+	controller = Controller.new(pair, event_cards("game_device"), 145, objects, data.events)
+	controller.start(pair[0])
+	carried.hold(pair[1])
+	check(until_event(pair, controller, "device_flash") and device.holder == pair[1] and carried.holder == null and carried.visible, "Maru puts down the carried object before holding the event device")
+	controller.cancel()
 	for id in ["water_bath", "game_device"]:
 		pair = make_pair()
 		objects = make_objects()

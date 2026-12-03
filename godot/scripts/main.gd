@@ -142,11 +142,14 @@ func _ready() -> void:
 	queue_redraw()
 
 
+# {"責務": "モデルの状態を画面へ反映する",
+#  "処理": "環境粒子・発光・配置物・おばけ・影・吹き出し・名前表示を更新する",
+#  "引数": [], "戻り値": []}
 func refresh_views() -> void:
 	mote_view.queue_redraw()
 	event_view.set_objects(objects, object_sizes)
 	for index in objects.size():
-		object_views[index].position = objects[index].position
+		object_views[index].position = objects[index].draw_position()
 		object_views[index].visible = objects[index].visible
 	for index in ghosts.size():
 		var model = ghosts[index]

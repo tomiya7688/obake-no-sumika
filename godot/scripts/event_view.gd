@@ -4,11 +4,13 @@ extends Node2D
 var glows: Array = []
 
 
+# {"責務": "発光中の物の光を描き直す", "処理": "表示中かつ発光中の物の描画位置と大きさを集める",
+#  "引数": ["配置物モデル", "表示サイズ"], "戻り値": []}
 func set_objects(models: Array, sizes: Array) -> void:
 	glows = []
 	for index in models.size():
 		if models[index].visible and models[index].glowing:
-			glows.append({"position": models[index].position, "size": sizes[index]})
+			glows.append({"position": models[index].draw_position(), "size": sizes[index]})
 	queue_redraw()
 
 
