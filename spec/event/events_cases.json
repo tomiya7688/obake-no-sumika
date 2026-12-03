@@ -370,6 +370,68 @@
         ]
       },
       "status": "rejected"
+    },
+    {
+      "id": "required_tag_inner_whitespace_is_normalised",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "required_tag": " game  device "
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "a",
+          "label": "A",
+          "terminal": false,
+          "required_tag": "game_device"
+        }
+      ]
+    },
+    {
+      "id": "id_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": 5,
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "label_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": 7
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "required_tag_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "required_tag": 5
+          }
+        ]
+      },
+      "status": "rejected"
     }
   ]
 }
