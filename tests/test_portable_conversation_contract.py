@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from engine.conversation_repository import ConversationRepository
 from tests.godot_support import find_test_godot
@@ -21,7 +22,7 @@ GODOT = find_test_godot()
 GODOT_ACCEPTED_SAY_DEFAULT = [
     {"weight": 1, "steps": [{"type": "say", "speaker": "kadoka", "text": "こんにちは 世界"}]}
 ]
-GODOT_EXPECTED = {
+GODOT_EXPECTED: dict[str, dict[str, Any]] = {
     # 差: 既定の話者が固定の kadoka（契約は、プロジェクトが与える許可IDの先頭）
     "say_defaults_and_whitespace": {
         "status": "accepted",
