@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .event_definition import EventDefinition
+from .placement_repository import normalize_tag
 
 
 class EventRepository:
@@ -29,14 +30,21 @@ class EventRepository:
         for raw_event in raw_events:
             if not isinstance(raw_event, dict):
                 raise ValueError("Each event must be an object")
-            event_id = str(raw_event.get("id", "")).strip()
-            label = str(raw_event.get("label", "")).strip()
+            raw_id = raw_event.get("id", "")
+            raw_label = raw_event.get("label", "")
+            if not isinstance(raw_id, str) or not isinstance(raw_label, str):
+                raise ValueError("Event id and label must be strings")
+            event_id = raw_id.strip()
+            label = raw_label.strip()
             if not event_id or not label:
                 raise ValueError("Event id and label are required")
             if event_id in seen_ids:
                 raise ValueError(f"Duplicate event id: {event_id}")
             raw_tag = raw_event.get("required_tag")
-            required_tag = str(raw_tag).strip() if raw_tag is not None else None
+            if raw_tag is not None and not isinstance(raw_tag, str):
+                raise ValueError(f"Event required_tag must be a string or null: {event_id}")
+            # 配置物のタグと同じ規則（途中の空白を _ にまとめる）で正規化し、突き合わせられるようにする
+            required_tag = normalize_tag(raw_tag) if raw_tag is not None else None
             if required_tag == "":
                 required_tag = None
             terminal = raw_event.get("terminal", False)
