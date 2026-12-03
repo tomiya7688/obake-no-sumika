@@ -1,6 +1,6 @@
 # 配置物の読込契約
 
-目的: 言語実装が `placed_objects.json`（部屋に置く物の一覧）を同じ規則で検証するための共通契約です。状態: Python版（`engine/placement_repository.py`）が参照実装で、Godot版（`godot/scripts/content_loader.gd` の `validate_placements`）とも共有ケースで照合しています。両者の厳しさが違う箇所は「Godot版との差」に明記します。関連: [共通ケース](placements_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
+目的: 言語実装が `placed_objects.json`（部屋に置く物の一覧）を同じ規則で検証するための共通契約です。状態: Python版（`engine/placement_repository.py`）が参照実装で、Godot版（`godot/scripts/content_loader.gd` の `validate_placements`）とも共有ケースで照合しています。共有ケースは両者で同じ結論になります。関連: [共通ケース](placements_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
 
 ## 入力
 
@@ -23,20 +23,14 @@
 | --- | --- |
 | エディターの保存（厳密検証） | 不正・重複を1件でも含めば保存を拒否 |
 | Python版の読込（ゲーム実行時） | 不正・重複の配置だけを捨て、残りを使う。`objects` の配列がなければ配置0件 |
-| Godot版の読込 | 1件でも不正なら、読込全体をエラーにする（部分的に読まない） |
+| Godot版の読込 | 1件でも不正なら、読込全体をエラーにする（部分的に読まない）。エディターの保存制限と同じ範囲・整数の規則で検証する |
 
 ## 言語非依存のテストケース
 
 [placements_cases.json](placements_cases.json) の27ケース（受理5、拒否22）を、Pythonは `tests/test_portable_placement_contract.py` で `load_problems()`（厳密診断）と `save_editable()`（保存）の両方に通し、Godotは同じファイルの `GodotPlacementContractTests`（`godot/tests/test_placement_contract.gd`）で実際の検証に通して確認します。画像の存在確認やプロジェクト外へのパスの拒否など、ファイルシステムに関わる規則は共有ケースに含めません。
 
-## Godot版との差
+## Godot版との一致
 
-Godot版は、配置の項目の型（文字列・真偽値・有限の数値）と重複を検証しますが、エディター保存の**範囲と整数性の制限は強制しません**。共有ケース27件のうち20件は結論が一致し、次の7件はPython（保存・厳密検証）が拒否しますが、Godotは受け入れます。
+共有ケース27件は、Python版（厳密検証・保存）とGodot版（実行時の検証）で同じ結論になります。座標と幅は、Godot版も「整数値の数で、座標は部屋の範囲内（端を含む）、幅は4〜512」を要求します。
 
-| 共有ケース | Godot版 |
-| --- | --- |
-| `width_below_minimum`（幅3） / `width_above_maximum`（幅513） | 幅が0より大きい有限の数値なら受理 |
-| `x_negative` / `x_beyond_room_width` / `y_beyond_room_height` | 座標が有限の数値なら、部屋の外でも受理 |
-| `x_not_integer` / `y_not_integer` | 端数のある座標も受理 |
-
-実行時は、手で編集したファイルの少しの範囲外を理由にゲームの起動を止めるより、そのまま読むほうがよいと判断し、Godotの挙動は変えていません（エディターが保存するファイルは常に範囲内の整数です）。厳しくするかどうかは、設計の判断です。
+残る差は、数値の表記だけです。GodotのJSONは整数の `10` と小数表記の `10.0` を区別できないため、整数値の小数表記（`10.0`）はGodot版が受け入れ、Python版は整数でないとして拒否します。端数のある値（`10.5`）はどちらも拒否します。この差は共有ケースに含めません。

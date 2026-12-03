@@ -11,8 +11,8 @@ Python版が現在の参照実装。Godot/GDScript版は `godot/` で移行第�
 | 言語共通のプロジェクト読込契約 | `spec/engine/project_manifest.md`, `spec/engine/project_manifest_cases.json` | `tests/test_portable_project_contract.py`（PythonとGodot）、`godot/scripts/project_manifest.gd` |
 | キャラクターの基本読込契約 | `spec/character/characters.md`, `spec/character/characters_cases.json` | `tests/test_portable_character_contract.py`（PythonとGodot）、`godot/scripts/character_schema.gd` |
 | エンジンCLI（`--describe` / `--validate`）の出力 | `spec/command/engine_cli.md`, `spec/command/engine_cli_cases.json` | `tests/test_portable_cli_contract.py`（Pythonのみ）、`engine_app.py` |
-| 会話デッキの正規化・厳密検証 | `spec/conversation/conversations.md`, `spec/conversation/conversations_cases.json` | `tests/test_portable_conversation_contract.py`（PythonとGodot。Godotは設計が違うため差を明記）、`engine/conversation_repository.py`、`godot/scripts/conversation_deck.gd` |
-| 配置物の読込契約 | `spec/placement/placements.md`, `spec/placement/placements_cases.json` | `tests/test_portable_placement_contract.py`（PythonとGodot。Godotは範囲・整数性を強制しない差を明記）、`engine/placement_repository.py`、`godot/scripts/content_loader.gd` |
+| 会話デッキの正規化・厳密検証 | `spec/conversation/conversations.md`, `spec/conversation/conversations_cases.json` | `tests/test_portable_conversation_contract.py`（PythonとGodot。正規化結果は同じ）、`engine/conversation_repository.py`、`godot/scripts/conversation_deck.gd` |
+| 配置物の読込契約 | `spec/placement/placements.md`, `spec/placement/placements_cases.json` | `tests/test_portable_placement_contract.py`（PythonとGodot。共有ケースは同じ結論）、`engine/placement_repository.py`、`godot/scripts/content_loader.gd` |
 | イベント目録の読込契約 | `spec/event/events.md`, `spec/event/events_cases.json` | `tests/test_portable_event_contract.py`（PythonとGodot）、`engine/event_repository.py`、`godot/scripts/event_catalog.gd` |
 | ゲーム固有のファイル対応 | `game_content.json` | `engine/manifest_loader.py` |
 | キャラクター、部屋、会話、イベント、配置物 | 各JSONと `engine/*_repository.py` | `tests/test_*repository.py`, `tests/test_content_repositories.py` |

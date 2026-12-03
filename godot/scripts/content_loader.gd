@@ -92,7 +92,13 @@ func finite_number(value: Variant) -> bool:
 	return (value is float or value is int) and is_finite(float(value))
 
 
-func validate_placements(value: Variant) -> bool:
+# The shared placement contract (spec/placement) limits what the editor may save:
+# whole-number coordinates inside the room and a width of 4..512.
+func whole_number_in(value: Variant, minimum: float, maximum: float) -> bool:
+	return finite_number(value) and float(value) == floorf(float(value)) and float(value) >= minimum and float(value) <= maximum
+
+
+func validate_placements(value: Variant, room_width: float = 960.0, room_height: float = 540.0) -> bool:
 	if not value is Array:
 		error = "Placements must contain an objects array"
 		return false
@@ -105,8 +111,8 @@ func validate_placements(value: Variant) -> bool:
 		if not definition.get("name", definition.id) is String or not definition.get("tag", "") is String or not definition.get("visible", true) is bool:
 			error = "Invalid object name, tag or visibility"
 			return false
-		if not finite_number(definition.get("width")) or definition.width <= 0 or not finite_number(definition.get("x")) or not finite_number(definition.get("y")):
-			error = "Invalid object placement"
+		if not whole_number_in(definition.get("width"), 4, 512) or not whole_number_in(definition.get("x"), 0, room_width) or not whole_number_in(definition.get("y"), 0, room_height):
+			error = "Invalid object placement: x and y must be whole numbers inside the room, width a whole number from 4 to 512"
 			return false
 		var tag := ObjectModel.normalize_tag(definition.get("tag", ""))
 		if not tag.is_empty() and tag in tags:
@@ -182,7 +188,7 @@ func load_project(project_root: String) -> Dictionary:
 		if image == null:
 			return {}
 		ghost_data.append({"definition": definition, "image": image})
-	if not validate_placements(placements.get("objects")):
+	if not validate_placements(placements.get("objects"), float(size.width), float(size.height)):
 		return {}
 	var object_data: Array = []
 	for definition in placements.objects:

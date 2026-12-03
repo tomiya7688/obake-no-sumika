@@ -1,4 +1,4 @@
-"""spec/placement/placements_cases.json を、Python版の配置物の厳密検証とGodot版の検証で照合する。"""
+"""spec/placement/placements_cases.json を、Python版の配置物の厳密検証とGodot版の検証で照合する。両者は同じ結論になる。"""
 
 from __future__ import annotations
 
@@ -15,18 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES_PATH = ROOT / "spec/placement/placements_cases.json"
 GODOT = find_test_godot()
 
-# 共有ケースで拒否される（エディターの保存制限）が、Godotの実行時の検証は受け入れる入力。
-# 実行時は、少し範囲外・端数のある配置を理由に起動を止めず、そのまま読む（spec/placement/placements.md）。
-GODOT_ACCEPTS_ANYWAY = {
-    "width_below_minimum",
-    "width_above_maximum",
-    "x_negative",
-    "x_beyond_room_width",
-    "y_beyond_room_height",
-    "x_not_integer",
-    "y_not_integer",
-}
-
 
 def load_suite() -> dict:
     suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
@@ -35,13 +23,10 @@ def load_suite() -> dict:
 
 
 class PortablePlacementContractTests(unittest.TestCase):
-    def test_case_ids_are_unique_and_known_differences_are_real_cases(self) -> None:
+    def test_case_ids_are_unique_and_cover_both_outcomes(self) -> None:
         cases = load_suite()["cases"]
-        ids = [case["id"] for case in cases]
-        self.assertEqual(len(set(ids)), len(ids))
-        by_id = {case["id"]: case for case in cases}
-        for known in GODOT_ACCEPTS_ANYWAY:
-            self.assertEqual(by_id[known]["status"], "rejected", known)
+        self.assertEqual(len({case["id"] for case in cases}), len(cases))
+        self.assertEqual({case["status"] for case in cases}, {"accepted", "rejected"})
 
     def test_shared_cases_against_python_repository(self) -> None:
         suite = load_suite()
@@ -110,13 +95,12 @@ class GodotPlacementContractTests(unittest.TestCase):
             self.assertEqual([r["id"] for r in results], [item["id"] for item in requests])
             return results
 
-    def test_shared_cases_against_godot_validator_with_documented_differences(self) -> None:
+    def test_shared_cases_against_godot_validator(self) -> None:
         cases = load_suite()["cases"]
         results = self.run_requests([{"id": c["id"], "document": c["input"]} for c in cases])
         for case, result in zip(cases, results):
             with self.subTest(case=case["id"]):
-                expected = case["status"] == "accepted" or case["id"] in GODOT_ACCEPTS_ANYWAY
-                self.assertEqual(result["accepted"], expected, result["error"])
+                self.assertEqual(result["accepted"], case["status"] == "accepted", result["error"])
                 if not result["accepted"]:
                     self.assertNotEqual(result["error"], "")
 
