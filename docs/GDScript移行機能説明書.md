@@ -205,7 +205,7 @@ Pythonと共有39ケースで比較し、整数値の小数表記の違いは別
 
 読込アダプターはJSONの各パスフィールドにプロジェクト相対パスだけを許可する。ルート外参照、絶対フィールドパス、リンク経由、欠落画像を拒否し、エラーで終了する。リンクは `..` を正規化する前にも拒否する。絶対パス・リンク・非文字列の互換変換や、部屋/キャラクターを含むPythonの全検証条件との一致はまだ対象外。Godotの起動シーンは `main.tscn` であり、Pythonマニフェストの `game.py` を実行しない。読込で共有JSONを書き換えない。
 
-Godotのエクスポート/PCK単独配布は未対応。今はリポジトリのJSON/PNGが必要。起動コマンドとGodot実行ファイルの指定は [Godot版README](../godot/README.md) を参照。
+Godotの書き出し（Linux x86_64）は、実行ファイルとパッケージを共有データと並べる形で対応済み。書き出した版は、`--content-root` が無ければ実行ファイルのあるフォルダーを読む（ソース起動は従来どおり `godot/` の親）。組み立て・再現性・展開しただけの起動は `tools/release/build_godot_dist.py` と `tests/test_godot_dist.py` で確認する。Windows版（コード署名が必要、#100）、CIでの自動生成、実画面での確認は未対応。手順は [配布物の検証手順](配布物の検証手順.md)、起動コマンドとGodot実行ファイルの指定は [Godot版README](../godot/README.md) を参照。
 
 背景ポリゴン座標は [基本契約](../spec/map/polygon_geometry.md) の35ケースでPythonと比較する。3点以上・各点のXY整数値を全層で画像読込前に確認する。Godotの共有範囲は絶対値2^53-1以下、整数値の小数表記やPythonの任意精度整数との差は専用テストで明記する。画面外・負座標、重複/共線は許可し、形の描画可能性や画素一致は保証しない。読込でJSONを変更せず、失敗後の再利用も確認する。
 
@@ -290,6 +290,6 @@ GUIへ接続する時は未完了でresultを待たず、main threadのafter等�
 
 ## 未移植
 
-全部屋・キャラクター入力の完全な共有検証、配布構成。Python/Godot評価ログの比較は、形と範囲を比べる `tools/evaluation_compare/` を追加済み（値は比べない）。`--require-godot` の評価が、Godotのログを作ってPythonのログと比べる。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
+Windows版・CI・実画面を除く配布構成は対応済み（上の配布の節）。Python/Godot評価ログの比較は、形と範囲を比べる `tools/evaluation_compare/` を追加済み（値は比べない）。`--require-godot` の評価が、Godotのログを作ってPythonのログと比べる。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
 
 評価ログは10フレームごとに `frame`、`ghosts`（name/x/y/vx/vy/facing/action/turning/spin/target/talk）、`conversation`（phase/initiator/step/completed/movers/event/last_event）、`objects`（id/tag/x/y/visible/glowing）をJSONLに記録する。eventにはid/phase/timerを含む。Python版の評価ログとの完全互換ではない。
