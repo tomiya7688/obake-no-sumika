@@ -23,7 +23,11 @@ GODOT_ACCEPTED_SAY_DEFAULT = [
 ]
 GODOT_EXPECTED = {
     # 差: 既定の話者が固定の kadoka（契約は、プロジェクトが与える許可IDの先頭）
-    "say_defaults_and_whitespace": {"status": "accepted", "cards": GODOT_ACCEPTED_SAY_DEFAULT, "skipped": 0},
+    "say_defaults_and_whitespace": {
+        "status": "accepted",
+        "cards": GODOT_ACCEPTED_SAY_DEFAULT,
+        "skipped": 0,
+    },
     # 差: rain は Godotに未実装のイベントなので、会話カードごと除外する
     "all_step_types": {"status": "accepted", "cards": [], "skipped": 1},
     # 差: 範囲外の weight は丸めずに拒否する（契約は 1〜999 に制限）
@@ -83,9 +87,23 @@ class GodotConversationContractTests(unittest.TestCase):
             path.write_text(json.dumps(requests, ensure_ascii=False), encoding="utf-8")
             before = path.read_bytes()
             process = subprocess.run(
-                [str(GODOT), "--headless", "--path", str(ROOT / "godot"), "--script",
-                 "res://tests/test_conversation_contract.gd", "--", str(path), str(report)],
-                cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                [
+                    str(GODOT),
+                    "--headless",
+                    "--path",
+                    str(ROOT / "godot"),
+                    "--script",
+                    "res://tests/test_conversation_contract.gd",
+                    "--",
+                    str(path),
+                    str(report),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
             )
             output = process.stdout + process.stderr
             self.assertEqual(process.returncode, 0, output)
@@ -94,7 +112,9 @@ class GodotConversationContractTests(unittest.TestCase):
             self.assertIn(f"GODOT_CONVERSATION_TESTS cases={len(requests)}", output)
             self.assertEqual(path.read_bytes(), before)
             results = json.loads(report.read_text(encoding="utf-8"))
-            self.assertEqual([result["id"] for result in results], [item["id"] for item in requests])
+            self.assertEqual(
+                [result["id"] for result in results], [item["id"] for item in requests]
+            )
             return results
 
     def catalog(self, suite: dict, event_ids: list[str] | None = None) -> dict:
@@ -102,8 +122,11 @@ class GodotConversationContractTests(unittest.TestCase):
 
     def test_shared_cases_against_godot_adapter_with_documented_differences(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-        self.assertEqual({case["id"] for case in suite["cases"]}, set(GODOT_EXPECTED),
-                         "共有ケースを足したら、Godotの期待（差の有無）も決める")
+        self.assertEqual(
+            {case["id"] for case in suite["cases"]},
+            set(GODOT_EXPECTED),
+            "共有ケースを足したら、Godotの期待（差の有無）も決める",
+        )
         requests = [
             {"id": case["id"], "document": case["input"], "catalog": self.catalog(suite)}
             for case in suite["cases"]
@@ -125,10 +148,12 @@ class GodotConversationContractTests(unittest.TestCase):
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         results = {
             result["id"]: result
-            for result in self.run_requests([
-                {"id": case["id"], "document": case["input"], "catalog": self.catalog(suite)}
-                for case in suite["cases"]
-            ])
+            for result in self.run_requests(
+                [
+                    {"id": case["id"], "document": case["input"], "catalog": self.catalog(suite)}
+                    for case in suite["cases"]
+                ]
+            )
         }
         for case in suite["cases"]:
             if case["strict_ok"]:
@@ -141,29 +166,53 @@ class GodotConversationContractTests(unittest.TestCase):
         # rain をGodotが実装する water_bath に置き換え、段階の正規化（タグの整形・既定値）を確かめる。
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         by_id = {case["id"]: case for case in suite["cases"]}
-        swapped = json.loads(json.dumps(by_id["all_step_types"]["input"]).replace("rain", "water_bath"))
-        legacy = json.loads(json.dumps(by_id["legacy_format_accepted_in_both_modes"]["input"]).replace("rain", "water_bath"))
+        swapped = json.loads(
+            json.dumps(by_id["all_step_types"]["input"]).replace("rain", "water_bath")
+        )
+        legacy = json.loads(
+            json.dumps(by_id["legacy_format_accepted_in_both_modes"]["input"]).replace(
+                "rain", "water_bath"
+            )
+        )
         catalog = self.catalog(suite, ["water_bath"])
-        results = self.run_requests([
-            {"id": "all_step_types", "document": swapped, "catalog": catalog},
-            {"id": "legacy", "document": legacy, "catalog": catalog},
-        ])
+        results = self.run_requests(
+            [
+                {"id": "all_step_types", "document": swapped, "catalog": catalog},
+                {"id": "legacy", "document": legacy, "catalog": catalog},
+            ]
+        )
         self.assertEqual(results[0]["error"], "")
-        self.assertEqual(results[0]["cards"], [{"weight": 3, "steps": [
-            {"type": "say", "speaker": "kadoka", "text": "やあ"},
-            {"type": "move", "actor": "maru", "tag": "sofa"},
-            {"type": "take", "actor": "kadoka", "tag": "cup"},
-            # 差: actor 省略時は kadoka（契約は許可IDの先頭 = このケースでは maru）
-            {"type": "put", "actor": "kadoka", "tag": "table"},
-            {"type": "event", "event": "water_bath"},
-        ]}])
+        self.assertEqual(
+            results[0]["cards"],
+            [
+                {
+                    "weight": 3,
+                    "steps": [
+                        {"type": "say", "speaker": "kadoka", "text": "やあ"},
+                        {"type": "move", "actor": "maru", "tag": "sofa"},
+                        {"type": "take", "actor": "kadoka", "tag": "cup"},
+                        # 差: actor 省略時は kadoka（契約は許可IDの先頭 = このケースでは maru）
+                        {"type": "put", "actor": "kadoka", "tag": "table"},
+                        {"type": "event", "event": "water_bath"},
+                    ],
+                }
+            ],
+        )
         self.assertEqual(results[1]["error"], "")
         # 差: 旧形式の話者の順序は kadoka → maru 固定（契約は speaker_ids の順 = maru → kadoka）
-        self.assertEqual(results[1]["cards"], [{"weight": 2, "steps": [
-            {"type": "say", "speaker": "kadoka", "text": "うん"},
-            {"type": "say", "speaker": "maru", "text": "ねえ"},
-            {"type": "event", "event": "water_bath"},
-        ]}])
+        self.assertEqual(
+            results[1]["cards"],
+            [
+                {
+                    "weight": 2,
+                    "steps": [
+                        {"type": "say", "speaker": "kadoka", "text": "うん"},
+                        {"type": "say", "speaker": "maru", "text": "ねえ"},
+                        {"type": "event", "event": "water_bath"},
+                    ],
+                }
+            ],
+        )
 
 
 if __name__ == "__main__":
