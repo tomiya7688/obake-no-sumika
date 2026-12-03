@@ -14,7 +14,12 @@ class EventRepository:
 
     def load(self) -> tuple[EventDefinition, ...]:
         raw = json.loads(self.data_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        # 真偽値は1と等しい（True == 1）ため、数値として明示的に区別する
+        if (
+            not isinstance(raw, dict)
+            or isinstance(raw.get("schema_version"), bool)
+            or raw.get("schema_version") != 1
+        ):
             raise ValueError("Unsupported event schema version")
         raw_events = raw.get("events")
         if not isinstance(raw_events, list) or not raw_events:
