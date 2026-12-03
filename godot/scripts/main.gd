@@ -47,10 +47,29 @@ func option(name: String, fallback: String = "") -> String:
 	return fallback
 
 
+# {
+#   責務: [
+#     default_content_root: --content-root が無いときに、共有JSON/PNGを探す場所を決める
+#   ]
+#   処理: [
+#     1: 書き出した実行ファイル（テンプレートから作った版）なら、実行ファイルのあるフォルダーを返す
+#     2: ソースから起動したなら、godot/ の親（リポジトリのルート）を返す
+#   ]
+#   引数: []
+#   戻り値: [
+#     root: 内容を探すフォルダー
+#   ]
+# }
+func default_content_root() -> String:
+	# An exported build keeps res:// inside its package, so its data sits next to the executable.
+	if OS.has_feature("template"):
+		return OS.get_executable_path().get_base_dir()
+	return ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
+
+
 func _ready() -> void:
 	var loader := ContentLoader.new()
-	var root := ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
-	var data := loader.load_project(option("content-root", root))
+	var data := loader.load_project(option("content-root", default_content_root()))
 	if data.is_empty():
 		push_error(loader.error)
 		get_tree().quit(1)
