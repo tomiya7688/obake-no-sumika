@@ -1,0 +1,462 @@
+{
+  "schema_version": 1,
+  "room_size": [
+    960,
+    540
+  ],
+  "image_files": [
+    "objects/a.png"
+  ],
+  "cases": [
+    {
+      "id": "minimal_placement",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "accepted",
+      "note": ""
+    },
+    {
+      "id": "all_optional_fields",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "name": "岩",
+            "tag": "rock",
+            "visible": false,
+            "source": "objects/a.source.json"
+          }
+        ]
+      },
+      "status": "accepted",
+      "note": ""
+    },
+    {
+      "id": "empty_objects",
+      "input": {
+        "objects": []
+      },
+      "status": "accepted",
+      "note": ""
+    },
+    {
+      "id": "two_objects_and_blank_tags",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40
+          },
+          {
+            "id": "b",
+            "image": "objects/a.png",
+            "x": 200,
+            "y": 100,
+            "width": 40,
+            "tag": ""
+          },
+          {
+            "id": "c",
+            "image": "objects/a.png",
+            "x": 300,
+            "y": 100,
+            "width": 40,
+            "tag": " "
+          }
+        ]
+      },
+      "status": "accepted",
+      "note": ""
+    },
+    {
+      "id": "coordinate_bounds_are_inclusive",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 0,
+            "y": 0,
+            "width": 4
+          },
+          {
+            "id": "b",
+            "image": "objects/a.png",
+            "x": 960,
+            "y": 540,
+            "width": 512
+          }
+        ]
+      },
+      "status": "accepted",
+      "note": ""
+    },
+    {
+      "id": "id_missing",
+      "input": {
+        "objects": [
+          {
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "id_blank",
+      "input": {
+        "objects": [
+          {
+            "id": "  ",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "duplicate_id",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40
+          },
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 5,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "placement_not_object",
+      "input": {
+        "objects": [
+          "a"
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "objects_missing",
+      "input": {},
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "objects_not_array",
+      "input": {
+        "objects": {
+          "id": "a"
+        }
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "top_level_not_object",
+      "input": [
+        {
+          "id": "a",
+          "image": "objects/a.png",
+          "x": 100,
+          "y": 100,
+          "width": 40
+        }
+      ],
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "duplicate_tag",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "tag": "water"
+          },
+          {
+            "id": "b",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "tag": "water"
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "duplicate_tag_after_normalisation",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "tag": "game device"
+          },
+          {
+            "id": "b",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "tag": " game_device "
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "visible_not_boolean",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 40,
+            "visible": "yes"
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "x_missing",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "x_not_a_number",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": "10",
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "width_missing",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "width_zero",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 0
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "width_negative",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": -5
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "width_below_minimum",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 3
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "width_above_maximum",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 100,
+            "width": 513
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "x_negative",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": -1,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "x_beyond_room_width",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 961,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "y_beyond_room_height",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 541,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "x_not_integer",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 10.5,
+            "y": 100,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    },
+    {
+      "id": "y_not_integer",
+      "input": {
+        "objects": [
+          {
+            "id": "a",
+            "image": "objects/a.png",
+            "x": 100,
+            "y": 20.5,
+            "width": 40
+          }
+        ]
+      },
+      "status": "rejected",
+      "note": ""
+    }
+  ]
+}

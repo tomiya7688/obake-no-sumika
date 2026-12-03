@@ -53,6 +53,22 @@ main由来の `ruff.toml` とlintゲートを適応した。導入時67件の既
 
 PR #95でI001の59件を整理し、残るE402の8件は6 CLI入口のパス準備と定数配置の整理で解消した。パスはimport前にファイル基準で準備し、cwd/PYTHONPATHに依存しない直接起動と公開定数を隔離プロセスで検証する。CIチェック名は互換性のため維持。formatゲートやパッケージ化は別単位とする。
 
+## 2026-12-01 の統合結果（PR #158）
+
+mainの変更をworkへ取り込んだ（`git merge`、強制pushなし）。競合はworkを正本として解決し、一括のours/theirsは使わず、ファイルごとに判断した。mainへの反映・タグ・公開は行っていない（本人の承認待ち）。
+
+| 項目 | 結果 |
+| --- | --- |
+| 配布zipの再現可能な生成、SHA-256、Artifact Attestation（#122） | workへ取り込み。`tools/release/`、`.github/workflows/release-artifacts.yml`、[配布物の検証手順](../配布物の検証手順.md)。mainでの手動実行は全ステップ成功。workでの実行は未確認 |
+| 新規プロジェクトのテンプレート方式（#13） | workの `ProjectCreator`・`ui_theme` に合わせて再適用。mainの版そのものは取り込んでいない |
+| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。Mypy は `Mypy baseline` ジョブ（上限165件）、性能は `Python runtime performance` ジョブとして Work CI に接続（共有エンジンは絶対上限とPRのbase比較、Pythonゲームは参照版の指標） |
+| Tkエディターの崩れ修正・黒基調テーマ（#131〜#133） | mainで重ねて作った分は採用せず、workの実装を維持 |
+| `AI_CONTEXT.md`、`docs/context-routing.md`、mainの `ci.yml` | 採用しない（上記の方針と、work側の `tools/context/`・`work-ci.yml` に適応済みのため） |
+| `LICENSE.md`・`LICENSES/` | workのまま。ライセンスは所有者確認の別単位 |
+| かどか・まるの画像（mainは192×192、workは1152×1152） | mainの192×192をファイル名のまま採用（本人の指示 2026-12-01）。workの1152×1152とは別の絵で、拡大しても一致しない。mainの絵はかどかに手がなく、まるに手があり、#10の設定（かどか＝短い手あり、まる＝手なし）と逆に見える。#154の持ち方（かどかは手、まるは口）との整合は未確認 |
+
+棚卸しの旧データ（2026-10-17、23コミット）は [history/main_work_inventory_2026-10-17.json](../../tools/repo_sync/history/main_work_inventory_2026-10-17.json) に残した。統合後にmainだけに残るコミットは `main_work_inventory.json` に分類している。
+
 ## 段階的な統合順序
 
 ```mermaid

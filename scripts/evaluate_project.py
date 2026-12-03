@@ -9,6 +9,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_LOG = Path("tmp/evaluation/runtime.jsonl")
+GODOT_LOG = Path("tmp/evaluation/godot.jsonl")
 
 
 def project_python(project_root: Path) -> Path:
@@ -29,7 +30,9 @@ def iter_python_files(project_root: Path) -> list[Path]:
 
 
 def build_checks(
-    project_root: Path, frame_count: int, require_godot: bool = False,
+    project_root: Path,
+    frame_count: int,
+    require_godot: bool = False,
 ) -> list[tuple[str, list[str], dict[str, str]]]:
     python = str(project_python(project_root))
     dummy_env = {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"}
@@ -68,18 +71,78 @@ def build_checks(
     if require_godot:
         # The normal unit suite may skip an unconfigured Godot. This separate
         # CLI check must actually launch Godot 4 and return a successful exit.
-        checks.insert(0, (
-            "required Godot smoke",
-            [python, "engine_app.py", "--playtest-godot", "--headless",
-             "--test-frames", str(frame_count), "--seed", "12345"],
-            {},
-        ))
-        checks.append((
-            "context responsibilities",
-            [python, "tools/context/script/audit.py", "--strict", "--scope", "engine",
-             "--scope", "tools", "--scope", "godot", "--scope", "scripts", "--scope", ".github"],
-            {},
-        ))
+        checks.insert(
+            0,
+            (
+                "required Godot smoke",
+                [
+                    python,
+                    "engine_app.py",
+                    "--playtest-godot",
+                    "--headless",
+                    "--test-frames",
+                    str(frame_count),
+                    "--seed",
+                    "12345",
+                ],
+                {},
+            ),
+        )
+        # Godotの評価ログを実際に作り、Python版のログと形・範囲を比べる（値は比べない）。
+        # Python側のログは上の "runtime evaluation log" が先に作る
+        checks.append(
+            (
+                "Godot evaluation log",
+                [
+                    python,
+                    "engine_app.py",
+                    "--playtest-godot",
+                    "--headless",
+                    "--test-frames",
+                    "60",
+                    "--seed",
+                    "12345",
+                    "--evaluation-log",
+                    str(GODOT_LOG),
+                ],
+                {},
+            )
+        )
+        checks.append(
+            (
+                "evaluation log comparison",
+                [
+                    python,
+                    "tools/evaluation_compare/script/compare.py",
+                    "--python-log",
+                    str(RUNTIME_LOG),
+                    "--godot-log",
+                    str(GODOT_LOG),
+                ],
+                {},
+            )
+        )
+        checks.append(
+            (
+                "context responsibilities",
+                [
+                    python,
+                    "tools/context/script/audit.py",
+                    "--strict",
+                    "--scope",
+                    "engine",
+                    "--scope",
+                    "tools",
+                    "--scope",
+                    "godot",
+                    "--scope",
+                    "scripts",
+                    "--scope",
+                    ".github",
+                ],
+                {},
+            )
+        )
     return checks
 
 
@@ -88,7 +151,8 @@ def snapshot_shared_json(project_root: Path) -> dict[str, bytes]:
     roots = (project_root, project_root / "projects" / "obakeno_sumika_special")
     return {
         path.relative_to(project_root).as_posix(): path.read_bytes()
-        for root in roots for path in sorted(root.glob("*.json"))
+        for root in roots
+        for path in sorted(root.glob("*.json"))
     }
 
 
@@ -137,8 +201,11 @@ def validate_runtime_log(project_root: Path, log_path: Path) -> bool:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run project evaluation checks.")
     parser.add_argument("--frames", type=int, default=900)
-    parser.add_argument("--require-godot", action="store_true",
-                        help="Require a real Godot 4 smoke and strict context audit (CI mode).")
+    parser.add_argument(
+        "--require-godot",
+        action="store_true",
+        help="Require a real Godot 4 smoke and strict context audit (CI mode).",
+    )
     args = parser.parse_args(argv)
     if args.frames <= 0:
         parser.error("--frames must be positive")
@@ -162,7 +229,9 @@ def main(argv: list[str] | None = None) -> int:
             failures.append("runtime evaluation log format")
     try:
         after = snapshot_shared_json(PROJECT_ROOT)
-        changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+        changed = sorted(
+            name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
+        )
         if changed:
             print("[FAIL] shared JSON unchanged: " + ", ".join(changed))
             failures.append("shared JSON unchanged")

@@ -75,6 +75,7 @@ class ContextSelectionTests(unittest.TestCase):
                 "tests/test_python_security.py",
                 "tests/test_ruff_baseline.py",
                 "tests/test_format_changed.py",
+                "tests/test_performance_regression.py",
             ],
         )
         self.assertNotIn("game.py", result["related_files"])

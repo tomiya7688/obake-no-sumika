@@ -62,6 +62,96 @@ jobs:
           fi
           python tools/quality/script/format_changed.py --check --base "$base"
 
+  mypy_baseline:
+    name: Mypy baseline (Python 3.10)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: |
+            tools/quality/requirements.txt
+            requirements.txt
+            tools/security/script/bootstrap.py
+      - name: Bootstrap verified Python tooling
+        run: python -I -B tools/security/script/bootstrap.py --apply --managed-runtime
+      - name: Install latest supported Mypy and project dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --upgrade -r tools/quality/requirements.txt -r requirements.txt
+          python -m pip check
+          python -m mypy --version
+      - name: Verify Python tooling after dependencies
+        run: python -I -B tools/security/script/bootstrap.py
+      - name: Reject new Mypy errors above the baseline
+        run: python tools/quality/check_mypy.py
+
+  runtime_performance:
+    name: Python runtime performance (Python 3.10)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYGAME_HIDE_SUPPORT_PROMPT: "1"
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The regression check needs the pull request's base commit.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            tools/security/script/bootstrap.py
+      - name: Bootstrap verified Python tooling
+        run: python -I -B tools/security/script/bootstrap.py --apply --managed-runtime
+      - name: Install project dependencies
+        run: |
+          python -m pip install --disable-pip-version-check --upgrade -r requirements.txt
+          python -m pip check
+      - name: Verify Python tooling after dependencies
+        run: python -I -B tools/security/script/bootstrap.py
+      - name: Shared engine runtime performance (absolute limits)
+        run: python tools/performance/check_runtime.py --only engine --output tmp/performance/head-engine.json
+      - name: Python reference game runtime performance (absolute limits)
+        run: python tools/performance/check_runtime.py --only game --output tmp/performance/head-game.json
+      - name: Runtime performance regression against the base commit
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only pull requests have a base commit to compare with.
+          if [ -z "$BASE_REF" ]; then
+            echo "No base commit (push or manual run); regression comparison not applicable."
+            exit 0
+          fi
+          base_path="$RUNNER_TEMP/obake-perf-base"
+          git worktree add --detach "$base_path" "$BASE_SHA"
+          # The very first pull request that adds the checker has nothing to compare with.
+          if [ ! -f "$base_path/tools/performance/check_runtime.py" ]; then
+            echo "The base commit has no tools/performance/check_runtime.py; nothing to compare with."
+            exit 0
+          fi
+          python "$base_path/tools/performance/check_runtime.py" --config tools/performance/thresholds.json --only engine --output "$RUNNER_TEMP/perf-base-engine.json"
+          python "$base_path/tools/performance/check_runtime.py" --config tools/performance/thresholds.json --only game --output "$RUNNER_TEMP/perf-base-game.json"
+          python tools/performance/compare_runtime.py \
+            --base-engine "$RUNNER_TEMP/perf-base-engine.json" --head-engine tmp/performance/head-engine.json \
+            --base-game "$RUNNER_TEMP/perf-base-game.json" --head-game tmp/performance/head-game.json
+
   validate:
     name: Work validation (Python 3.10 / Godot 4.7.2)
     runs-on: ubuntu-24.04

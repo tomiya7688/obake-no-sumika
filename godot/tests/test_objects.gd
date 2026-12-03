@@ -98,7 +98,8 @@ func run_tests() -> void:
 		{"type": "take", "actor": "both", "tag": "  "},
 		{"type": "put", "actor": "maru", "tag": 5},
 	]:
-		check(not Deck.parse([{"steps": [instruction]}]).error.is_empty(), "Malformed object instruction is rejected")
+		var malformed := Deck.parse([{"steps": [instruction]}])
+		check(malformed.error.is_empty() and malformed.cards.is_empty() and malformed.normalized.is_empty(), "Malformed object instruction is dropped, and so is a card left empty")
 	var mixed := Deck.parse([{"steps": steps + [{"type": "event", "event": "game_device"}]}])
 	check(mixed.cards.is_empty() and mixed.skipped == 1, "Without a catalog, an event excludes the whole card including object actions")
 	var pair := make_pair()

@@ -96,8 +96,13 @@ func run_tests() -> void:
 	check(Catalog.parse({"schema_version": 1, "events": [normalized]}).events.game_device.required_tag == "ゲーム_機", "Catalog tag normalization matches placements")
 	var say := {"type": "say", "speaker": "kadoka", "text": "おしまい"}
 	var terminal_step := {"type": "event", "event": "game_device"}
-	for steps in [[terminal_step, say], [terminal_step, terminal_step], [{"type": "event", "event": "missing"}]]:
-		check(not Deck.parse([{"steps": steps}], data.events).error.is_empty(), "Terminal position and unknown event IDs are rejected")
+	# A terminal event followed by more steps cannot be played here: the card is excluded whole.
+	for steps in [[terminal_step, say], [terminal_step, terminal_step]]:
+		var after_terminal := Deck.parse([{"steps": steps}], data.events)
+		check(after_terminal.error.is_empty() and after_terminal.cards.is_empty() and after_terminal.skipped == 1 and after_terminal.normalized.size() == 1, "A step after a terminal event excludes the whole card")
+	# An unknown event ID is an invalid step like any other: it is dropped, and the card with it.
+	var unknown_event := Deck.parse([{"steps": [{"type": "event", "event": "missing"}]}, {"steps": [say, {"type": "event", "event": "missing"}]}], data.events)
+	check(unknown_event.error.is_empty() and unknown_event.skipped == 0 and unknown_event.cards.size() == 1 and unknown_event.cards[0].steps == [say], "Unknown event IDs are dropped as invalid steps")
 	var legacy := Deck.parse([{"kadoka": "みずあび", "maru": "水浴びするのだ！", "event": "water_bath"}], data.events)
 	check(legacy.error.is_empty() and legacy.cards[0].steps.size() == 3 and legacy.cards[0].steps.back().event == "water_bath", "Legacy event card still normalizes through the shared catalog")
 	var future: Dictionary = data.events.duplicate(true)

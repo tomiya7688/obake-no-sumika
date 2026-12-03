@@ -57,14 +57,21 @@ func run_tests() -> void:
 	check(data.conversations.size() >= 25 and data.skipped_conversations == 0, "All shared conversations, including both implemented event cards, load")
 	var legacy := Deck.parse([{"kadoka": "  ここは\nおうち  ", "maru": "おうちなのだ！"}])
 	check(legacy.error.is_empty() and legacy.cards[0].steps[0].text == "ここは おうち", "Legacy say data and whitespace are normalized without splitting characters")
+	# Weights are lenient like the shared contract: a bad value becomes 1, a number is clamped to 1..999.
+	for odd in [NAN, true, "heavy", 0, -5]:
+		var odd_weight := Deck.parse([{"weight": odd, "steps": speech_steps}])
+		check(odd_weight.error.is_empty() and odd_weight.cards.size() == 1 and odd_weight.cards[0].weight == 1.0, "Unusable or too small weight becomes 1: " + str(odd))
+	check(Deck.parse([{"weight": 5000.5, "steps": speech_steps}]).cards[0].weight == 999.0, "Too large weight is clamped to 999")
+	# Invalid steps are dropped, and a card left without steps is dropped, as in the shared contract.
 	for bad in [
-		{"weight": NAN, "steps": speech_steps},
-		{"weight": true, "steps": speech_steps},
-		{"weight": 0, "steps": speech_steps},
 		{"steps": [{"type": "say", "speaker": "unknown", "text": "hello"}]},
 		{"steps": [{"type": "typo", "text": "hello"}]},
 	]:
-		check(not Deck.parse([bad]).error.is_empty(), "Invalid card is rejected: " + str(bad))
+		var dropped := Deck.parse([bad])
+		check(dropped.error.is_empty() and dropped.cards.is_empty() and dropped.normalized.is_empty() and dropped.skipped == 0, "Card without a valid step is dropped: " + str(bad))
+	var partly := Deck.parse([{"steps": [{"type": "typo"}, speech_steps[0]]}])
+	check(partly.cards.size() == 1 and partly.cards[0].steps == [speech_steps[0]], "Invalid steps are dropped and the valid ones are kept")
+	check(Deck.parse({"steps": speech_steps}).cards.is_empty() and Deck.parse([]).cards.is_empty(), "A deck that is not an array, or is empty, has no conversations without an error")
 	var pair := make_pair()
 	var weighted := Controller.new(pair, [{"weight": 1, "steps": [speech_steps[0]]}, {"weight": 99, "steps": [speech_steps[1]]}], 145)
 	var random := RandomNumberGenerator.new()
