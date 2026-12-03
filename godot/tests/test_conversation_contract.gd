@@ -19,7 +19,7 @@ func _initialize() -> void:
 	for request in parser.data:
 		var document: Variant = request.document
 		var before := JSON.stringify(document)
-		var parsed := ConversationDeck.parse(document, request.catalog)
+		var parsed := ConversationDeck.parse(document, request.catalog, request.speaker_ids, request.actor_ids)
 		if JSON.stringify(document) != before:
 			push_error("Conversation deck parsing modified its input")
 			quit(1)
@@ -29,6 +29,7 @@ func _initialize() -> void:
 			"error": parsed.error,
 			"skipped": parsed.skipped,
 			"cards": parsed.cards,
+			"normalized": parsed.normalized,
 		})
 	var report := FileAccess.open(arguments[1], FileAccess.WRITE)
 	if report == null:
