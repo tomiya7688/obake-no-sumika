@@ -38,6 +38,7 @@ STEP_LABELS = {
     "say": "セリフ",
     "move": "タグへ移動",
     "take": "タグの物を取り出す",
+    "eat": "タグの物を食べる",
     "put": "タグの物をしまう",
     "event": "既存イベント（ここで会話終了）",
 }
@@ -235,7 +236,7 @@ class ConversationEditor:
         kind = step["type"]
         if kind == "say":
             return f"{ACTOR_LABELS[step['speaker']]}「{step['text']}」"
-        if kind in ("move", "take", "put"):
+        if kind in ("move", "take", "put", "eat"):
             return f"{ACTOR_LABELS[step['actor']]}：{STEP_LABELS[kind]} #{step['tag']}"
         return f"イベント：{EVENT_LABELS[step['event']]}"
 
@@ -290,7 +291,9 @@ class ConversationEditor:
         kind = STEP_VALUES.get(self.step_type_var.get(), "say")
         self.actor_combo.configure(state="readonly" if kind != "event" else "disabled")
         self.text.configure(state="normal" if kind == "say" else "disabled")
-        self.tag_combo.configure(state="normal" if kind in ("move", "take", "put") else "disabled")
+        self.tag_combo.configure(
+            state="normal" if kind in ("move", "take", "put", "eat") else "disabled"
+        )
         self.event_combo.configure(state="readonly" if kind == "event" else "disabled")
 
     def build_current_step(self) -> dict[str, str]:
@@ -300,7 +303,7 @@ class ConversationEditor:
             if actor == BOTH_ACTOR:
                 actor = DEFAULT_SPEAKER
             return {"type": "say", "speaker": actor, "text": self.text.get("1.0", "end-1c").strip()}
-        if kind in ("move", "take", "put"):
+        if kind in ("move", "take", "put", "eat"):
             return {"type": kind, "actor": actor, "tag": self.tag_var.get().strip()}
         return {"type": "event", "event": EVENT_VALUES.get(self.event_var.get(), DEFAULT_EVENT)}
 
