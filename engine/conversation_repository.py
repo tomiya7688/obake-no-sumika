@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .conversation_definition import ConversationDefinition
+from .placement_repository import normalize_tag
 
 
 class ConversationRepository:
@@ -77,6 +78,9 @@ class ConversationRepository:
         )
         temporary.replace(self.data_path)
 
+    # {"責務": "会話の段階1件を実行できる形にそろえる",
+    #  "処理": "種類ごとに必須項目を確認し、台詞の空白をまとめ、対象タグを配置物と同じ規則で整える",
+    #  "引数": ["raw: JSONから読んだ段階"], "戻り値": ["正規化した段階。不正ならNone"]}
     def normalize_step(self, raw: object) -> dict[str, str] | None:
         if not isinstance(raw, dict):
             return None
@@ -88,7 +92,7 @@ class ConversationRepository:
                 return {"type": "say", "speaker": speaker, "text": text}
         elif step_type in ("move", "take", "put", "eat"):
             actor = str(raw.get("actor", self.actor_ids[0] if self.actor_ids else ""))
-            tag = str(raw.get("tag", "")).strip()
+            tag = normalize_tag(str(raw.get("tag", "")))
             if actor in self.actor_ids and tag:
                 return {"type": step_type, "actor": actor, "tag": tag}
         elif step_type == "event":

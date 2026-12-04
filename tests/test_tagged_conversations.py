@@ -128,6 +128,25 @@ class TaggedConversationTests(unittest.TestCase):
         self.assertFalse(food.visible)
         self.assertIsNone(kadoka.eating_object)
 
+    # {"責務": "中断された食べる手順の食べ物を後の会話が片付けないことを確かめる",
+    #  "処理": "eatの待ち中にクリック移動で中断し、台詞だけの会話を始めて表示と参照を確認する",
+    #  "引数": [], "戻り値": []}
+    def test_interrupted_eat_is_not_put_away_by_a_later_conversation(self):
+        objects = game.load_placed_objects()
+        food = next(item for item in objects if item.tag == "mikan")
+        say = {"type": "say", "speaker": "kadoka", "text": "やあ"}
+        kadoka, maru = self.make_ghosts(objects, [say])
+        bounds = pygame.Rect(74, 80, 812, 446)
+        kadoka.sequence_steps = [{"type": "eat", "actor": "kadoka", "tag": "mikan"}]
+        kadoka.sequence_index = 0
+        kadoka.run_next_conversation_step(maru, bounds)
+        kadoka.go_to((200, 300), bounds)
+        maru.go_to((260, 300), bounds)
+        kadoka.start_talking(maru, bounds)
+        self.assertTrue(food.visible)
+        self.assertIsNone(kadoka.eating_object)
+        self.assertIsNone(maru.eating_object)
+
     def test_unhandled_event_ends_conversation_instead_of_waiting_forever(self):
         objects = game.load_placed_objects()
         kadoka, maru = self.make_ghosts(objects, [{"type": "event", "event": "custom_event"}])

@@ -401,6 +401,9 @@ class Ghost:
         self.event_owner = True
         partner.event_owner = False
 
+    # {"責務": "重みで会話を1件選び、2匹で最初の段階から始める",
+    #  "処理": "会話を抽選し、2匹の会話状態と吹き出し位置を初期化して最初の段階を実行する",
+    #  "引数": ["partner: 会話相手", "bounds: 移動できる範囲"], "戻り値": []}
     def start_talking(self, partner: "Ghost", bounds: pygame.Rect) -> None:
         entry = self.rng.choices(
             self.conversation_deck,
@@ -411,6 +414,8 @@ class Ghost:
         self.sequence_index = 0
         self.sequence_movers.clear()
         for ghost, target in ((self, partner), (partner, self)):
+            # 中断した食べる手順の参照は引き継がない。残すと後の会話が無関係な食べ物を片付ける。
+            ghost.eating_object = None
             ghost.current_action = "sequence_wait"
             ghost.talk_target = target
             ghost.talk_text = ""
