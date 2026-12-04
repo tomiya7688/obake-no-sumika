@@ -269,7 +269,7 @@ class Ghost:
         self.sequence_steps: list[dict[str, str]] = []
         self.sequence_index = 0
         self.sequence_movers: set[str] = set()
-        self.eating_object = None
+        self.eating_object: HabitatObject | None = None
 
         # The source art has a visible light/shadow side. Mirroring it makes a
         # real turn readable even though both drawings mostly face the viewer.
