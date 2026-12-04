@@ -25,8 +25,8 @@ func run_tests() -> void:
 	if data.is_empty():
 		finish()
 		return
-	check(data.characters.size() == 2 and data.objects.size() == 5, "Current characters and placements are shared")
-	check(not data.objects.back().definition.visible, "Game device remains hidden")
+	check(data.characters.size() == 2 and data.objects.size() == 7, "Current characters and placements are shared")
+	check(not data.objects.filter(func(item): return item.definition.get("tag") == "game_device")[0].definition.visible, "Game device remains hidden")
 	check(loader.path_for("../outside.json").is_empty(), "Root escape is rejected")
 	loader.error = ""
 	check(loader.path_for("C:/outside.json").is_empty(), "Absolute path is rejected")

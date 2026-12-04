@@ -86,7 +86,7 @@ class ConversationRepository:
             text = " ".join(str(raw.get("text", "")).split())
             if speaker in self.speaker_ids and text:
                 return {"type": "say", "speaker": speaker, "text": text}
-        elif step_type in ("move", "take", "put"):
+        elif step_type in ("move", "take", "put", "eat"):
             actor = str(raw.get("actor", self.actor_ids[0] if self.actor_ids else ""))
             tag = str(raw.get("tag", "")).strip()
             if actor in self.actor_ids and tag:

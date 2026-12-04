@@ -1,6 +1,6 @@
 # 会話デッキ読込契約
 
-目的: 言語実装が `conversations.json` を同じ規則で正規化するための共通契約です。状態: Python版（`engine/conversation_repository.py`）が参照実装です。Godot版（`godot/scripts/conversation_deck.gd`）も、共有ケース11件すべてで同じ正規化結果になります。関連: [共通ケース](conversations_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
+目的: 言語実装が `conversations.json` を同じ規則で正規化するための共通契約です。状態: Python版（`engine/conversation_repository.py`）が参照実装です。Godot版（`godot/scripts/conversation_deck.gd`）も、共有ケース13件すべてで同じ正規化結果になります。関連: [共通ケース](conversations_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
 
 ## 入力と文脈
 
@@ -9,7 +9,7 @@
 | 集合 | 使う段階 |
 | --- | --- |
 | `speaker_ids` | `say` の `speaker` |
-| `actor_ids` | `move` / `take` / `put` の `actor` |
+| `actor_ids` | `move` / `take` / `put` / `eat` の `actor` |
 | `event_ids` | `event` の `event` |
 
 ## 段階の正規化
@@ -17,7 +17,7 @@
 | `type` | 必須 | 正規化結果 |
 | --- | --- | --- |
 | `say`（省略時） | `speaker` が許可ID、`text` が空白除去後に非空 | `text` の連続空白を1つにまとめる。`speaker` 省略時は先頭の許可ID |
-| `move` / `take` / `put` | `actor` が許可ID、`tag` が前後空白除去後に非空 | `tag` は前後空白を除去。`actor` 省略時は先頭の許可ID |
+| `move` / `take` / `put` / `eat` | `actor` が許可ID、`tag` が前後空白除去後に非空 | `tag` は前後空白を除去。`actor` 省略時は先頭の許可ID |
 | `event` | `event` が許可ID | そのまま |
 
 上記以外の `type`、非オブジェクト、必須を満たさない段階は不正です。
@@ -42,7 +42,7 @@
 
 ## Godot版との一致
 
-Godot版の読込は、Python版の寛容読込（ゲーム実行時）と同じ規則で正規化し、共有ケース11件すべてで結果が一致します。不正な段階を捨てる、段階が残らない会話を捨てる、`weight` を1〜999にする、旧形式を `speaker_ids` の順に段階へ直す、最上位が配列でなければ会話0件、といった規則も同じです。許可ID（`speaker_ids` `actor_ids`）は呼び出し側が渡し、先頭が既定の話者・行為者になります（Godot版の既定は `kadoka` / `maru` の順）。
+Godot版の読込は、Python版の寛容読込（ゲーム実行時）と同じ規則で正規化し、共有ケース13件すべてで結果が一致します。不正な段階を捨てる、段階が残らない会話を捨てる、`weight` を1〜999にする、旧形式を `speaker_ids` の順に段階へ直す、最上位が配列でなければ会話0件、といった規則も同じです。許可ID（`speaker_ids` `actor_ids`）は呼び出し側が渡し、先頭が既定の話者・行為者になります（Godot版の既定は `kadoka` / `maru` の順）。
 
 契約の外で、Godot版の実行ランタイムに固有の扱いが2つあります。どちらも、契約どおりに正規化した結果（`normalized`）には含めたまま、**実行する会話（`cards`）から除外**します。
 

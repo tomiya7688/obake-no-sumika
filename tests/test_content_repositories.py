@@ -104,10 +104,18 @@ class ContentRepositoryTests(unittest.TestCase):
             (960, 540),
         )
         placements = repository.load()
-        self.assertEqual(len(placements), 5)
+        self.assertEqual(len(placements), 7)
         self.assertEqual(
             set(repository.tags()),
-            {"water", "small_rock", "large_rock", "found_item", "game_device"},
+            {
+                "water",
+                "small_rock",
+                "large_rock",
+                "found_item",
+                "game_device",
+                "mikan",
+                "daifuku",
+            },
         )
 
     def test_placement_load_problems_reports_what_tolerant_load_drops(self):

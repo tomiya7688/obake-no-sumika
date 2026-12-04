@@ -14,7 +14,7 @@
 | `godot/scripts/content_loader.gd` | 共有JSONとPNGの読込、初期段階の入力検証 | 通常版の `engine_project.json` / `game_content.json` |
 | `godot/scripts/ghost_model.gd` | 乱数、行動選択、移動、旋回、宙返り、クリック目標 | キャラクター定義、表示サイズ、移動範囲、水場。NodeやTexture不要 |
 | `godot/scripts/object_model.gd` | 配置物のタグ、初期位置、現在位置、表示状態 | 配置定義。NodeやTexture不要、JSONを書き換えない |
-| `godot/scripts/conversation_deck.gd` | 共有会話JSONの検証と対応カードの選別 | say/move/take/put手順、重み。JSONを書き換えない |
+| `godot/scripts/conversation_deck.gd` | 共有会話JSONの検証と対応カードの選別 | say/move/take/put/eat手順、重み。JSONを書き換えない |
 | `godot/scripts/conversation_controller.gd` | 接近、回転待ち、横並び整列、発話とタグ操作の順序 | 2匹のモデル、配置物と対応カード。NodeやTexture不要 |
 | `godot/scripts/event_catalog.gd` | イベントID・終了属性・必要タグの検証 | 共有 `events.json` |
 | `godot/scripts/scripted_events.gd` | 水浴び・ゲーム機の時間順序、移動と終了時清掃 | 2匹と配置物。NodeやTexture不要 |
@@ -94,6 +94,8 @@ stateDiagram-v2
     object_pause --> align: 次がsayなら移動先付近で再整列
     object_move --> align: 次がsayまたは終了
     talk --> object_pause: take/putと0.8秒の待機
+    talk --> eating: eatの手順
+    eating --> object_pause: 食べ終わり、収納して0.6秒
     object_pause --> talk: 移動していなければ次のsay
     talk --> afterglow: 全手順完了
     afterglow --> idle: クールダウンを設定してAI再開
@@ -111,6 +113,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | move | actorのkadoka/maru/bothだけを対象タグの位置へ移動。非表示なら初期位置。Yは対象の38px上、bothは左右54pxずつ。移動範囲へクランプ | 全指定者の到着と振り返り完了。25秒で解除 |
 | take | 指定者が対象を持って表示。bothでも1個を開始側が持つ | 0.8秒の待機 |
+| eat | 指定者が対象を食べて収納する（下の「食べる動作」） | 食べ終わりと0.6秒の待機 |
 | put | 対象を非表示にする。現在位置と初期位置は保存 | 0.8秒の待機 |
 | say（move後） | 移動した指定者の到着位置を中心に再整列し、停止して向き合う。次のsayを消費せず待つ | 整列・振り返り完了と0.25秒の待機 |
 
@@ -125,7 +128,26 @@ stateDiagram-v2
 | `hands` | 半幅の0.85 | 半身長の0.25 | 体の横の短い手に持つ |
 | `mouth` | 半幅の0.3 | 半身長の0.4 | 口元でくわえる |
 
-持てるのは1匹につき1個で、別の物をtakeすると先の物をその前方へ置きます。ゲーム機イベントでまるがゲーム機を持つ時も同じです。putで収納します。持ったまま会話が終了・中断した場合は、持ち主の向いている側の前方42px・下18pxへ置きます。Python版は追従を実装せず、takeした時点で同じ前方位置へ置きます（`carry_style` は読込・保存で保持します）。食べる動作は未実装で、Issue #10の後続範囲です。
+持てるのは1匹につき1個で、別の物をtakeすると先の物をその前方へ置きます。ゲーム機イベントでまるがゲーム機を持つ時も同じです。putで収納します。持ったまま会話が終了・中断した場合は、持ち主の向いている側の前方42px・下18pxへ置きます。Python版は追従を実装せず、takeした時点で同じ前方位置へ置きます（`carry_style` は読込・保存で保持します）。
+
+### 食べる動作
+
+会話の手順 `eat`（`actor` と `tag`）で、タグの物を食べます。持っていなければ持ってから食べ、別の物を持っていれば先に置きます。`both` はtakeと同じく開始側が食べます。食べ終わると物は収納され、0.6秒の間を置いて次の手順へ進みます。食べ物は `placed_objects.json` の非表示の配置物（`mikan`、`daifuku`）です。
+
+体の違いは `carry_style` で決まります。キャラクター専用の手順は作りません（#10の「過剰に分離しない」条件のため）。
+
+| `carry_style` | 所要時間 | 動き |
+| --- | --- | --- |
+| `mouth` | 1.8秒 | 口元でくわえたまま、3回かじる |
+| `hands` | 3.4秒 | 前半の55%は手を持ち上げても口まで6割しか届かず、2回戻る。残りで口へ運んで3回かじる |
+
+かじるたびに物は小さくなります（最小は4割）。経過時間だけで進み、乱数は使いません。中断した時は、まだかじっていなければ他の物と同じく前方へ置き、かじった後なら収納します。
+
+包装を開けられないまるがかどかに頼る関係は、新しい状態を作らず会話カードで表現します（まるが持つ → かどかが持って開ける → まるが食べる）。
+
+Python版は口へ運ぶ動きを持ちません。物を前方へ出し、0.8秒の間の後に収納します。中断した場合は出た物が残ります。
+
+判断の記録は [ADR 0001](decisions/0001-eat-step.md) にあります。
 
 ## 専用イベント
 

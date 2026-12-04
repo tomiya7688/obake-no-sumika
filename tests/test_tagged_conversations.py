@@ -31,16 +31,28 @@ class TaggedConversationTests(unittest.TestCase):
     def make_ghosts(self, habitat_objects, steps):
         deck = (ConversationDefinition(1.0, tuple(steps)),)
         kadoka = game.Ghost(
-            game.ASSET_DIR / "kadoka.png", (300, 300), 64,
-            __import__("random").Random(1), 1.0, name="kadoka",
+            game.ASSET_DIR / "kadoka.png",
+            (300, 300),
+            64,
+            __import__("random").Random(1),
+            1.0,
+            name="kadoka",
             display_name="かどか",
-            conversation_deck=deck, habitat_objects=habitat_objects,
+            conversation_deck=deck,
+            habitat_objects=habitat_objects,
         )
         maru = game.Ghost(
-            game.ASSET_DIR / "maru.png", (500, 300), 64,
-            __import__("random").Random(2), 1.0, native_facing=-1, name="maru",
-            display_name="まる", bubble_y_offset=-34,
-            conversation_deck=deck, habitat_objects=habitat_objects,
+            game.ASSET_DIR / "maru.png",
+            (500, 300),
+            64,
+            __import__("random").Random(2),
+            1.0,
+            native_facing=-1,
+            name="maru",
+            display_name="まる",
+            bubble_y_offset=-34,
+            conversation_deck=deck,
+            habitat_objects=habitat_objects,
         )
         kadoka.event_owner = True
         maru.event_owner = False
@@ -61,7 +73,15 @@ class TaggedConversationTests(unittest.TestCase):
     def test_existing_object_tags_are_available_to_editor(self):
         self.assertEqual(
             set(PLACEMENT_REPOSITORY.tags()),
-            {"water", "small_rock", "large_rock", "found_item", "game_device"},
+            {
+                "water",
+                "small_rock",
+                "large_rock",
+                "found_item",
+                "game_device",
+                "mikan",
+                "daifuku",
+            },
         )
 
     def test_game_device_event_takes_out_tagged_object(self):
@@ -91,11 +111,26 @@ class TaggedConversationTests(unittest.TestCase):
         self.assertEqual(maru.current_action, "flee")
         self.assertLess(kadoka.click_target.x, maru.click_target.x)
 
+    # {"責務": "食べる手順が物を出して次の手順で片付けることを確かめる",
+    #  "処理": "eatを実行して表示を確認し、次の手順へ進めて収納を確認する",
+    #  "引数": [], "戻り値": []}
+    def test_eat_step_shows_food_then_puts_it_away(self):
+        objects = game.load_placed_objects()
+        food = next(item for item in objects if item.tag == "mikan")
+        kadoka, maru = self.make_ghosts(objects, [])
+        bounds = pygame.Rect(74, 80, 812, 446)
+        kadoka.sequence_steps = [{"type": "eat", "actor": "kadoka", "tag": "mikan"}]
+        kadoka.sequence_index = 0
+        kadoka.run_next_conversation_step(maru, bounds)
+        self.assertTrue(food.visible)
+        self.assertEqual(kadoka.current_action, "sequence_pause")
+        kadoka.run_next_conversation_step(maru, bounds)
+        self.assertFalse(food.visible)
+        self.assertIsNone(kadoka.eating_object)
+
     def test_unhandled_event_ends_conversation_instead_of_waiting_forever(self):
         objects = game.load_placed_objects()
-        kadoka, maru = self.make_ghosts(
-            objects, [{"type": "event", "event": "custom_event"}]
-        )
+        kadoka, maru = self.make_ghosts(objects, [{"type": "event", "event": "custom_event"}])
         bounds = pygame.Rect(74, 80, 812, 446)
         kadoka.sequence_steps = [{"type": "event", "event": "custom_event"}]
         kadoka.sequence_index = 0
@@ -110,15 +145,12 @@ class TaggedConversationTests(unittest.TestCase):
 
     def test_deck_skips_conversations_with_unimplemented_events(self):
         say = {"type": "say", "speaker": "kadoka", "text": "やあ"}
-        custom = ConversationDefinition(
-            1.0, (say, {"type": "event", "event": "custom_event"})
-        )
-        bath = ConversationDefinition(
-            1.0, (say, {"type": "event", "event": "water_bath"})
-        )
-        with mock.patch.object(
-            game.CONVERSATION_REPOSITORY, "load", return_value=(custom, bath)
-        ), mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+        custom = ConversationDefinition(1.0, (say, {"type": "event", "event": "custom_event"}))
+        bath = ConversationDefinition(1.0, (say, {"type": "event", "event": "water_bath"}))
+        with (
+            mock.patch.object(game.CONVERSATION_REPOSITORY, "load", return_value=(custom, bath)),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
             deck = game.load_conversation_deck()
         self.assertEqual(deck, (bath,))
         self.assertIn("custom_event", stderr.getvalue())
@@ -126,7 +158,8 @@ class TaggedConversationTests(unittest.TestCase):
     def test_game_device_conversation_is_in_the_deck(self):
         deck = game.load_conversation_deck()
         matching = [
-            item for item in deck
+            item
+            for item in deck
             if any(
                 step.get("type") == "event" and step.get("event") == "game_device"
                 for step in item.steps
@@ -145,8 +178,15 @@ class TaggedConversationTests(unittest.TestCase):
         image = pygame.Surface((20, 20), pygame.SRCALPHA)
         item = game.HabitatObject(
             PlacementDefinition(
-                "test", "test", game.ASSET_DIR / "kadoka.png", None,
-                "treasure", 400, 350, 20, True,
+                "test",
+                "test",
+                game.ASSET_DIR / "kadoka.png",
+                None,
+                "treasure",
+                400,
+                350,
+                20,
+                True,
             ),
             image,
             image.get_rect(center=(400, 350)),
@@ -167,8 +207,15 @@ class TaggedConversationTests(unittest.TestCase):
         image = pygame.Surface((20, 20), pygame.SRCALPHA)
         item = game.HabitatObject(
             PlacementDefinition(
-                "test", "test", game.ASSET_DIR / "kadoka.png", None,
-                "water", 600, 420, 20, True,
+                "test",
+                "test",
+                game.ASSET_DIR / "kadoka.png",
+                None,
+                "water",
+                600,
+                420,
+                20,
+                True,
             ),
             image,
             image.get_rect(center=(600, 420)),
