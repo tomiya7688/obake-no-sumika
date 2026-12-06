@@ -2,9 +2,9 @@ name: Work CI
 
 on:
   pull_request:
-    branches: [work]
+    branches: [work, main]
   push:
-    branches: [work]
+    branches: [work, main]
   workflow_dispatch:
 
 permissions:

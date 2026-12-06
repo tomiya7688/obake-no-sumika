@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageTk
 from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
+from engine.playtest_ui import save_and_playtest
 from engine.room_repository import RoomRepository
 from engine.scroll_frame import ScrollFrame
 
@@ -184,6 +185,10 @@ class ObjectEditor:
             self.load_problems = []
         PLACEMENT_REPOSITORY.save_editable(self.placements)
         return True
+
+    def save_and_playtest(self) -> None:
+        """配置を保存できたときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
+        save_and_playtest(self.root, PROJECT_DIR, self.save_placements, self.status_var)
 
     @staticmethod
     def blank_pixels(size: int) -> list[list[str | None]]:
@@ -440,6 +445,9 @@ class ObjectEditor:
         )
         ttk.Button(buttons, text="選択中を住処から外す", command=self.delete_placement).pack(
             side="left"
+        )
+        ttk.Button(buttons, text="保存してテスト", command=self.save_and_playtest).pack(
+            side="left", padx=6
         )
 
         ttk.Label(placement, text="住処に置かれているもの").grid(

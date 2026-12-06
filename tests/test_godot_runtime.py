@@ -32,8 +32,12 @@ class GodotRuntimeTests(unittest.TestCase):
 
     def test_process_launcher_returns_while_real_godot_is_running(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            launcher = ProcessLauncher(load_project_manifest(ROOT / "engine_project.json"), log_dir=Path(directory))
-            child = launcher.launch_godot(executable=GODOT, headless=True, test_frames=60_000, seed=12345)
+            launcher = ProcessLauncher(
+                load_project_manifest(ROOT / "engine_project.json"), log_dir=Path(directory)
+            )
+            child = launcher.launch_godot(
+                executable=GODOT, headless=True, test_frames=60_000, seed=12345
+            )
             try:
                 self.assertIsNone(child.poll())
                 self.assertTrue(child.log_path.is_file())
@@ -42,7 +46,10 @@ class GodotRuntimeTests(unittest.TestCase):
 
     def test_async_preparation_then_explicit_launch_with_real_godot(self) -> None:
         for invalid_image in (False, True):
-            with self.subTest(invalid_image=invalid_image), tempfile.TemporaryDirectory(prefix="Godot async 日本語 ") as directory:
+            with (
+                self.subTest(invalid_image=invalid_image),
+                tempfile.TemporaryDirectory(prefix="Godot async 日本語 ") as directory,
+            ):
                 root = Path(directory)
                 manifest = self.source_fixture(root)
                 (root / "conversations.json").write_text("[]\n", encoding="utf-8")
@@ -53,12 +60,16 @@ class GodotRuntimeTests(unittest.TestCase):
                     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 before = {path.name: path.read_bytes() for path in root.glob("*.json")}
                 launcher = ProcessLauncher(load_project_manifest(manifest))
-                future = launcher.prepare_godot_async(executable=GODOT, headless=True, test_frames=180, seed=12345)
+                future = launcher.prepare_godot_async(
+                    executable=GODOT, headless=True, test_frames=180, seed=12345
+                )
                 # Tests may wait; the GUI must instead poll done() on its main thread.
                 invocation = future.result(timeout=20)
                 self.assertTrue(future.done())
                 self.assertFalse(launcher.log_dir.exists())
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
                 child = launcher.launch_prepared_godot(invocation)
                 try:
                     code = child.process.wait(timeout=30)
@@ -73,7 +84,9 @@ class GodotRuntimeTests(unittest.TestCase):
                         self.assertIn("GODOT_SMOKE_OK frames=180 ghosts=2", output)
                     self.assertNotIn("SCRIPT ERROR:", output)
                     self.assertNotIn("Python gameplay must not run", output)
-                    self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                    self.assertEqual(
+                        {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                    )
                 finally:
                     self.cleanup_launched(child)
 
@@ -84,7 +97,10 @@ class GodotRuntimeTests(unittest.TestCase):
             (root / "conversations.json").write_text("[]\n", encoding="utf-8")
             before = {path.name: path.read_bytes() for path in root.glob("*.json")}
             child = ProcessLauncher(load_project_manifest(manifest)).launch_godot(
-                executable=GODOT, headless=True, test_frames=180, seed=12345,
+                executable=GODOT,
+                headless=True,
+                test_frames=180,
+                seed=12345,
             )
             try:
                 self.assertEqual(child.process.wait(timeout=60), 0, child.log_tail())
@@ -94,7 +110,9 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertIn("GODOT_SMOKE_OK frames=180 ghosts=2", output)
                 self.assertNotIn("Python gameplay must not run", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
             finally:
                 self.cleanup_launched(child)
 
@@ -108,7 +126,10 @@ class GodotRuntimeTests(unittest.TestCase):
             path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             before = {path.name: path.read_bytes() for path in root.glob("*.json")}
             child = ProcessLauncher(load_project_manifest(manifest)).launch_godot(
-                executable=GODOT, headless=True, test_frames=180, seed=12345,
+                executable=GODOT,
+                headless=True,
+                test_frames=180,
+                seed=12345,
             )
             try:
                 self.assertNotEqual(child.process.wait(timeout=30), 0)
@@ -117,22 +138,47 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertIn("Missing content: 見つからない画像.png", output)
                 self.assertNotIn("GODOT_SMOKE_OK", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
             finally:
                 self.cleanup_launched(child)
 
     def engine_playtest(self, manifest: Path) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(ROOT / "engine_app.py"), "--project", str(manifest),
-             "--playtest-godot", "--godot-bin", str(GODOT), "--headless",
-             "--test-frames", "180", "--seed", "12345"],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+            [
+                sys.executable,
+                str(ROOT / "engine_app.py"),
+                "--project",
+                str(manifest),
+                "--playtest-godot",
+                "--godot-bin",
+                str(GODOT),
+                "--headless",
+                "--test-frames",
+                "180",
+                "--seed",
+                "12345",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=90,
         )
 
     def source_fixture(self, root: Path) -> Path:
         # Only shared data/images are copied, never .git/.venv or Python gameplay.
-        for name in ("engine_project.json", "game_content.json", "characters.json",
-                     "room.json", "placed_objects.json", "conversations.json", "events.json"):
+        for name in (
+            "engine_project.json",
+            "game_content.json",
+            "characters.json",
+            "room.json",
+            "placed_objects.json",
+            "conversations.json",
+            "events.json",
+        ):
             shutil.copy2(ROOT / name, root / name)
         for name in ("assets", "objects"):
             shutil.copytree(ROOT / name, root / name)
@@ -140,7 +186,8 @@ class GodotRuntimeTests(unittest.TestCase):
         for editor in manifest["editors"]:
             (root / editor["script"]).write_text("", encoding="utf-8")
         (root / manifest["entrypoint"]).write_text(
-            "raise RuntimeError('Python gameplay must not run')\n", encoding="utf-8",
+            "raise RuntimeError('Python gameplay must not run')\n",
+            encoding="utf-8",
         )
         return root / "engine_project.json"
 
@@ -171,7 +218,9 @@ class GodotRuntimeTests(unittest.TestCase):
 
     def test_source_game_accepts_relative_content_root(self) -> None:
         # Godot's relative resource paths start at godot/, not the shell cwd.
-        output = self.run_godot("--", "--content-root", "..", "--test-frames", "1", "--seed", "12345")
+        output = self.run_godot(
+            "--", "--content-root", "..", "--test-frames", "1", "--seed", "12345"
+        )
         self.assertIn("GODOT_SMOKE_OK frames=1 ghosts=2", output)
 
     def test_conversation_choreography_and_deck(self) -> None:
@@ -249,8 +298,10 @@ class GodotRuntimeTests(unittest.TestCase):
             ({"name": " "}, "Project name is required"),
             ({"entrypoint": "missing.py"}, "Project path does not exist"),
             ({"editors": [{"id": "x", "label": "x", "script": "assets"}]}, "must be a file"),
-            ({"content_manifest": "broken-content.json", "content": {"room": "room.json"}},
-             "Path escapes the project root"),
+            (
+                {"content_manifest": "broken-content.json", "content": {"room": "room.json"}},
+                "Path escapes the project root",
+            ),
         ]
         for mutation, expected_error in mutations:
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
@@ -259,13 +310,29 @@ class GodotRuntimeTests(unittest.TestCase):
                 manifest = json.loads(path.read_text(encoding="utf-8"))
                 manifest.update(mutation)
                 path.write_text(json.dumps(manifest), encoding="utf-8")
-                (root / "broken-content.json").write_text(json.dumps({"schema_version": 1,
-                     "content": {"room": "../outside.json"}}), encoding="utf-8")
+                (root / "broken-content.json").write_text(
+                    json.dumps({"schema_version": 1, "content": {"room": "../outside.json"}}),
+                    encoding="utf-8",
+                )
                 before = path.read_bytes()
                 result = subprocess.run(
-                    [str(GODOT), "--headless", "--path", str(ROOT / "godot"), "--",
-                     "--content-root", str(root), "--test-frames", "1"],
-                    cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                    [
+                        str(GODOT),
+                        "--headless",
+                        "--path",
+                        str(ROOT / "godot"),
+                        "--",
+                        "--content-root",
+                        str(root),
+                        "--test-frames",
+                        "1",
+                    ],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30,
                 )
                 output = result.stdout + result.stderr
                 self.assertNotEqual(result.returncode, 0, output)
@@ -275,12 +342,27 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertNotIn("SCRIPT ERROR:", output)
                 self.assertEqual(path.read_bytes(), before)
 
-
     def run_source_project(self, root: Path) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [str(GODOT), "--headless", "--path", str(ROOT / "godot"), "--",
-             "--content-root", str(root), "--test-frames", "1", "--seed", "12345"],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            [
+                str(GODOT),
+                "--headless",
+                "--path",
+                str(ROOT / "godot"),
+                "--",
+                "--content-root",
+                str(root),
+                "--test-frames",
+                "1",
+                "--seed",
+                "12345",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
         )
 
     def test_direct_godot_validates_all_characters_before_images(self) -> None:
@@ -309,7 +391,9 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertNotIn("Missing content", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
                 self.assertNotIn("GODOT_SMOKE_OK", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
 
     def test_direct_godot_validates_room_geometry_before_images(self) -> None:
         mutations = [
@@ -342,7 +426,9 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertNotIn("Missing content", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
                 self.assertNotIn("GODOT_SMOKE_OK", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
 
     def test_direct_godot_validates_palette_before_images(self) -> None:
         mutations = [
@@ -375,7 +461,9 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertNotIn("Missing content", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
                 self.assertNotIn("GODOT_SMOKE_OK", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
 
     def test_direct_godot_accepts_edited_palette_without_writing(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -398,14 +486,19 @@ class GodotRuntimeTests(unittest.TestCase):
     def test_direct_godot_validates_all_polygons_before_images(self) -> None:
         invalid_layers = (
             [{"color": [5, 7, 14], "points": [[0.5, 0], [50, 0], [0, 50]]}],
-            [{"color": [5, 7, 14], "points": [[0, 0], [50, 0], [0, 50]]},
-             {"color": [1, 2, 3], "points": [[0, 0], [50, 0], [0, False]]}],
+            [
+                {"color": [5, 7, 14], "points": [[0, 0], [50, 0], [0, 50]]},
+                {"color": [1, 2, 3], "points": [[0, 0], [50, 0], [0, False]]},
+            ],
             [{"color": [5, 7, 14], "points": [[2**53, 0], [50, 0], [0, 50]]}],
             [{"color": [5, 7, 14], "points": [[0, 0], [50, 0]]}],
             [{"color": [5, 7, 14]}],
         )
         for polygons in invalid_layers:
-            with self.subTest(polygons=polygons), tempfile.TemporaryDirectory(prefix="polygon load 日本語 ") as directory:
+            with (
+                self.subTest(polygons=polygons),
+                tempfile.TemporaryDirectory(prefix="polygon load 日本語 ") as directory,
+            ):
                 root = Path(directory)
                 self.source_fixture(root)
                 room_path, character_path = root / "room.json", root / "characters.json"
@@ -423,7 +516,9 @@ class GodotRuntimeTests(unittest.TestCase):
                 self.assertNotIn("Missing content: 見つからない画像.png", output)
                 self.assertNotIn("GODOT_SMOKE_OK", output)
                 self.assertNotIn("SCRIPT ERROR:", output)
-                self.assertEqual({path.name: path.read_bytes() for path in root.glob("*.json")}, before)
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in root.glob("*.json")}, before
+                )
 
     def test_direct_godot_accepts_edited_polygon_coordinates_without_writing(self) -> None:
         with tempfile.TemporaryDirectory(prefix="polygon edited 日本語 ") as directory:
@@ -431,8 +526,13 @@ class GodotRuntimeTests(unittest.TestCase):
             self.source_fixture(root)
             path = root / "room.json"
             room = json.loads(path.read_text(encoding="utf-8"))
-            room["background"]["polygons"] = [{"color": [5, 7, 14], "points": [[-10.0, 0], [200, 0], [80, 90]],
-                                                   "extra": {"values": ["残す"]}}]
+            room["background"]["polygons"] = [
+                {
+                    "color": [5, 7, 14],
+                    "points": [[-10.0, 0], [200, 0], [80, 90]],
+                    "extra": {"values": ["残す"]},
+                }
+            ]
             path.write_text(json.dumps(room, ensure_ascii=False), encoding="utf-8")
             before = {path.name: path.read_bytes() for path in root.glob("*.json")}
             result = self.run_source_project(root)
@@ -449,9 +549,14 @@ class GodotRuntimeTests(unittest.TestCase):
             self.source_fixture(root)
             path = root / "room.json"
             data = json.loads(path.read_text(encoding="utf-8"))
-            data.update({"movement_bounds": [80, 100, 780, 390],
-                         "zones": {"water_rest": [400, 250, 140, 140]},
-                         "conversation_distance": 200, "fps": 144})
+            data.update(
+                {
+                    "movement_bounds": [80, 100, 780, 390],
+                    "zones": {"water_rest": [400, 250, 140, 140]},
+                    "conversation_distance": 200,
+                    "fps": 144,
+                }
+            )
             path.write_text(json.dumps(data), encoding="utf-8")
             before = {path.name: path.read_bytes() for path in root.glob("*.json")}
             result = self.run_source_project(root)
@@ -468,8 +573,14 @@ class GodotRuntimeTests(unittest.TestCase):
             self.source_fixture(root)
             path = root / "characters.json"
             data = json.loads(path.read_text(encoding="utf-8"))
-            data["characters"][0].update({"id": " kadoka ", "display_name": " かどか ",
-                                          "native_facing": 0, "start_position": [320.9, 340.9]})
+            data["characters"][0].update(
+                {
+                    "id": " kadoka ",
+                    "display_name": " かどか ",
+                    "native_facing": 0,
+                    "start_position": [320.9, 340.9],
+                }
+            )
             data["characters"][0].pop("bubble_y_offset")
             path.write_text(json.dumps(data), encoding="utf-8")
             before = path.read_bytes()

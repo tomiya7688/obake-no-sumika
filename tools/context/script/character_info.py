@@ -17,13 +17,21 @@ from engine.room_repository import RoomRepository
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 FIELDS = (
-    "id", "display_name", "image", "start_position", "display_height",
-    "personality", "native_facing", "bubble_y_offset", "behavior_weights",
+    "id",
+    "display_name",
+    "image",
+    "start_position",
+    "display_height",
+    "personality",
+    "native_facing",
+    "bubble_y_offset",
+    "behavior_weights",
 )
 
 
-def read_settings(project: Path, character_id: str | None = None,
-                  fields: tuple[str, ...] = ()) -> dict[str, object] | list[dict[str, str]]:
+def read_settings(
+    project: Path, character_id: str | None = None, fields: tuple[str, ...] = ()
+) -> dict[str, object] | list[dict[str, str]]:
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}")

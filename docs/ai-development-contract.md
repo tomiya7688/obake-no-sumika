@@ -37,7 +37,7 @@
 - `engine_project.json`: 統合エンジンが読むゲーム・エディター・コンテンツの定義。
 - `game_content.json`: 通常版ゲーム固有のコンテンツ定義。エンジン共通マニフェストから分離して読み込む。
 - `engine/`: プロジェクト定義、読込処理、起動処理、プロジェクト選択、統合GUIを分離した共通層。
-- `engine/project_creator.py`: エンジンから新規プロジェクト用の最小テンプレートを生成する処理。
+- `engine/project_creator.py`: `templates/` のテンプレートから新規プロジェクトを生成する処理。選択UIは `engine/template_dialog.py`。
 - `engine/*_repository.py`: キャラクター、部屋、会話、イベント、配置物、ドット絵ソースの共有JSON処理。GUIから直接JSONを読み書きしない。
 - `projects/obakeno_sumika_special/`: 将来の高機能版用の別プロジェクトルート。通常版データを直接参照しない。
 - `projects/obakeno_sumika_special/game_content.json`: special版固有のコンテンツ定義。

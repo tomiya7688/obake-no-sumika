@@ -40,8 +40,9 @@ class ContextSnapshotTests(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD").strip()
 
     def git(self, *args: str) -> str:
-        result = subprocess.run(["git", *args], cwd=self.repo, capture_output=True,
-                                encoding="utf-8", errors="replace")
+        result = subprocess.run(
+            ["git", *args], cwd=self.repo, capture_output=True, encoding="utf-8", errors="replace"
+        )
         if result.returncode:
             self.fail(result.stderr)
         return result.stdout
@@ -79,14 +80,23 @@ class ContextSnapshotTests(unittest.TestCase):
         before_index = (self.repo / ".git/index").read_bytes()
         before_head = self.git("rev-parse", "HEAD")
         before_refs = self.git("show-ref")
-        before_files = {str(p.relative_to(self.repo)): p.read_bytes()
-                        for p in self.repo.rglob("*") if p.is_file() and ".git" not in p.parts}
+        before_files = {
+            str(p.relative_to(self.repo)): p.read_bytes()
+            for p in self.repo.rglob("*")
+            if p.is_file() and ".git" not in p.parts
+        }
         result = collect_snapshot(self.repo)
         self.assertEqual((self.repo / ".git/index").read_bytes(), before_index)
         self.assertEqual(self.git("rev-parse", "HEAD"), before_head)
         self.assertEqual(self.git("show-ref"), before_refs)
-        self.assertEqual({str(p.relative_to(self.repo)): p.read_bytes()
-                          for p in self.repo.rglob("*") if p.is_file() and ".git" not in p.parts}, before_files)
+        self.assertEqual(
+            {
+                str(p.relative_to(self.repo)): p.read_bytes()
+                for p in self.repo.rglob("*")
+                if p.is_file() and ".git" not in p.parts
+            },
+            before_files,
+        )
         working = {item["path"]: item for item in result["working"]["items"]}
         staged = {item["path"]: item for item in result["staged"]["items"]}
         self.assertEqual(working["both.txt"]["added"], "1")
@@ -100,13 +110,18 @@ class ContextSnapshotTests(unittest.TestCase):
         # These POSIX-valid filenames cannot be created on Windows.
         path = "日本語\tline\nname.txt"
         encoded = path.encode("utf-8")
-        with patch("tools.context.script.snapshot.run_git", side_effect=[
-            b"U\0" + encoded + b"\0M\0" + encoded + b"\0",
-            b"0\t0\t" + encoded + b"\x001\t2\t" + encoded + b"\0",
-        ]) as run:
+        with patch(
+            "tools.context.script.snapshot.run_git",
+            side_effect=[
+                b"U\0" + encoded + b"\0M\0" + encoded + b"\0",
+                b"0\t0\t" + encoded + b"\x001\t2\t" + encoded + b"\0",
+            ],
+        ) as run:
             result = diff_metadata(self.repo, [], 20)
         self.assertEqual(result["total"], 1)
-        self.assertEqual(result["items"], [{"path": path, "statuses": ["U", "M"], "added": "1", "deleted": "2"}])
+        self.assertEqual(
+            result["items"], [{"path": path, "statuses": ["U", "M"], "added": "1", "deleted": "2"}]
+        )
         self.assertEqual(result["summary"]["deleted_lines"], 2)
         self.assertTrue(all(call.args[1] == "--no-optional-locks" for call in run.call_args_list))
 
@@ -175,8 +190,13 @@ class ContextSnapshotTests(unittest.TestCase):
 
     def test_cli_json_human_and_failure_from_other_directory(self) -> None:
         def run(*args: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo), *args],
-                                  cwd=self.repo.parent, capture_output=True, encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), "--repo", str(self.repo), *args],
+                cwd=self.repo.parent,
+                capture_output=True,
+                encoding="utf-8",
+            )
+
         result = run("--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["head"], self.base)

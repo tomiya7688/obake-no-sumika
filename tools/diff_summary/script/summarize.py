@@ -43,7 +43,20 @@ def resolve_commit(repo: Path, revision: str) -> str:
 def changed_definitions(repo: Path, base: str, head: str, path: str) -> list[str]:
     if not path.endswith(".py"):
         return []
-    patch = text(git(repo, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "-U0", base, head, "--", path))
+    patch = text(
+        git(
+            repo,
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "-U0",
+            base,
+            head,
+            "--",
+            path,
+        )
+    )
     definitions = []
     for line in patch.splitlines():
         if line.startswith(("+++", "---")):
@@ -60,13 +73,17 @@ def summarize(repo: Path, base_ref: str, head_ref: str, max_files: int = 50) -> 
     repo = Path(text(git(repo, "rev-parse", "--show-toplevel")).strip())
     base = resolve_commit(repo, base_ref)
     head = resolve_commit(repo, head_ref)
-    status_parts = git(repo, "diff", "--no-renames", "--name-status", "-z", base, head, "--").split(b"\0")
+    status_parts = git(repo, "diff", "--no-renames", "--name-status", "-z", base, head, "--").split(
+        b"\0"
+    )
     status_pairs = [
         (text(status_parts[index]), text(status_parts[index + 1]))
         for index in range(0, len(status_parts) - 1, 2)
     ]
     counts = {}
-    for record in git(repo, "diff", "--no-renames", "--numstat", "-z", base, head, "--").split(b"\0"):
+    for record in git(repo, "diff", "--no-renames", "--numstat", "-z", base, head, "--").split(
+        b"\0"
+    ):
         if record:
             added, deleted, path = text(record).split("\t", 2)
             counts[path] = (added, deleted)
@@ -84,17 +101,19 @@ def summarize(repo: Path, base_ref: str, head_ref: str, max_files: int = 50) -> 
     for status, path in status_pairs[:max_files]:
         selected = select_files([path], rules)
         added, deleted = counts.get(path, ("0", "0"))
-        files.append({
-            "path": path,
-            "status": status,
-            "added": added,
-            "deleted": deleted,
-            "contexts": selected["contexts"],
-            "related_files": selected["related_files"],
-            "tests": selected["tests"],
-            "changed_definitions": changed_definitions(repo, base, head, path),
-            "unmapped": bool(selected["unmapped_files"]),
-        })
+        files.append(
+            {
+                "path": path,
+                "status": status,
+                "added": added,
+                "deleted": deleted,
+                "contexts": selected["contexts"],
+                "related_files": selected["related_files"],
+                "tests": selected["tests"],
+                "changed_definitions": changed_definitions(repo, base, head, path),
+                "unmapped": bool(selected["unmapped_files"]),
+            }
+        )
     commits = text(git(repo, "log", "--format=%h %s", "--max-count=10", f"{base}..{head}"))
     return {
         "base": base,

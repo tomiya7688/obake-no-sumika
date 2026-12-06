@@ -23,8 +23,9 @@ CASES_PATH = ROOT / "spec" / "engine" / "project_manifest_cases.json"
 GODOT = find_test_godot()
 
 
-def make_contract_fixture(root: Path, suite: dict, case: dict,
-                          filename: str = "engine_project.json") -> Path:
+def make_contract_fixture(
+    root: Path, suite: dict, case: dict, filename: str = "engine_project.json"
+) -> Path:
     root.mkdir(parents=True)
     (root.parent / "outside.entry").write_text("", encoding="utf-8")
     for directory in suite["directories"]:
@@ -50,7 +51,10 @@ class PortableProjectContractTests(unittest.TestCase):
         temp_base = ROOT / "tmp" / "contract-tests"
         temp_base.mkdir(parents=True, exist_ok=True)
         for case in cases:
-            with self.subTest(case=case["id"]), tempfile.TemporaryDirectory(dir=temp_base) as temp_dir:
+            with (
+                self.subTest(case=case["id"]),
+                tempfile.TemporaryDirectory(dir=temp_base) as temp_dir,
+            ):
                 root = Path(temp_dir) / "project"
                 manifest_path = make_contract_fixture(root, suite, case)
                 expected = case["expected"]
@@ -74,7 +78,9 @@ class PortableProjectContractTests(unittest.TestCase):
                         for editor in manifest.editors
                     ],
                     "content": {name: relative(path) for name, path in manifest.content.items()},
-                    "content_manifest": relative(manifest.content_manifest) if manifest.content_manifest else None,
+                    "content_manifest": relative(manifest.content_manifest)
+                    if manifest.content_manifest
+                    else None,
                 }
                 self.assertEqual(result, expected["result"])
 
@@ -99,7 +105,9 @@ class GodotManifestContractTests(unittest.TestCase):
             # reparse points before traversing so linked cycles stay unread.
             def linked(path: Path) -> bool:
                 attributes = getattr(path.lstat(), "st_file_attributes", 0)
-                return path.is_symlink() or bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+                return path.is_symlink() or bool(
+                    attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+                )
 
             files = {}
             for directory, subdirs, names in os.walk(self.root, followlinks=False):
@@ -113,9 +121,23 @@ class GodotManifestContractTests(unittest.TestCase):
 
         before = snapshot()
         process = subprocess.run(
-            [str(GODOT), "--headless", "--path", str(ROOT / "godot"),
-             "--script", "res://tests/test_project_manifest.gd", "--", str(request_path), str(report_path)],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            [
+                str(GODOT),
+                "--headless",
+                "--path",
+                str(ROOT / "godot"),
+                "--script",
+                "res://tests/test_project_manifest.gd",
+                "--",
+                str(request_path),
+                str(report_path),
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
         )
         output = process.stdout + process.stderr
         self.assertEqual(process.returncode, 0, output)
@@ -146,8 +168,14 @@ class GodotManifestContractTests(unittest.TestCase):
 
     def test_godot_path_boundaries_and_alternate_filename(self) -> None:
         requests = []
-        paths = ["../outside.entry", "data/../../outside.entry", "C:/outside.entry",
-                 "res://main.tscn", "user://outside.entry", "../project-sibling/play.entry"]
+        paths = [
+            "../outside.entry",
+            "data/../../outside.entry",
+            "C:/outside.entry",
+            "res://main.tscn",
+            "user://outside.entry",
+            "../project-sibling/play.entry",
+        ]
         for index, entrypoint in enumerate(paths):
             case = {"manifest": {"schema_version": 1, "name": "test", "entrypoint": entrypoint}}
             root = self.root / str(index) / "project"
@@ -157,15 +185,25 @@ class GodotManifestContractTests(unittest.TestCase):
             (sibling / "play.entry").write_text("", encoding="utf-8")
             requests.append({"id": str(index), "manifest": str(path)})
         case = self.suite["cases"][0]
-        accepted = make_contract_fixture(self.root / "valid" / "project", self.suite, case,
-                                         filename="別名-project.json")
+        accepted = make_contract_fixture(
+            self.root / "valid" / "project", self.suite, case, filename="別名-project.json"
+        )
         # Even an existing absolute path inside root is outside Godot's source policy.
-        absolute_case = {"manifest": {"schema_version": 1, "name": "test",
-                                       "entrypoint": str(accepted.parent / "play.entry")}}
+        absolute_case = {
+            "manifest": {
+                "schema_version": 1,
+                "name": "test",
+                "entrypoint": str(accepted.parent / "play.entry"),
+            }
+        }
         absolute = accepted.parent / "absolute.json"
         absolute.write_text(json.dumps(absolute_case["manifest"]), encoding="utf-8")
-        requests.extend([{"id": "absolute", "manifest": str(absolute)},
-                         {"id": "valid-after-rejection", "manifest": str(accepted)}])
+        requests.extend(
+            [
+                {"id": "absolute", "manifest": str(absolute)},
+                {"id": "valid-after-rejection", "manifest": str(accepted)},
+            ]
+        )
         results = self.run_manifests(requests)
         self.assertTrue(all(result["status"] == "rejected" for result in results[:-1]), results)
         self.assertEqual(results[-1]["result"], case["expected"]["result"])
@@ -181,8 +219,14 @@ class GodotManifestContractTests(unittest.TestCase):
         except (OSError, NotImplementedError) as exc:
             self.skipTest(f"Symlink creation unavailable: {exc}")
         requests = []
-        for index, entrypoint in enumerate(["linked.entry", "linked-dir/outside.entry",
-                                            "linked-dir/../play.entry", "internal.entry"]):
+        for index, entrypoint in enumerate(
+            [
+                "linked.entry",
+                "linked-dir/outside.entry",
+                "linked-dir/../play.entry",
+                "internal.entry",
+            ]
+        ):
             manifest = {**case["manifest"], "entrypoint": entrypoint}
             path = root / f"link-{index}.json"
             path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -204,19 +248,27 @@ class GodotManifestContractTests(unittest.TestCase):
         root = self.root / "project"
         valid = make_contract_fixture(root, self.suite, case)
         link = root / "linked-dir"
+
         def quote(value: Path) -> str:
             return "'" + str(value).replace("'", "''") + "'"
+
         command = f"New-Item -ItemType Junction -Path {quote(link)} -Value {quote(root.parent)} -ErrorAction Stop | Out-Null"
         created = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-            capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
+            capture_output=True,
+            timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
         if created.returncode:
             self.skipTest("Windows junction creation unavailable")
         requests = []
-        for index, entrypoint in enumerate(["linked-dir/outside.entry", "linked-dir/../play.entry"]):
+        for index, entrypoint in enumerate(
+            ["linked-dir/outside.entry", "linked-dir/../play.entry"]
+        ):
             path = root / f"junction-{index}.json"
-            path.write_text(json.dumps({**case["manifest"], "entrypoint": entrypoint}), encoding="utf-8")
+            path.write_text(
+                json.dumps({**case["manifest"], "entrypoint": entrypoint}), encoding="utf-8"
+            )
             requests.append({"id": str(index), "manifest": str(path)})
         requests.append({"id": "valid", "manifest": str(valid)})
         results = self.run_manifests(requests)
