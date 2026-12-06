@@ -131,3 +131,68 @@ class MainWindowDiagnoseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealButtonDiagnosisTests(unittest.TestCase):
+    """差し替えなしで、画面のボタン → 診断 → 実際のダイアログの表示まで通す。"""
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk を開けません: {error}")
+        self.root.withdraw()
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def click_and_read(self, manifest_path: Path):
+        manifest = load_project_manifest(manifest_path)
+        window = MainWindow(self.root, manifest, ProcessLauncher(manifest))
+        seen = {}
+
+        def inspect():
+            dialog = next(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))
+            tables = find(dialog, "Treeview")
+            seen["rows"] = (
+                [tables[0].item(r, "values") for r in tables[0].get_children()] if tables else []
+            )
+            seen["labels"] = [w.cget("text") for w in find(dialog, "TLabel")]
+            next(b for b in find(dialog, "TButton") if b.cget("text") == "閉じる").invoke()
+
+        self.root.after(80, inspect)
+        button = next(
+            b for b in find(self.root, "TButton") if b.cget("text") == "プロジェクトを検証"
+        )
+        button.invoke()
+        return window, seen
+
+    def test_the_real_project_shows_no_problems_in_the_real_dialog(self):
+        window, seen = self.click_and_read(PROJECT_DIR / "engine_project.json")
+        self.assertEqual(seen["rows"], [])
+        self.assertIn("問題は見つかりませんでした", seen["labels"])
+        self.assertEqual(window.status.get(), "診断: 問題は見つかりませんでした")
+
+    def test_a_broken_project_shows_its_problems_in_the_real_dialog(self):
+        manifest = ProjectCreator().create_project(Path(self.temp.name), "壊れた", "observation")
+        (manifest.parent / "events.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "events": [{"id": "r", "label": "R", "required_tag": "umbrella"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (manifest.parent / "conversations.json").write_text(
+            json.dumps([{"steps": [{"type": "dance"}]}]), encoding="utf-8"
+        )
+        window, seen = self.click_and_read(manifest)
+        self.assertEqual(
+            [row[1] for row in seen["rows"]], ["event_tag_missing", "conversation_dropped"]
+        )
+        self.assertEqual([row[0] for row in seen["rows"]], ["エラー", "警告"])
+        self.assertEqual([row[3] for row in seen["rows"]], ["events.json", "conversations.json"])
+        self.assertIn("起動前に直してください", window.status.get())
