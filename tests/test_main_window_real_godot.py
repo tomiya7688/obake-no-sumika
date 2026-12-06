@@ -52,6 +52,13 @@ class MainWindowRealGodotTests(unittest.TestCase):
         launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
         return MainWindow(self.root, manifest, launcher)
 
+    def godot_button(self, window: MainWindow):
+        """標準版のプロジェクトでは、Godotのボタンがある。"""
+        button = window._godot_button
+        self.assertIsNotNone(button)
+        assert button is not None
+        return button
+
     def wait_for(self, condition, seconds: float = 90) -> None:
         deadline = time.monotonic() + seconds
         while not condition() and time.monotonic() < deadline:
@@ -64,9 +71,9 @@ class MainWindowRealGodotTests(unittest.TestCase):
         statuses: list[str] = []
         window.status.trace_add("write", lambda *_: statuses.append(window.status.get()))
         with patch("engine.main_window.messagebox.showerror") as error:
-            window._godot_button.invoke()
+            self.godot_button(window).invoke()
             self.assertEqual(window.status.get(), "Godot版を準備しています")
-            self.assertTrue(window._godot_button.instate(["disabled"]))
+            self.assertTrue(self.godot_button(window).instate(["disabled"]))
             self.wait_for(lambda: "が終了しました" in window.status.get())
             error.assert_not_called()
         # 準備 → 起動の確認 → 終了の順に、状態が進む
@@ -75,7 +82,7 @@ class MainWindowRealGodotTests(unittest.TestCase):
             for key in ("準備しています", "起動を確認しています", "が終了しました")
         ]
         self.assertEqual(order, sorted(order))
-        self.assertTrue(window._godot_button.instate(["!disabled"]))
+        self.assertTrue(self.godot_button(window).instate(["!disabled"]))
         self.assertEqual(window._launch_poll_ids, set())
         # Godotが実際に動いた証拠: ログに、会話の読込と、指定フレームでの正常終了が残る
         logs = sorted(Path(self.logs.name).glob("godot-*.log"))
@@ -96,7 +103,7 @@ class MainWindowRealGodotTests(unittest.TestCase):
             launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
             window = MainWindow(self.root, manifest, launcher)
             with patch("engine.main_window.messagebox.showerror") as error:
-                window._godot_button.invoke()
+                self.godot_button(window).invoke()
                 self.wait_for(lambda: error.called, seconds=60)
             self.assertIn("異常終了しました（終了コード: 1）", window.status.get())
             # ダイアログに、Godotの実際のエラーと、ログの場所が出る
