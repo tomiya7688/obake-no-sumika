@@ -6,17 +6,24 @@ importできるだけでは、古い版が残っていても気づけない。�
 
 from __future__ import annotations
 
+import importlib
 import sys
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
-try:
-    from packaging.requirements import InvalidRequirement, Requirement
-except ImportError:  # venvに packaging が無い場合は pip 同梱版を使う
-    from pip._vendor.packaging.requirements import (  # type: ignore[assignment]
-        InvalidRequirement,
-        Requirement,
-    )
+
+def _load_packaging() -> Any:
+    """packaging の requirements モジュールを返す。venvに無ければ pip 同梱版を使う。"""
+    try:
+        return importlib.import_module("packaging.requirements")
+    except ImportError:
+        return importlib.import_module("pip._vendor.packaging.requirements")
+
+
+_requirements = _load_packaging()
+Requirement = _requirements.Requirement
+InvalidRequirement = _requirements.InvalidRequirement
 
 
 # {
