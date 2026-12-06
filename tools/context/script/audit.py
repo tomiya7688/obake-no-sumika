@@ -17,14 +17,17 @@ from tools.context.script.select_files import MAPPING_PATH, load_mapping, normal
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-def audit_mapping(root: Path, tracked: list[str], rules: list[dict[str, object]],
-                  scopes: tuple[str, ...] = ()) -> dict[str, object]:
+def audit_mapping(
+    root: Path, tracked: list[str], rules: list[dict[str, object]], scopes: tuple[str, ...] = ()
+) -> dict[str, object]:
     root = root.resolve()
     tracked = sorted(set(normalize_path(path) for path in tracked))
     scopes = tuple(normalize_path(scope.rstrip("/\\")) for scope in scopes)
-    selected = [path for path in tracked if not scopes or any(
-        path == scope or path.startswith(scope + "/") for scope in scopes
-    )]
+    selected = [
+        path
+        for path in tracked
+        if not scopes or any(path == scope or path.startswith(scope + "/") for scope in scopes)
+    ]
     errors: list[str] = []
     unmatched: list[str] = []
     mapped: set[str] = set()
@@ -64,13 +67,18 @@ def audit_mapping(root: Path, tracked: list[str], rules: list[dict[str, object]]
 
 def tracked_files(root: Path) -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files", "--full-name", "-z"], cwd=root,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ["git", "ls-files", "--full-name", "-z"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
     if result.returncode:
         raise ValueError(result.stderr.decode("utf-8", errors="replace").strip())
-    return [path.decode("utf-8", errors="surrogateescape")
-            for path in result.stdout.split(b"\0") if path]
+    return [
+        path.decode("utf-8", errors="surrogateescape")
+        for path in result.stdout.split(b"\0")
+        if path
+    ]
 
 
 def main() -> int:
@@ -78,25 +86,33 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, default=PROJECT_ROOT, help="repository root")
     parser.add_argument("--mapping", type=Path, default=MAPPING_PATH)
     parser.add_argument("--scope", action="append", default=[], help="limit unmapped-file report")
-    parser.add_argument("--strict", action="store_true", help="fail on unused or unmapped entries too")
+    parser.add_argument(
+        "--strict", action="store_true", help="fail on unused or unmapped entries too"
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        report = audit_mapping(args.repo, tracked_files(args.repo), load_mapping(args.mapping),
-                               tuple(args.scope))
+        report = audit_mapping(
+            args.repo, tracked_files(args.repo), load_mapping(args.mapping), tuple(args.scope)
+        )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
-        print(f"Audited {report['scope_file_count']} of {report['tracked_file_count']} tracked files")
+        print(
+            f"Audited {report['scope_file_count']} of {report['tracked_file_count']} tracked files"
+        )
         for key in ("errors", "unmatched_patterns", "unmapped_files"):
             print(f"{key}: {len(report[key])}")
             for item in report[key]:
                 print(f"  {item}")
-    return int(bool(report["errors"] or (args.strict and (
-        report["unmatched_patterns"] or report["unmapped_files"]
-    ))))
+    return int(
+        bool(
+            report["errors"]
+            or (args.strict and (report["unmatched_patterns"] or report["unmapped_files"]))
+        )
+    )
 
 
 if __name__ == "__main__":

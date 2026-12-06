@@ -13,9 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run_git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
-    )
+    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
     return result.stdout.strip()
 
 
@@ -69,18 +67,37 @@ class DiffSummaryTests(unittest.TestCase):
     def test_json_cli_does_not_modify_repository(self) -> None:
         before = run_git(self.repo, "status", "--porcelain")
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools/diff_summary/script/summarize.py"),
-             "--repo", str(self.repo), "--base", self.base, "--json"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            [
+                sys.executable,
+                str(ROOT / "tools/diff_summary/script/summarize.py"),
+                "--repo",
+                str(self.repo),
+                "--base",
+                self.base,
+                "--json",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         self.assertEqual(json.loads(result.stdout)["file_count"], 2)
         self.assertEqual(run_git(self.repo, "status", "--porcelain"), before)
 
     def test_text_cli_shows_context_without_full_patch(self) -> None:
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools/diff_summary/script/summarize.py"),
-             "--repo", str(self.repo), "--base", self.base],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            [
+                sys.executable,
+                str(ROOT / "tools/diff_summary/script/summarize.py"),
+                "--repo",
+                str(self.repo),
+                "--base",
+                self.base,
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         self.assertIn("docs/context/game.md", result.stdout)
         self.assertIn("+ def new", result.stdout)

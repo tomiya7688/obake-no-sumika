@@ -38,18 +38,25 @@ class GodotSupportTests(unittest.TestCase):
 
     def test_godot4_only_on_path_enables_all_suites(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
-            with patch.object(godot_runner.shutil, "which", side_effect=lambda name:
-                              str(self.executable) if name == "godot4" else None) as which:
+            with patch.object(
+                godot_runner.shutil,
+                "which",
+                side_effect=lambda name: str(self.executable) if name == "godot4" else None,
+            ) as which:
                 for path, class_name in CONSUMERS:
                     with self.subTest(path=path):
                         namespace = runpy.run_path(str(ROOT / path))
                         self.assertEqual(namespace["GODOT"], self.executable.resolve())
                         self.assertFalse(getattr(namespace[class_name], "__unittest_skip__", False))
-                self.assertEqual(which.call_args_list, [call("godot"), call("godot4")] * len(CONSUMERS))
+                self.assertEqual(
+                    which.call_args_list, [call("godot"), call("godot4")] * len(CONSUMERS)
+                )
 
     def test_godot_is_preferred_to_godot4(self) -> None:
         with patch.dict(os.environ, {}, clear=True):
-            with patch.object(godot_runner.shutil, "which", return_value=str(self.executable)) as which:
+            with patch.object(
+                godot_runner.shutil, "which", return_value=str(self.executable)
+            ) as which:
                 self.assertEqual(find_test_godot(), self.executable.resolve())
                 which.assert_called_once_with("godot")
 
@@ -73,7 +80,9 @@ class GodotSupportTests(unittest.TestCase):
                         self.assertIsNone(namespace["GODOT"])
                         self.assertTrue(namespace[class_name].__unittest_skip__)
                         self.assertIn("GODOT_BIN", namespace[class_name].__unittest_skip_why__)
-                self.assertEqual(which.call_args_list, [call("godot"), call("godot4")] * (len(CONSUMERS) + 1))
+                self.assertEqual(
+                    which.call_args_list, [call("godot"), call("godot4")] * (len(CONSUMERS) + 1)
+                )
 
     def test_invalid_configuration_fails_instead_of_skipping_or_falling_back(self) -> None:
         cases = (
@@ -83,8 +92,13 @@ class GodotSupportTests(unittest.TestCase):
             ("  ", ValueError),
         )
         for configured, error in cases:
-            with self.subTest(configured=configured), patch.dict(os.environ, {"GODOT_BIN": configured}):
-                with patch.object(godot_runner.shutil, "which", return_value=str(self.executable)) as which:
+            with (
+                self.subTest(configured=configured),
+                patch.dict(os.environ, {"GODOT_BIN": configured}),
+            ):
+                with patch.object(
+                    godot_runner.shutil, "which", return_value=str(self.executable)
+                ) as which:
                     with self.assertRaises(error):
                         find_test_godot()
                     for path, _ in CONSUMERS:
@@ -100,8 +114,14 @@ class GodotSupportTests(unittest.TestCase):
             # Do not recursively launch this subprocess regression test.
             arguments.append("GodotSupportTests.test_godot_is_preferred_to_godot4")
         return subprocess.run(
-            arguments, cwd=self.executable.parent, env=env, capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=30,
+            arguments,
+            cwd=self.executable.parent,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
         )
 
     def test_direct_entries_skip_without_godot_from_unrelated_cwd(self) -> None:

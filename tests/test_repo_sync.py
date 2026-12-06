@@ -13,9 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run_git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=repo, capture_output=True, text=True
-    )
+    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
     if result.returncode:
         raise AssertionError(f"git {' '.join(args)}: {result.stderr}")
     return result.stdout.strip()
@@ -44,7 +42,9 @@ class RepoSyncTests(unittest.TestCase):
         run_git(root, "clone", "-q", "-b", "work", str(self.remote), str(self.other))
         run_git(self.other, "config", "user.name", "Other")
         run_git(self.other, "config", "user.email", "other@example.invalid")
-        (self.other / "game.py").write_text("def remote_change():\n    return 2\n", encoding="utf-8")
+        (self.other / "game.py").write_text(
+            "def remote_change():\n    return 2\n", encoding="utf-8"
+        )
         run_git(self.other, "add", "game.py")
         run_git(self.other, "commit", "-qm", "remote change")
         run_git(self.other, "push", "-q", "origin", "work")
@@ -78,9 +78,18 @@ class RepoSyncTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(self.local, remote="--evil")
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools/repo_sync/script/report.py"),
-             "--repo", str(self.local), "--fetch", "--json"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            [
+                sys.executable,
+                str(ROOT / "tools/repo_sync/script/report.py"),
+                "--repo",
+                str(self.local),
+                "--fetch",
+                "--json",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         self.assertEqual(json.loads(result.stdout)["state"], "behind")
 

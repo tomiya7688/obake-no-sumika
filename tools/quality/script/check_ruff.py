@@ -50,7 +50,9 @@ def records_to_set(records: object, *, baseline: bool = False) -> set[Signature]
     for record in records:
         item = signature(record)
         if baseline:
-            raise ValueError("baseline must remain empty; fix diagnostics instead of adding exceptions")
+            raise ValueError(
+                "baseline must remain empty; fix diagnostics instead of adding exceptions"
+            )
         if item in result:
             raise ValueError("duplicate diagnostic")
         result.add(item)

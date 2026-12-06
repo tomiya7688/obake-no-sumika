@@ -31,7 +31,9 @@ def document_for(suite: dict, case: dict) -> object:
 
 
 def geometry_result(raw: dict) -> dict:
-    return {field: raw[field] for field in ("size", "fps", "movement_bounds", "conversation_distance")} | {
+    return {
+        field: raw[field] for field in ("size", "fps", "movement_bounds", "conversation_distance")
+    } | {
         "water_rest": raw["zones"]["water_rest"],
     }
 
@@ -54,10 +56,13 @@ class PortableRoomContractTests(unittest.TestCase):
                             repository.load()
                     else:
                         room = repository.load()
-                        result = {"size": {"width": room.width, "height": room.height}, "fps": room.fps,
-                                  "movement_bounds": list(room.movement_bounds),
-                                  "water_rest": list(room.water_rest_area),
-                                  "conversation_distance": room.conversation_distance}
+                        result = {
+                            "size": {"width": room.width, "height": room.height},
+                            "fps": room.fps,
+                            "movement_bounds": list(room.movement_bounds),
+                            "water_rest": list(room.water_rest_area),
+                            "conversation_distance": room.conversation_distance,
+                        }
                         self.assertEqual(result, geometry_result(document))
                     self.assertEqual(path.read_bytes(), before)
 
@@ -70,9 +75,23 @@ class GodotRoomContractTests(unittest.TestCase):
             path.write_text(json.dumps(requests, ensure_ascii=False), encoding="utf-8")
             before = path.read_bytes()
             process = subprocess.run(
-                [str(GODOT), "--headless", "--path", str(ROOT / "godot"), "--script",
-                 "res://tests/test_room_geometry.gd", "--", str(path), str(report)],
-                cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                [
+                    str(GODOT),
+                    "--headless",
+                    "--path",
+                    str(ROOT / "godot"),
+                    "--script",
+                    "res://tests/test_room_geometry.gd",
+                    "--",
+                    str(path),
+                    str(report),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
             )
             output = process.stdout + process.stderr
             self.assertEqual(process.returncode, 0, output)
@@ -81,12 +100,16 @@ class GodotRoomContractTests(unittest.TestCase):
             self.assertIn(f"GODOT_ROOM_TESTS cases={len(requests)}", output)
             self.assertEqual(path.read_bytes(), before)
             results = json.loads(report.read_text(encoding="utf-8"))
-            self.assertEqual([result["id"] for result in results], [item["id"] for item in requests])
+            self.assertEqual(
+                [result["id"] for result in results], [item["id"] for item in requests]
+            )
             return results
 
     def test_shared_cases_against_godot_reader(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-        requests = [{"id": case["id"], "document": document_for(suite, case)} for case in suite["cases"]]
+        requests = [
+            {"id": case["id"], "document": document_for(suite, case)} for case in suite["cases"]
+        ]
         for case, result in zip(suite["cases"], self.run_requests(requests)):
             with self.subTest(case=case["id"]):
                 self.assertEqual(result["status"], case["expected"]["status"], result)
@@ -99,13 +122,31 @@ class GodotRoomContractTests(unittest.TestCase):
 
     def test_json_numeric_boundary_non_finite_and_recovery(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-        requests = [{"id": field, "document": document_for(suite, {}), "non_finite": field}
-                    for field in ("width", "movement", "water", "fps", "distance")]
-        requests.append({"id": "boolean-schema", "document": document_for(suite, {"changes": {"schema_version": True}})})
-        requests.append({"id": "whole-floats", "document": document_for(suite, {"changes": {
-            "size": {"width": 960.0, "height": 540.0}, "fps": 60.0,
-            "movement_bounds": [74.0, 80.0, 812.0, 446.0],
-        }})})
+        requests = [
+            {"id": field, "document": document_for(suite, {}), "non_finite": field}
+            for field in ("width", "movement", "water", "fps", "distance")
+        ]
+        requests.append(
+            {
+                "id": "boolean-schema",
+                "document": document_for(suite, {"changes": {"schema_version": True}}),
+            }
+        )
+        requests.append(
+            {
+                "id": "whole-floats",
+                "document": document_for(
+                    suite,
+                    {
+                        "changes": {
+                            "size": {"width": 960.0, "height": 540.0},
+                            "fps": 60.0,
+                            "movement_bounds": [74.0, 80.0, 812.0, 446.0],
+                        }
+                    },
+                ),
+            }
+        )
         requests.append({"id": "valid-after-failure", "document": document_for(suite, {})})
         results = self.run_requests(requests)
         self.assertTrue(all(result["status"] == "rejected" for result in results[:-2]), results)
