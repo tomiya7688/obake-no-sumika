@@ -222,11 +222,23 @@ def prepare(root: Path, entry: str) -> None:
         stderr=subprocess.DEVNULL,
         timeout=30,
     )
-    if probe.returncode:
-        if entry == "conversation-editor":
-            raise RuntimeError(
-                "Tkinter is unavailable; repair the selected base Python installation"
-            )
+    # importできても、requirements.txt の版条件を外れた古い版が残ることがある（#29）
+    version_check = subprocess.run(
+        [
+            str(python),
+            "-I",
+            "-B",
+            str(root / "tools" / "security" / "script" / "requirements_check.py"),
+            str(root / "requirements.txt"),
+        ],
+        cwd=root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=30,
+    )
+    if probe.returncode and entry == "conversation-editor":
+        raise RuntimeError("Tkinter is unavailable; repair the selected base Python installation")
+    if probe.returncode or version_check.returncode:
         run(
             [str(python), "-I", "-m", "pip", "install", "-r", "requirements.txt"],
             root,

@@ -40,7 +40,7 @@ base Pythonは暗黙に変更しない。CIの管理済みruntimeだけは明示
 `run_game.bat` / `run_engine.bat` / `run_object_editor.bat` / `run_editor.bat` は、プロジェクトの `.venv` を準備した後、次の順で起動する。
 
 1. 上記bootstrapの `--apply`。古いpip/certifiだけを更新し、失敗したら依存取得もアプリ起動もしない。既存venvはglobal PythonがPATHになくても検査・起動できる（venvが参照するbase Pythonの実体は必要）。
-2. ゲーム/統合GUI/オブジェクトエディタは必要なimportが不足した時だけ `requirements.txt` を導入。会話エディタは標準ライブラリのTkinterを確認し、不要なpygame/Pillowは導入しない。いずれも失敗したら停止。
+2. ゲーム/統合GUI/オブジェクトエディタは、必要なimportが不足した時、またはimportできても `requirements.txt` の版条件を外れた古い版が残っている時（`script/requirements_check.py` で検出、ネットワーク不使用）だけ `requirements.txt` を導入。会話エディタは標準ライブラリのTkinterを確認し、不要なpygame/Pillowは導入しない。いずれも失敗したら停止。
 3. bootstrapの読取専用checkで最低版/CAファイルを再確認し、成功時だけアプリを起動。
 
 会話エディタも同じvenvを使う。従来のglobal `pyw` / `py` へのフォールバックは行わず、global Pythonのパッケージは更新しない。エラー時はコンソールに原因を表示し、キー入力後に非0で終了する。pip欠落時は `.\.venv\Scripts\python.exe -m ensurepip` を実行し、**ほかの依存を取得する前に**冒頭のbootstrapを実行する。ゲーム/GUIの実行中監視やOS/全チェーンの検証を追加したものではない。
