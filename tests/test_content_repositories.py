@@ -61,6 +61,42 @@ class ContentRepositoryTests(unittest.TestCase):
             self.assertEqual(saved[0]["steps"][0]["text"], "しずか だね")
             self.assertEqual(saved[0]["weight"], 1)
 
+    def make_conversation_repository(self, path):
+        return ConversationRepository(
+            path,
+            ("kadoka", "maru"),
+            ("kadoka", "maru", "both"),
+            ("water_bath", "game_device"),
+        )
+
+    def test_load_problems_reports_what_tolerant_load_drops(self):
+        good = {"weight": 1, "steps": [{"type": "say", "speaker": "kadoka", "text": "やあ"}]}
+        bad_step = {"steps": [{"type": "say", "speaker": "nobody", "text": "x"}]}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "conversations.json"
+            path.write_text(json.dumps([good, bad_step, "oops"]), encoding="utf-8")
+            repository = self.make_conversation_repository(path)
+            self.assertEqual(len(repository.load_editable()), 1)
+            problems = repository.load_problems()
+            self.assertEqual(len(problems), 2)
+            self.assertIn("会話2", problems[0])
+            self.assertIn("会話3", problems[1])
+
+    def test_load_problems_reports_broken_file_and_accepts_clean_or_missing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "conversations.json"
+            repository = self.make_conversation_repository(path)
+            self.assertEqual(repository.load_problems(), [])
+            path.write_text("{not json", encoding="utf-8")
+            self.assertEqual(repository.load_editable(), [])
+            self.assertEqual(len(repository.load_problems()), 1)
+            path.write_text(json.dumps({"a": 1}), encoding="utf-8")
+            self.assertEqual(len(repository.load_problems()), 1)
+        self.assertEqual(
+            self.make_conversation_repository(PROJECT_DIR / "conversations.json").load_problems(),
+            [],
+        )
+
     def test_current_placements_are_valid_and_tags_are_unique(self):
         repository = PlacementRepository(
             PROJECT_DIR,
@@ -73,6 +109,32 @@ class ContentRepositoryTests(unittest.TestCase):
             set(repository.tags()),
             {"water", "small_rock", "large_rock", "found_item", "game_device"},
         )
+
+    def test_placement_load_problems_reports_what_tolerant_load_drops(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            Image.new("RGBA", (2, 2), "white").save(root / "object.png")
+            data_path = root / "placed_objects.json"
+            repository = PlacementRepository(root, data_path, (960, 540))
+            self.assertEqual(repository.load_problems(), [])
+            good = self.placement_payload("one", "rock")
+            duplicate_id = self.placement_payload("one", "other")
+            duplicate_tag = self.placement_payload("two", "rock")
+            out_of_room = dict(self.placement_payload("three", "far"), x=5000)
+            data_path.write_text(
+                json.dumps({"objects": [good, duplicate_id, duplicate_tag, out_of_room]}),
+                encoding="utf-8",
+            )
+            self.assertEqual(len(repository.load_editable()), 1)
+            problems = repository.load_problems()
+            self.assertEqual(len(problems), 3)
+            self.assertIn("配置2", problems[0])
+            self.assertIn("配置3", problems[1])
+            self.assertIn("配置4", problems[2])
+            data_path.write_text("{broken", encoding="utf-8")
+            self.assertEqual(len(repository.load_problems()), 1)
+        current = PlacementRepository(PROJECT_DIR, PROJECT_DIR / "placed_objects.json", (960, 540))
+        self.assertEqual(current.load_problems(), [])
 
     def test_placement_save_rejects_duplicate_tags(self):
         with tempfile.TemporaryDirectory() as temp_dir:

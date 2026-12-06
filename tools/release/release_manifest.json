@@ -18,7 +18,6 @@
         "objects",
         "README.md",
         "LICENSE.md",
-        "LICENSES",
         "VERSION"
       ]
     },
@@ -48,11 +47,27 @@
         "objects",
         "README.md",
         "LICENSE.md",
-        "LICENSES",
         "VERSION"
       ]
     }
   },
   "exclude_dir_names": ["__pycache__"],
-  "exclude_suffixes": [".pyc", ".pyo", ".zip", ".log"]
+  "exclude_suffixes": [".pyc", ".pyo", ".zip", ".log"],
+  "godot_linux": {
+    "description": "Godot版（Linux x86_64）。書き出した実行ファイルと、同じフォルダーの共有データ（JSON/PNG）だけを入れる。Pythonは含めない",
+    "executable": "ObakeNoSumika.x86_64",
+    "preset": "Linux x86_64",
+    "include": [
+      "game_content.json",
+      "characters.json",
+      "conversations.json",
+      "events.json",
+      "placed_objects.json",
+      "room.json",
+      "assets",
+      "objects",
+      "LICENSE.md",
+      "VERSION"
+    ]
+  }
 }

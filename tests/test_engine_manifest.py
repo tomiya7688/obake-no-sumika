@@ -1,18 +1,39 @@
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
+import engine_app
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
 
 
 class EngineManifestTests(unittest.TestCase):
+    def test_describe_mode_is_json_and_does_not_require_tkinter(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["engine_app.py", "--describe"]):
+            with patch.dict(sys.modules, {"tkinter": None}):
+                with redirect_stdout(output):
+                    self.assertEqual(engine_app.main(), 0)
+        payload = json.loads(output.getvalue())
+        self.assertEqual(payload["project_type"], "standard")
+        self.assertEqual(payload["entrypoint"], "game.py")
+        self.assertEqual(payload["editors"][0]["id"], "character")
+        self.assertEqual(payload["content"]["room"], "room.json")
+
+    def test_validate_mode_does_not_require_tkinter(self):
+        with patch.object(sys, "argv", ["engine_app.py", "--validate"]):
+            with patch.dict(sys.modules, {"tkinter": None}):
+                self.assertEqual(engine_app.main(), 0)
+
     def test_current_project_manifest_is_valid(self):
         manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")
         self.assertEqual(manifest.name, "おばけの住処")
@@ -124,10 +145,15 @@ class EngineManifestTests(unittest.TestCase):
         launcher = ProcessLauncher(manifest)
         with patch("engine.process_launcher.subprocess.Popen") as popen:
             launcher.launch_editor("character")
-        popen.assert_called_once_with(
-            [sys.executable, str(PROJECT_DIR / "character_editor.py")],
-            cwd=PROJECT_DIR,
+        expected_python = Path(sys.executable)
+        if expected_python.name.lower() == "pythonw.exe":
+            expected_python = expected_python.with_name("python.exe")
+        self.assertEqual(
+            popen.call_args.args[0],
+            [str(expected_python), str(PROJECT_DIR / "character_editor.py")],
         )
+        self.assertEqual(popen.call_args.kwargs["cwd"], PROJECT_DIR)
+        self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.STDOUT)
 
     def test_unknown_editor_id_is_rejected(self):
         manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")

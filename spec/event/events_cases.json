@@ -1,0 +1,437 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "minimal_event_defaults",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "a",
+          "label": "A",
+          "terminal": false,
+          "required_tag": null
+        }
+      ]
+    },
+    {
+      "id": "id_and_label_are_trimmed",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": " a ",
+            "label": "  水浴び  "
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "a",
+          "label": "水浴び",
+          "terminal": false,
+          "required_tag": null
+        }
+      ]
+    },
+    {
+      "id": "terminal_and_required_tag",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "b",
+            "label": "B",
+            "terminal": true,
+            "required_tag": " device "
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "b",
+          "label": "B",
+          "terminal": true,
+          "required_tag": "device"
+        }
+      ]
+    },
+    {
+      "id": "blank_required_tag_means_none",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "c",
+            "label": "C",
+            "required_tag": ""
+          },
+          {
+            "id": "d",
+            "label": "D",
+            "required_tag": "   "
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "c",
+          "label": "C",
+          "terminal": false,
+          "required_tag": null
+        },
+        {
+          "id": "d",
+          "label": "D",
+          "terminal": false,
+          "required_tag": null
+        }
+      ]
+    },
+    {
+      "id": "null_required_tag_means_none",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "e",
+            "label": "E",
+            "required_tag": null
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "e",
+          "label": "E",
+          "terminal": false,
+          "required_tag": null
+        }
+      ]
+    },
+    {
+      "id": "order_is_preserved",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "z",
+            "label": "Z"
+          },
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "m",
+            "label": "M"
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "z",
+          "label": "Z",
+          "terminal": false,
+          "required_tag": null
+        },
+        {
+          "id": "a",
+          "label": "A",
+          "terminal": false,
+          "required_tag": null
+        },
+        {
+          "id": "m",
+          "label": "M",
+          "terminal": false,
+          "required_tag": null
+        }
+      ]
+    },
+    {
+      "id": "unsupported_schema_version",
+      "input": {
+        "schema_version": 2,
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "missing_schema_version",
+      "input": {
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "schema_version_boolean",
+      "input": {
+        "schema_version": true,
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "schema_version_text",
+      "input": {
+        "schema_version": "1",
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "top_level_not_object",
+      "input": [
+        {
+          "id": "a",
+          "label": "A"
+        }
+      ],
+      "status": "rejected"
+    },
+    {
+      "id": "events_missing",
+      "input": {
+        "schema_version": 1
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "events_not_array",
+      "input": {
+        "schema_version": 1,
+        "events": {
+          "id": "a",
+          "label": "A"
+        }
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "events_empty",
+      "input": {
+        "schema_version": 1,
+        "events": []
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "event_not_object",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          "a"
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "id_missing",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "id_blank",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "   ",
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "label_missing",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "label_blank",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": " "
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "duplicate_id",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A"
+          },
+          {
+            "id": "a",
+            "label": "B"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "duplicate_id_after_trim",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": " a",
+            "label": "A"
+          },
+          {
+            "id": "a ",
+            "label": "B"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "terminal_not_boolean",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "terminal": "yes"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "terminal_number_not_boolean",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "terminal": 1
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "required_tag_inner_whitespace_is_normalised",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "required_tag": " game  device "
+          }
+        ]
+      },
+      "status": "accepted",
+      "events": [
+        {
+          "id": "a",
+          "label": "A",
+          "terminal": false,
+          "required_tag": "game_device"
+        }
+      ]
+    },
+    {
+      "id": "id_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": 5,
+            "label": "A"
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "label_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": 7
+          }
+        ]
+      },
+      "status": "rejected"
+    },
+    {
+      "id": "required_tag_not_string",
+      "input": {
+        "schema_version": 1,
+        "events": [
+          {
+            "id": "a",
+            "label": "A",
+            "required_tag": 5
+          }
+        ]
+      },
+      "status": "rejected"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import tkinter as tk
 from collections.abc import Sequence
 from tkinter import ttk
 
+from . import ui_theme
 from .project_creator import ProjectTemplate
 
 
@@ -46,7 +47,7 @@ def choose_template(
     ttk.Label(frame, text="テンプレート").pack(anchor="w")
     box = ttk.Combobox(frame, textvariable=selected, values=labels, state="readonly", width=32)
     box.pack(fill="x", pady=(4, 8))
-    ttk.Label(frame, textvariable=description, wraplength=320, style="Muted.TLabel").pack(
+    ttk.Label(frame, textvariable=description, wraplength=320, style=ui_theme.MUTED_LABEL).pack(
         anchor="w", pady=(0, 12)
     )
 

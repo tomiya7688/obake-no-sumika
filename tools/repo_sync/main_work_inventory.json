@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "status": "proposal",
+  "snapshots": {
+    "main": "8ceec737b337df430bae54cf3743c71fc43506cf",
+    "work": "e9d8030d7390a8d1c8a57fcf36f392c59cebf2ea",
+    "merge_base": "70e9f923309d53066d267b851551bd2d9c65cc8b"
+  },
+  "groups": {
+    "template_project_creation": {
+      "decision": "replaced",
+      "summary": "新規プロジェクト作成のテンプレート方式（#13）。mainの squash 版は、workの ProjectCreator・ui_theme・STARTER_GAME に合わせて PR #158 で再適用済み。mainの版そのものは取り込まず、目的は work 側で対応済み。",
+      "source_paths": [
+        "engine/project_creator.py",
+        "engine/template_dialog.py",
+        "templates/*",
+        "tests/test_project_creator.py",
+        "tests/test_template_dialog.py"
+      ],
+      "work_targets": [
+        "engine/project_creator.py",
+        "engine/template_dialog.py",
+        "templates/*",
+        "tests/test_project_creator.py",
+        "tests/test_template_dialog.py",
+        "tools/context/responsibilities.json"
+      ],
+      "verification": "tests/test_project_creator.py と tests/test_template_dialog.py。Work CI の Godot 必須評価と責務監査（PR #158 で成功）。Windows 実機のダイアログ表示は未確認。"
+    }
+  },
+  "commits": {
+    "8ceec737b337df430bae54cf3743c71fc43506cf": [
+      "template_project_creation"
+    ]
+  }
+}

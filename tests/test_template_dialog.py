@@ -24,7 +24,7 @@ class TemplateDialogTests(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError as error:
             self.skipTest(f"Tk を開けません: {error}")
-        ui_theme.apply_theme(self.root)
+        ui_theme.apply(self.root)
         self.templates = ProjectCreator().list_templates()
 
     def tearDown(self):

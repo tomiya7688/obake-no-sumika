@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import tkinter as tk
-from functools import partial
+from concurrent.futures import Future
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
+from . import ui_theme
+from .diagnostics_dialog import show_diagnostics, summary_text
+from .godot_runner import GodotInvocation
 from .manifest_loader import load_project_manifest
-from .process_launcher import ProcessLauncher
+from .process_launcher import LaunchedProcess, ProcessLauncher
 from .project_creator import DEFAULT_TEMPLATE_ID, ProjectCreator, TemplateError
+from .project_diagnostics import ERROR, diagnose_project
 from .project_manifest import ProjectManifest
 from .template_dialog import choose_template
-from .ui_theme import apply_theme
 
 
 class MainWindow:
@@ -24,11 +27,16 @@ class MainWindow:
         project_creator: ProjectCreator | None = None,
     ) -> None:
         self.root = root
-        apply_theme(root)
         self.manifest = manifest
         self.launcher = launcher
         self.project_creator = project_creator or ProjectCreator()
         self.status = tk.StringVar(value="準備できました")
+        self._launch_poll_ids: set[str] = set()
+        # 実行中のGodot準備。選択や画面が変わったら破棄し、起動しない
+        self._godot_future: Future[GodotInvocation] | None = None
+        self._godot_button: ttk.Button | None = None
+        ui_theme.apply(self.root)
+        self.root.bind("<Destroy>", self._cancel_launch_polls, add="+")
         self._build()
 
     def _build(self) -> None:
@@ -36,23 +44,31 @@ class MainWindow:
         self.root.minsize(460, 300)
         frame = ttk.Frame(self.root, padding=24)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=self.manifest.name, font=("Yu Gothic UI", 18, "bold")).pack(
+        ttk.Label(frame, text=self.manifest.name, style=ui_theme.TITLE_LABEL).pack(
             anchor="w", pady=(0, 4)
         )
-        ttk.Label(frame, text=f"type: {self.manifest.project_type}", style="Muted.TLabel").pack(
-            anchor="w", pady=(0, 4)
-        )
-        ttk.Label(frame, text=str(self.manifest.root), style="Muted.TLabel").pack(
+        ttk.Label(
+            frame, text=f"type: {self.manifest.project_type}", style=ui_theme.MUTED_LABEL
+        ).pack(anchor="w", pady=(0, 4))
+        ttk.Label(frame, text=str(self.manifest.root), style=ui_theme.MUTED_LABEL).pack(
             anchor="w", pady=(0, 20)
         )
         ttk.Button(frame, text="ゲームを実行", command=self._launch_game).pack(fill="x", pady=4)
+        if self.manifest.project_type == "standard":
+            self._godot_button = ttk.Button(
+                frame, text="ゲームを実行（Godot）", command=self._launch_godot
+            )
+            self._godot_button.pack(fill="x", pady=4)
         for editor in self.manifest.editors:
             ttk.Button(
                 frame,
                 text=editor.label,
-                command=partial(self._launch_editor, editor.id),
+                command=lambda editor_id=editor.id: self._launch_editor(editor_id),
             ).pack(fill="x", pady=4)
         ttk.Separator(frame).pack(fill="x", pady=16)
+        ttk.Button(frame, text="プロジェクトを検証", command=self._diagnose_project).pack(
+            fill="x", pady=4
+        )
         ttk.Button(frame, text="プロジェクトを開く", command=self._open_project).pack(
             fill="x", pady=4
         )
@@ -60,10 +76,116 @@ class MainWindow:
             fill="x", pady=4
         )
         ttk.Separator(frame).pack(fill="x", pady=16)
-        ttk.Label(frame, textvariable=self.status).pack(anchor="w")
+        ttk.Label(frame, textvariable=self.status, style=ui_theme.STATUS_LABEL).pack(anchor="w")
+
+    # {
+    #   責務: [
+    #     _diagnose_project: 開いているプロジェクトをまとめて診断し、結果を一覧で見せる
+    #   ]
+    #   処理: [
+    #     1: 診断を実行する（ファイルは書き換えない）
+    #     2: 状態表示に件数を出し、診断の一覧を開く
+    #   ]
+    #   引数: []
+    #   戻り値: []
+    #   副作用: [
+    #     診断のウィンドウを開く
+    #   ]
+    # }
+    def _diagnose_project(self) -> None:
+        diagnostics = diagnose_project(self.manifest.root / "engine_project.json")
+        has_error = any(item.severity == ERROR for item in diagnostics)
+        self.status.set(f"診断: {summary_text(diagnostics)}")
+        show_diagnostics(self.root, self.manifest.name, diagnostics)
+        if has_error:
+            self.status.set(f"診断: {summary_text(diagnostics)}（起動前に直してください）")
 
     def _launch_game(self) -> None:
         self._run("ゲーム", self.launcher.launch_game)
+
+    # {
+    #   責務: [
+    #     _launch_godot: Godot版の準備を別スレッドで始め、画面を止めずに完了を待つ
+    #   ]
+    #   処理: [
+    #     1: 準備中なら何もしない（二重起動を防ぐ）
+    #     2: 準備を非同期で依頼し、ボタンを無効にして状態を表示する
+    #     3: 完了確認を定期実行に登録する
+    #   ]
+    #   引数: []
+    #   戻り値: []
+    #   副作用: [
+    #     準備用のworkerを1つ起動する。まだゲームは起動しない
+    #   ]
+    #   エラー: [
+    #     準備の同期的な拒否（標準以外のプロジェクトなど）は、画面のエラーとして表示する
+    #   ]
+    # }
+    def _launch_godot(self) -> None:
+        if self._godot_future is not None:
+            return
+        try:
+            future = self.launcher.prepare_godot_async()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("起動できません", f"Godot版を起動できませんでした。\n{exc}")
+            self.status.set("Godot版の起動に失敗しました")
+            return
+        self._godot_future = future
+        if self._godot_button is not None:
+            self._godot_button.state(["disabled"])
+        self.status.set("Godot版を準備しています")
+        self._schedule_godot_check(future)
+
+    def _schedule_godot_check(self, future: Future[GodotInvocation]) -> None:
+        def check() -> None:
+            self._launch_poll_ids.discard(callback_id)
+            self._check_godot(future)
+
+        callback_id = self.root.after(100, check)
+        self._launch_poll_ids.add(callback_id)
+
+    # {
+    #   責務: [
+    #     _check_godot: Godot準備の完了を確認し、成功ならゲームを起動して既存の監視へ渡す
+    #   ]
+    #   処理: [
+    #     1: 選択が変わって破棄された準備なら何もしない
+    #     2: 未完了なら再び確認を予約する
+    #     3: 失敗ならエラーを表示する。成功なら準備済みの内容でGodotを起動し、終了コードの監視を始める
+    #   ]
+    #   引数: [
+    #     future: 準備の結果
+    #   ]
+    #   戻り値: []
+    #   副作用: [
+    #     Godotの子プロセスを起動する。ボタンを再び有効にする
+    #   ]
+    #   エラー: [
+    #     準備の失敗・起動の失敗は、状態表示とエラー画面で知らせる。Pythonゲームへ切り替えない
+    #   ]
+    # }
+    def _check_godot(self, future: Future[GodotInvocation]) -> None:
+        if future is not self._godot_future:
+            return
+        if not future.done():
+            self._schedule_godot_check(future)
+            return
+        self._godot_future = None
+        if self._godot_button is not None:
+            self._godot_button.state(["!disabled"])
+        label = "Godot版"
+        try:
+            invocation = future.result()
+            launched = self.launcher.launch_prepared_godot(invocation)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(
+                "起動できません", f"{label}を起動できませんでした。\n{exc}", parent=self.root
+            )
+            self.status.set(f"{label}の起動に失敗しました")
+            return
+        target = f"{label}（{self.manifest.name}）"
+        self.status.set(f"{target}の起動を確認しています")
+        self._schedule_launch_poll(target, launched, announced=False)
 
     def _launch_editor(self, editor_id: str) -> None:
         editor = self.manifest.editor(editor_id)
@@ -71,12 +193,57 @@ class MainWindow:
 
     def _run(self, label: str, action) -> None:
         try:
-            action()
+            launched = action()
         except OSError as exc:
             messagebox.showerror("起動できません", f"{label}を起動できませんでした。\n{exc}")
             self.status.set(f"{label}の起動に失敗しました")
             return
-        self.status.set(f"{label}を起動しました")
+        # Popen success is not proof that imports/validation/startup succeeded.
+        # Keep the GUI responsive and monitor the child's actual exit status.
+        target = f"{label}（{self.manifest.name}）"
+        self.status.set(f"{target}の起動を確認しています")
+        self._schedule_launch_poll(target, launched, announced=False)
+
+    def _schedule_launch_poll(
+        self, label: str, launched: LaunchedProcess, *, announced: bool
+    ) -> None:
+        def check() -> None:
+            self._launch_poll_ids.discard(callback_id)
+            self._poll_launch(label, launched, announced=announced)
+
+        callback_id = self.root.after(150, check)
+        self._launch_poll_ids.add(callback_id)
+
+    def _poll_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None:
+        exit_code = launched.poll()
+        if exit_code is None:
+            if not announced:
+                self.status.set(f"{label}を実行中です")
+            self._schedule_launch_poll(label, launched, announced=True)
+            return
+        if exit_code == 0:
+            self.status.set(f"{label}が終了しました")
+            return
+        self.status.set(f"{label}が異常終了しました（終了コード: {exit_code}）")
+        try:
+            detail = launched.log_tail().strip() or "ログ出力はありません。"
+        except OSError as exc:
+            detail = f"ログを読み取れませんでした: {exc}"
+        messagebox.showerror(
+            "実行に失敗しました",
+            f"{label}が異常終了しました。\n終了コード: {exit_code}\n"
+            f"ログ: {launched.log_path}\n\n{detail}",
+            parent=self.root,
+        )
+
+    def _cancel_launch_polls(self, event) -> None:
+        if event.widget is not self.root:
+            return
+        for callback_id in self._launch_poll_ids:
+            self.root.after_cancel(callback_id)
+        self._launch_poll_ids.clear()
+        # Preserve the previous behavior: closing the engine does not kill
+        # independently running games/editors; their logs remain on disk.
 
     def open_project(self, manifest_path: Path) -> None:
         manifest = load_project_manifest(manifest_path)
@@ -99,6 +266,11 @@ class MainWindow:
             self.status.set("プロジェクトを開けませんでした")
 
     def _set_project(self, manifest: ProjectManifest) -> None:
+        # 選択が変わる前の準備結果は捨てる（古い選択でゲームを起動しない）
+        if self._godot_future is not None:
+            self._godot_future.cancel()
+            self._godot_future = None
+        self._godot_button = None
         self.manifest = manifest
         self.launcher = ProcessLauncher(manifest)
         for child in self.root.winfo_children():

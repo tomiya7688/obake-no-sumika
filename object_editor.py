@@ -13,6 +13,7 @@ from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
 from engine.room_repository import RoomRepository
+from engine.scroll_frame import ScrollFrame
 
 PROJECT_DIR = Path(__file__).resolve().parent
 OBJECT_DIR = PROJECT_DIR / "objects"
@@ -22,6 +23,79 @@ ROOM_PATH = PROJECT_DIR / "room.json"
 ROOM = RoomRepository(ROOM_PATH).load()
 GAME_SIZE = (ROOM.width, ROOM.height)
 PREVIEW_SIZE = (480, round(480 * ROOM.height / ROOM.width))
+
+
+Size = tuple[int, int]
+
+
+def preview_scale(
+    game_size: Size | None = None, preview_size: Size | None = None
+) -> tuple[float, float]:
+    """Game pixels per preview pixel on each axis, derived from room.json.
+
+    Sizes default to the module constants at call time so tests and any later room
+    reload see the current values. RoomRepository enforces an exact 16:9 room, so
+    both axes always share the same scale.
+    """
+    game = GAME_SIZE if game_size is None else game_size
+    preview = PREVIEW_SIZE if preview_size is None else preview_size
+    return game[0] / preview[0], game[1] / preview[1]
+
+
+def game_to_preview(
+    x: float, y: float, game_size: Size | None = None, preview_size: Size | None = None
+) -> tuple[float, float]:
+    scale_x, scale_y = preview_scale(game_size, preview_size)
+    return x / scale_x, y / scale_y
+
+
+def game_length_to_preview(
+    length: float, game_size: Size | None = None, preview_size: Size | None = None
+) -> float:
+    return length / preview_scale(game_size, preview_size)[0]
+
+
+def preview_to_game(
+    x: float,
+    y: float,
+    game_size: Size | None = None,
+    preview_size: Size | None = None,
+    clamp: bool = True,
+) -> tuple[int, int]:
+    """Map a preview point to room coordinates, clamped inside the room by default."""
+    scale_x, scale_y = preview_scale(game_size, preview_size)
+    # round() may move a non-integer scale (e.g. 1280 / 480) by one game pixel.
+    game_x, game_y = round(x * scale_x), round(y * scale_y)
+    game = GAME_SIZE if game_size is None else game_size
+    if not clamp:
+        return game_x, game_y
+    return max(0, min(game[0], game_x)), max(0, min(game[1], game_y))
+
+
+def preview_rect(
+    center_x: float,
+    center_y: float,
+    width: float,
+    source_size: Size,
+    game_size: Size | None = None,
+    preview_size: Size | None = None,
+) -> tuple[int, int, int, int]:
+    """Preview pixel box (left, top, width, height) a placement is drawn in.
+
+    Drawing and click hit tests both use this box, so every visible pixel of a
+    sprite selects it, even for tiny objects whose size is rounded up.
+    """
+    box_width = max(2, round(game_length_to_preview(width, game_size, preview_size)))
+    box_height = max(1, round(source_size[1] * box_width / source_size[0]))
+    preview_x, preview_y = game_to_preview(center_x, center_y, game_size, preview_size)
+    return (
+        round(preview_x - box_width / 2),
+        round(preview_y - box_height / 2),
+        box_width,
+        box_height,
+    )
+
+
 EDITOR_PIXELS = 512
 CANVAS_SIZES = (16, 32, 64, 128)
 EXPORT_SIZE = 1024
@@ -48,10 +122,10 @@ BUILTIN_LIBRARY = {
 class ObjectEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        ui_theme.apply_theme(root)
         self.root.title("おばけの住処　オブジェクトエディター")
         self.root.geometry("1380x860")
         self.root.minsize(1160, 720)
+        ui_theme.apply(self.root)
 
         self.canvas_size = 32
         self.pixels: list[list[str | None]] = self.blank_pixels(self.canvas_size)
@@ -61,6 +135,7 @@ class ObjectEditor:
         self.painting = False
         self.last_cell: tuple[int, int] | None = None
         self.placements = PLACEMENT_REPOSITORY.load_editable()
+        self.load_problems = PLACEMENT_REPOSITORY.load_problems()
         self.selected_placement: int | None = None
         self.drag_offset = (0, 0)
         self.dragging_placement = False
@@ -85,6 +160,30 @@ class ObjectEditor:
         self.refresh_placement_list()
         self.refresh_library_list()
         self.redraw_preview()
+        if self.load_problems:
+            self.status_var.set("配置データに読込エラーがあります。保存時に確認します。")
+            messagebox.showwarning("読込エラー", self.problem_text())
+
+    def problem_text(self) -> str:
+        shown = self.load_problems[:10]
+        more = len(self.load_problems) - len(shown)
+        lines = ["placed_objects.json に読み込めない配置があります:", *shown]
+        if more > 0:
+            lines.append(f"ほか{more}件")
+        return "\n".join(lines)
+
+    def save_placements(self) -> bool:
+        """Save placements, never silently dropping entries the load skipped."""
+        if self.load_problems:
+            if not messagebox.askyesno(
+                "読込エラーを破棄して保存",
+                self.problem_text() + "\n\n保存するとこれらは失われます。破棄して保存しますか？",
+            ):
+                self.status_var.set("読込エラーがあるため保存していません。")
+                return False
+            self.load_problems = []
+        PLACEMENT_REPOSITORY.save_editable(self.placements)
+        return True
 
     @staticmethod
     def blank_pixels(size: int) -> list[list[str | None]]:
@@ -111,7 +210,22 @@ class ObjectEditor:
         return image
 
     def build_ui(self) -> None:
-        outer = ttk.Frame(self.root, padding=12)
+        # Pack the status bar before the panels so it keeps its row when the
+        # window is shorter than the panels (Issue #128).
+        self.status_label = ttk.Label(
+            self.root, textvariable=self.status_var, style=ui_theme.STATUS_LABEL, padding=(12, 4)
+        )
+        self.status_label.pack(side="bottom", fill="x")
+        # Wrap long messages (e.g. saved file names) instead of cutting them off.
+        self.status_label.bind(
+            "<Configure>",
+            lambda event: self.status_label.configure(wraplength=max(200, event.width - 24)),
+        )
+        # The panels scroll when the window is shorter than they are, so every
+        # control stays reachable at any window size (Issue #131).
+        self.scroll_area = ScrollFrame(self.root)
+        self.scroll_area.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.scroll_area.body, padding=12)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=0)
         outer.columnconfigure(1, weight=0)
@@ -120,7 +234,7 @@ class ObjectEditor:
 
         editor = ttk.Frame(outer)
         editor.grid(row=0, column=0, sticky="n")
-        ttk.Label(editor, text="1. オブジェクトを描く", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(editor, text="1. オブジェクトを描く", style=ui_theme.TITLE_LABEL).pack(anchor="w")
         draw_holder = ttk.Frame(editor, width=EDITOR_PIXELS + 18, height=EDITOR_PIXELS + 18)
         draw_holder.pack_propagate(False)
         draw_holder.pack(pady=(8, 6))
@@ -129,7 +243,6 @@ class ObjectEditor:
             width=EDITOR_PIXELS,
             height=EDITOR_PIXELS,
             highlightthickness=1,
-            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         draw_scroll_y = ttk.Scrollbar(
@@ -179,7 +292,7 @@ class ObjectEditor:
         )
         zoom_box.grid(row=4, column=0, sticky="ew", pady=(2, 4))
         zoom_box.bind("<<ComboboxSelected>>", self.zoom_changed)
-        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", style="Muted.TLabel").grid(
+        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", style=ui_theme.MUTED_LABEL).grid(
             row=5, column=0, sticky="w", pady=(0, 10)
         )
         ttk.Checkbutton(
@@ -197,10 +310,9 @@ class ObjectEditor:
         self.color_button = tk.Button(
             tools,
             text="色を選ぶ",
-            bg=self.color,
-            activebackground=self.color,
             command=self.choose_color,
         )
+        self.show_color()
         self.color_button.grid(row=7, column=0, sticky="ew", pady=(0, 8))
         ttk.Radiobutton(tools, text="えんぴつ", variable=self.tool_var, value="pencil").grid(
             row=8, column=0, sticky="w"
@@ -244,26 +356,26 @@ class ObjectEditor:
         ttk.Label(
             tools,
             text="透明部分も含め、常に\n1024×1024で保存します。",
-            style="Muted.TLabel",
+            style=ui_theme.MUTED_LABEL,
             justify="left",
         ).grid(row=22, column=0, sticky="w", pady=(7, 0))
 
-        placement = self.build_scrollable_panel(outer, column=2)
+        placement = ttk.Frame(outer)
+        placement.grid(row=0, column=2, sticky="nsew")
         placement.columnconfigure(0, weight=1)
-        ttk.Label(placement, text="2. おばけの住処に置く", style="Title.TLabel").grid(
+        ttk.Label(placement, text="2. おばけの住処に置く", style=ui_theme.TITLE_LABEL).grid(
             row=0, column=0, sticky="w"
         )
         ttk.Label(
             placement,
             text="住処をクリックすると中心位置が決まります。",
-            style="Muted.TLabel",
+            style=ui_theme.MUTED_LABEL,
         ).grid(row=1, column=0, sticky="w", pady=(2, 6))
         self.preview_canvas = tk.Canvas(
             placement,
             width=PREVIEW_SIZE[0],
             height=PREVIEW_SIZE[1],
             highlightthickness=1,
-            highlightbackground=ui_theme.BORDER,
             cursor="crosshair",
         )
         self.preview_canvas.grid(row=2, column=0, sticky="w")
@@ -317,98 +429,45 @@ class ObjectEditor:
             settings,
             text="タグは配置ごとに一意。会話エディタから移動・取り出す・しまう対象にできます。\n"
             "縦横比は固定。保存画像の1024pxとは別の表示サイズです。",
-            style="Muted.TLabel",
+            style=ui_theme.MUTED_LABEL,
         ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(5, 0))
 
         buttons = ttk.Frame(placement)
         buttons.grid(row=4, column=0, sticky="ew")
-        buttons.columnconfigure(0, weight=1)
-        # 右パネルの幅に入るよう、ボタンは縦に積んで全幅に広げる。
-        for row, (label, command) in enumerate(
-            (
-                ("新しく住処に置く", self.add_to_habitat),
-                ("選択中の位置・大きさを更新", self.update_placement),
-                ("選択中を住処から外す", self.delete_placement),
-            )
-        ):
-            ttk.Button(buttons, text=label, command=command).grid(
-                row=row, column=0, sticky="ew", pady=(0, 4)
-            )
+        ttk.Button(buttons, text="新しく住処に置く", command=self.add_to_habitat).pack(side="left")
+        ttk.Button(buttons, text="選択中の位置・大きさを更新", command=self.update_placement).pack(
+            side="left", padx=6
+        )
+        ttk.Button(buttons, text="選択中を住処から外す", command=self.delete_placement).pack(
+            side="left"
+        )
 
         ttk.Label(placement, text="住処に置かれているもの").grid(
             row=5, column=0, sticky="w", pady=(12, 3)
         )
-        self.placement_list = tk.Listbox(placement, height=7, exportselection=False)
+        # Keep the right panel short enough to fit the 860px window above the
+        # status bar; the lists scroll (Issue #128).
+        self.placement_list = tk.Listbox(placement, height=5, exportselection=False)
         self.placement_list.grid(row=6, column=0, sticky="ew")
         self.placement_list.bind("<<ListboxSelect>>", self.select_placement)
 
         ttk.Label(placement, text="保存済みオブジェクト（何度でも挿入できます）").grid(
             row=7, column=0, sticky="w", pady=(10, 3)
         )
-        self.library_list = tk.Listbox(placement, height=5, exportselection=False)
+        self.library_list = tk.Listbox(placement, height=4, exportselection=False)
         self.library_list.grid(row=8, column=0, sticky="ew")
         library_buttons = ttk.Frame(placement)
-        library_buttons.grid(row=9, column=0, sticky="ew", pady=(4, 0))
-        library_buttons.columnconfigure(0, weight=1)
+        library_buttons.grid(row=9, column=0, sticky="w", pady=(4, 0))
         ttk.Button(
             library_buttons,
             text="選択した画像を住処に挿入",
             command=self.insert_library_object,
-        ).grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        ).pack(side="left")
         ttk.Button(
             library_buttons,
             text="編集キャンバスへ読み込む",
             command=self.load_library_object,
-        ).grid(row=1, column=0, sticky="ew")
-        ttk.Label(placement, textvariable=self.status_var, style="Status.TLabel").grid(
-            row=10, column=0, sticky="w", pady=(8, 0)
-        )
-
-    def build_scrollable_panel(self, parent: ttk.Frame, column: int) -> ttk.Frame:
-        """ウィンドウを縮めても全部の部品に届くよう、縦スクロールできる枠を作る。"""
-        host = ttk.Frame(parent)
-        host.grid(row=0, column=column, sticky="nsew")
-        host.columnconfigure(0, weight=1)
-        host.rowconfigure(0, weight=1)
-        canvas = tk.Canvas(host, highlightthickness=0, borderwidth=0)
-        scrollbar = ttk.Scrollbar(host, orient="vertical", command=canvas.yview)
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.grid(row=0, column=0, sticky="nsew")
-        scrollbar.grid(row=0, column=1, sticky="ns")
-        panel = ttk.Frame(canvas)
-        window = canvas.create_window((0, 0), window=panel, anchor="nw")
-        self.panel_canvas = canvas
-
-        def sync_region(_event: tk.Event) -> None:
-            canvas.configure(scrollregion=canvas.bbox("all"))
-
-        def sync_width(event: tk.Event) -> None:
-            canvas.itemconfigure(window, width=event.width)
-
-        def scroll_wheel(event: tk.Event) -> None:
-            first, last = canvas.yview()
-            if first <= 0.0 and last >= 1.0:
-                return
-            if getattr(event, "num", 0) == 4 or event.delta > 0:
-                canvas.yview_scroll(-3, "units")
-            else:
-                canvas.yview_scroll(3, "units")
-
-        panel.bind("<Configure>", sync_region)
-        canvas.bind("<Configure>", sync_width)
-        wheel_sequences = ("<MouseWheel>", "<Button-4>", "<Button-5>")
-
-        def bind_wheel(_event: tk.Event) -> None:
-            for sequence in wheel_sequences:
-                canvas.bind_all(sequence, scroll_wheel)
-
-        def unbind_wheel(_event: tk.Event) -> None:
-            for sequence in wheel_sequences:
-                canvas.unbind_all(sequence)
-
-        host.bind("<Enter>", bind_wheel)
-        host.bind("<Leave>", unbind_wheel)
-        return panel
+        ).pack(side="left", padx=6)
 
     def snapshot(self) -> None:
         self.undo_stack.append([row[:] for row in self.pixels])
@@ -440,12 +499,19 @@ class ObjectEditor:
         self.redraw_editor()
         return "break"
 
+    def show_color(self) -> None:
+        """Paint the colour button with the current colour and readable text."""
+        text = ui_theme.readable_text(self.color)
+        self.color_button.configure(
+            bg=self.color, fg=text, activebackground=self.color, activeforeground=text
+        )
+
     def choose_color(self) -> None:
         chosen = colorchooser.askcolor(self.color, title="描く色を選ぶ")[1]
         if chosen:
             self.color = chosen.lower()
             self.tool_var.set("pencil")
-            self.color_button.configure(bg=self.color, activebackground=self.color)
+            self.show_color()
 
     def clear_canvas(self) -> None:
         if any(value is not None for row in self.pixels for value in row):
@@ -555,7 +621,7 @@ class ObjectEditor:
             self.status_var.set("透明セルです。色は変更していません。")
             return
         self.color = picked
-        self.color_button.configure(bg=self.color, activebackground=self.color)
+        self.show_color()
         self.tool_var.set("pencil")
         self.status_var.set(f"色を拾いました: {self.color}")
 
@@ -626,7 +692,7 @@ class ObjectEditor:
         x1, y1 = round((x + 1) * cell), round((y + 1) * cell)
         value = self.pixels[y][x]
         fill = (
-            value if value else (ui_theme.CHECKER_LIGHT if (x + y) % 2 else ui_theme.CHECKER_DARK)
+            value if value else (ui_theme.CHECKER_DARK if (x + y) % 2 else ui_theme.CHECKER_LIGHT)
         )
         outline = ui_theme.GRID_LINE if self.show_grid_var.get() and cell >= 6 else ""
         self.draw_canvas.create_rectangle(
@@ -671,14 +737,13 @@ class ObjectEditor:
             try:
                 image_path = PROJECT_DIR / item["image"]
                 source = Image.open(image_path).convert("RGBA")
-                width = max(2, round(int(item["width"]) / 2))
-                height = max(1, round(source.height * width / source.width))
+                x, y, width, height = preview_rect(
+                    int(item["x"]), int(item["y"]), int(item["width"]), source.size
+                )
                 sprite = source.resize((width, height), Image.Resampling.LANCZOS)
                 if not bool(item.get("visible", True)):
                     alpha = sprite.getchannel("A").point(lambda value: round(value * 0.28))
                     sprite.putalpha(alpha)
-                x = round(int(item["x"]) / 2 - width / 2)
-                y = round(int(item["y"]) / 2 - height / 2)
                 composite.alpha_composite(sprite, (x, y))
                 if index == selected:
                     ImageDraw.Draw(composite).rectangle(
@@ -691,11 +756,10 @@ class ObjectEditor:
 
         draft = self.current_preview_image()
         if draft is not None and selected is None:
-            width = max(2, round(self.width_var.get() / 2))
-            height = max(1, round(draft.height * width / draft.width))
+            x, y, width, height = preview_rect(
+                self.x_var.get(), self.y_var.get(), self.width_var.get(), draft.size
+            )
             draft = draft.resize((width, height), Image.Resampling.LANCZOS)
-            x = round(self.x_var.get() / 2 - width / 2)
-            y = round(self.y_var.get() / 2 - height / 2)
             composite.alpha_composite(draft, (x, y))
             ImageDraw.Draw(composite).rectangle(
                 (x - 2, y - 2, x + width + 1, y + height + 1),
@@ -707,24 +771,26 @@ class ObjectEditor:
         self.preview_canvas.delete("all")
         self.preview_canvas.create_image(0, 0, image=self.preview_photo, anchor="nw")
 
-    def placement_contains(self, index: int, x: int, y: int) -> bool:
+    def placement_contains(self, index: int, preview_x: int, preview_y: int) -> bool:
+        """Whether a preview pixel lies inside the box the placement is drawn in."""
         item = self.placements[index]
         try:
-            source = Image.open(PROJECT_DIR / item["image"])
-            width = int(item["width"])
-            height = round(source.height * width / source.width)
-            return abs(x - int(item["x"])) <= width / 2 and abs(y - int(item["y"])) <= height / 2
+            with Image.open(PROJECT_DIR / item["image"]) as source:
+                source_size = source.size
+            left, top, width, height = preview_rect(
+                int(item["x"]), int(item["y"]), int(item["width"]), source_size
+            )
+            return left <= preview_x < left + width and top <= preview_y < top + height
         except (KeyError, OSError, TypeError, ValueError, ZeroDivisionError):
             return False
 
     def preview_press(self, event: tk.Event) -> None:
-        game_x = max(0, min(GAME_SIZE[0], event.x * 2))
-        game_y = max(0, min(GAME_SIZE[1], event.y * 2))
+        game_x, game_y = preview_to_game(event.x, event.y)
         hit = next(
             (
                 index
                 for index in range(len(self.placements) - 1, -1, -1)
-                if self.placement_contains(index, game_x, game_y)
+                if self.placement_contains(index, event.x, event.y)
             ),
             None,
         )
@@ -749,17 +815,18 @@ class ObjectEditor:
     def preview_drag(self, event: tk.Event) -> None:
         if not self.dragging_placement or self.selected_placement is None:
             return
-        self.move_selected_to(
-            max(0, min(GAME_SIZE[0], event.x * 2)) + self.drag_offset[0],
-            max(0, min(GAME_SIZE[1], event.y * 2)) + self.drag_offset[1],
-        )
+        # Add the grab offset before clamping so dragging past an edge keeps the
+        # object against that edge; move_selected_to() clamps to the room.
+        game_x, game_y = preview_to_game(event.x, event.y, clamp=False)
+        self.move_selected_to(game_x + self.drag_offset[0], game_y + self.drag_offset[1])
 
     def preview_release(self, _event: tk.Event) -> None:
         if self.dragging_placement and self.selected_placement is not None:
-            PLACEMENT_REPOSITORY.save_editable(self.placements)
+            saved = self.save_placements()
             self.refresh_placement_list()
             self.placement_list.selection_set(self.selected_placement)
-            self.status_var.set("ドラッグした位置を保存しました。")
+            if saved:
+                self.status_var.set("ドラッグした位置を保存しました。")
         self.dragging_placement = False
 
     def move_selected_to(self, x: int, y: int) -> None:
@@ -811,13 +878,14 @@ class ObjectEditor:
         if tag:
             item["tag"] = tag
         self.placements.append(item)
-        PLACEMENT_REPOSITORY.save_editable(self.placements)
+        saved = self.save_placements()
         self.refresh_library_list()
         self.selected_placement = len(self.placements) - 1
         self.refresh_placement_list()
         self.placement_list.selection_set(self.selected_placement)
         self.redraw_preview()
-        self.status_var.set("住処に置きました。ゲームを起動し直すと表示されます。")
+        if saved:
+            self.status_var.set("住処に置きました。ゲームを起動し直すと表示されます。")
 
     def update_placement(self) -> None:
         if self.selected_placement is None:
@@ -835,11 +903,12 @@ class ObjectEditor:
             item["tag"] = tag
         else:
             item.pop("tag", None)
-        PLACEMENT_REPOSITORY.save_editable(self.placements)
+        saved = self.save_placements()
         self.refresh_placement_list()
         self.placement_list.selection_set(self.selected_placement)
         self.redraw_preview()
-        self.status_var.set("位置と大きさを更新しました。")
+        if saved:
+            self.status_var.set("位置と大きさを更新しました。")
 
     def delete_placement(self) -> None:
         if self.selected_placement is None:
@@ -851,10 +920,11 @@ class ObjectEditor:
             return
         del self.placements[self.selected_placement]
         self.selected_placement = None
-        PLACEMENT_REPOSITORY.save_editable(self.placements)
+        saved = self.save_placements()
         self.refresh_placement_list()
         self.redraw_preview()
-        self.status_var.set("住処から外しました。PNGはobjectsフォルダーに残ります。")
+        if saved:
+            self.status_var.set("住処から外しました。PNGはobjectsフォルダーに残ります。")
 
     def refresh_placement_list(self) -> None:
         self.placement_list.delete(0, "end")
@@ -927,12 +997,13 @@ class ObjectEditor:
         if source_path.exists():
             item["source"] = source_path.relative_to(PROJECT_DIR).as_posix()
         self.placements.append(item)
-        PLACEMENT_REPOSITORY.save_editable(self.placements)
+        saved = self.save_placements()
         self.selected_placement = len(self.placements) - 1
         self.refresh_placement_list()
         self.placement_list.selection_set(self.selected_placement)
         self.apply_selected_placement()
-        self.status_var.set("保存済み画像を新しく挿入しました。ドラッグで移動できます。")
+        if saved:
+            self.status_var.set("保存済み画像を新しく挿入しました。ドラッグで移動できます。")
 
     def load_library_object(self) -> None:
         image_path = self.selected_library_path()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import tkinter as tk
-from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -20,7 +19,6 @@ PLACEMENTS_PATH = PROJECT_DIR / "placed_objects.json"
 CHARACTER_PATH = PROJECT_DIR / "characters.json"
 EVENT_PATH = PROJECT_DIR / "events.json"
 ROOM_PATH = PROJECT_DIR / "room.json"
-LIST_BUTTON_WIDTH = 6
 ROOM = RoomRepository(ROOM_PATH).load()
 CHARACTERS = CharacterRepository(
     PROJECT_DIR,
@@ -44,14 +42,27 @@ STEP_LABELS = {
     "event": "既存イベント（ここで会話終了）",
 }
 STEP_VALUES = {label: value for value, label in STEP_LABELS.items()}
-ACTOR_LABELS = {definition.id: definition.display_name for definition in CHARACTERS}
-ACTOR_LABELS["both"] = "ふたり"
+BOTH_ACTOR = "both"
+
+
+def actor_labels(characters) -> dict[str, str]:
+    """Label every loaded character; offer the shared actor only for 2+ ghosts."""
+    labels = {definition.id: definition.display_name for definition in characters}
+    if len(labels) >= 2:
+        labels[BOTH_ACTOR] = "ふたり" if len(labels) == 2 else "全員"
+    return labels
+
+
+SPEAKER_IDS = tuple(definition.id for definition in CHARACTERS)
+DEFAULT_SPEAKER = SPEAKER_IDS[0] if SPEAKER_IDS else ""
+ACTOR_LABELS = actor_labels(CHARACTERS)
 ACTOR_VALUES = {label: value for value, label in ACTOR_LABELS.items()}
 EVENT_LABELS = {definition.id: definition.label for definition in EVENTS}
 EVENT_VALUES = {label: value for value, label in EVENT_LABELS.items()}
+DEFAULT_EVENT = next(iter(EVENT_LABELS), "")
 CONVERSATION_REPOSITORY = ConversationRepository(
     DECK_PATH,
-    tuple(definition.id for definition in CHARACTERS),
+    SPEAKER_IDS,
     tuple(ACTOR_LABELS),
     tuple(EVENT_LABELS),
 )
@@ -60,39 +71,30 @@ CONVERSATION_REPOSITORY = ConversationRepository(
 class ConversationEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        ui_theme.apply_theme(root)
         self.root.title("おばけの住処・会話エディタ")
         self.root.geometry("1180x680")
         self.root.minsize(960, 560)
+        ui_theme.apply(self.root)
         self.data = CONVERSATION_REPOSITORY.load_editable()
+        self.load_problems = CONVERSATION_REPOSITORY.load_problems()
         self.tags = PLACEMENT_REPOSITORY.tags()
         self.current_conversation: int | None = None
         self.current_step: int | None = None
         self.loading_fields = False
 
         self.step_type_var = tk.StringVar(value=STEP_LABELS["say"])
-        self.actor_var = tk.StringVar(value=ACTOR_LABELS["kadoka"])
+        self.actor_var = tk.StringVar(value=ACTOR_LABELS.get(DEFAULT_SPEAKER, ""))
         self.tag_var = tk.StringVar(value=self.tags[0] if self.tags else "")
-        self.event_var = tk.StringVar(value=EVENT_LABELS["water_bath"])
+        self.event_var = tk.StringVar(value=EVENT_LABELS.get(DEFAULT_EVENT, ""))
         self.weight_var = tk.IntVar(value=1)
         self.status_var = tk.StringVar(value="発言や動作を上から順に実行します")
 
         self.build_ui()
         self.refresh_conversations(0 if self.data else None)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-
-    def place_list_button(self, parent: ttk.Frame, label: str, command: Callable[[], None]) -> None:
-        # 狭い列でも切れないよう、2列のグリッドに並べて幅を小さく固定する。
-        index = len(parent.grid_slaves())
-        column = index % 2
-        parent.columnconfigure(column, weight=1, uniform="list_buttons")
-        ttk.Button(parent, text=label, command=command, width=LIST_BUTTON_WIDTH).grid(
-            row=index // 2,
-            column=column,
-            sticky="ew",
-            padx=(0, 4) if column == 0 else 0,
-            pady=(0, 4),
-        )
+        if self.load_problems:
+            self.status_var.set("読込エラーがあります。保存すると該当部分は破棄されます")
+            messagebox.showwarning("読込エラー", self.problem_text())
 
     def build_ui(self) -> None:
         outer = ttk.Frame(self.root, padding=12)
@@ -109,7 +111,7 @@ class ConversationEditor:
         self.conversation_list = tk.Listbox(conversations, exportselection=False)
         self.conversation_list.grid(row=0, column=0, sticky="nsew")
         self.conversation_list.bind("<<ListboxSelect>>", self.select_conversation)
-        self.conversation_buttons = conversation_buttons = ttk.Frame(conversations)
+        conversation_buttons = ttk.Frame(conversations)
         conversation_buttons.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         for label, command in (
             ("会話追加", self.add_conversation),
@@ -117,7 +119,9 @@ class ConversationEditor:
             ("↑", lambda: self.move_conversation(-1)),
             ("↓", lambda: self.move_conversation(1)),
         ):
-            self.place_list_button(conversation_buttons, label, command)
+            ttk.Button(conversation_buttons, text=label, command=command).pack(
+                side="left", padx=(0, 4)
+            )
         weight_frame = ttk.Frame(conversations)
         weight_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         ttk.Label(weight_frame, text="発生の重み").pack(side="left")
@@ -135,7 +139,7 @@ class ConversationEditor:
         ttk.Label(
             weight_frame,
             text="大きいほど選ばれやすい",
-            style="Muted.TLabel",
+            style=ui_theme.MUTED_LABEL,
         ).pack(side="left", padx=(7, 0))
 
         steps = ttk.LabelFrame(outer, text="この会話の順番", padding=8)
@@ -145,7 +149,7 @@ class ConversationEditor:
         self.step_list = tk.Listbox(steps, exportselection=False)
         self.step_list.grid(row=0, column=0, sticky="nsew")
         self.step_list.bind("<<ListboxSelect>>", self.select_step)
-        self.step_buttons = step_buttons = ttk.Frame(steps)
+        step_buttons = ttk.Frame(steps)
         step_buttons.grid(row=1, column=0, sticky="ew", pady=(8, 0))
         for label, command in (
             ("手順追加", self.add_step),
@@ -153,7 +157,7 @@ class ConversationEditor:
             ("↑", lambda: self.move_step(-1)),
             ("↓", lambda: self.move_step(1)),
         ):
-            self.place_list_button(step_buttons, label, command)
+            ttk.Button(step_buttons, text=label, command=command).pack(side="left", padx=(0, 4))
         fields = ttk.LabelFrame(outer, text="選択した手順を編集", padding=12)
         fields.grid(row=0, column=2, sticky="nsew")
         fields.columnconfigure(0, weight=1)
@@ -174,7 +178,7 @@ class ConversationEditor:
         self.actor_combo.bind("<<ComboboxSelected>>", self.on_edit)
 
         ttk.Label(fields, text="セリフ").grid(row=4, column=0, sticky="w")
-        self.text = tk.Text(fields, width=24, height=7, wrap="word", font=("Yu Gothic UI", 12))
+        self.text = tk.Text(fields, height=7, wrap="word", font=("Yu Gothic UI", 12))
         self.text.grid(row=5, column=0, sticky="nsew", pady=(3, 10))
         self.text.bind("<KeyRelease>", self.on_edit)
 
@@ -186,7 +190,7 @@ class ConversationEditor:
         ttk.Label(
             fields,
             text="タグはオブジェクトエディタで設定します。取り出す＝表示、しまう＝非表示です。",
-            style="Muted.TLabel",
+            style=ui_theme.MUTED_LABEL,
             wraplength=420,
         ).grid(row=8, column=0, sticky="w", pady=(0, 10))
 
@@ -199,9 +203,27 @@ class ConversationEditor:
 
         footer = ttk.Frame(fields)
         footer.grid(row=11, column=0, sticky="ew")
-        ttk.Label(footer, textvariable=self.status_var).pack(side="left")
+        # The save button is packed first so a long status message after saving
+        # can never squeeze it out of the footer.
         ttk.Button(footer, text="JSONへ保存", command=self.save).pack(side="right")
+        ttk.Label(footer, textvariable=self.status_var, style=ui_theme.STATUS_LABEL).pack(
+            side="left"
+        )
         self.update_field_states()
+        # Reserve what the button rows actually need, which depends on the
+        # platform font, so no button is ever cut off (Issue #133). Only the
+        # text area shrinks when the window does.
+        self.root.update_idletasks()
+        left = conversations.winfo_reqwidth() + 8
+        middle = steps.winfo_reqwidth() + 8
+        right = max(320, footer.winfo_reqwidth() + 40)
+        outer.columnconfigure(0, minsize=left)
+        outer.columnconfigure(1, minsize=middle)
+        outer.columnconfigure(2, minsize=right)
+        needed = 24 + left + middle + right
+        self.root.minsize(max(960, needed), 560)
+        if needed > 1180:
+            self.root.geometry(f"{needed}x680")
 
     def conversation_label(self, item: dict) -> str:
         parts = [self.step_label(step) for step in item["steps"][:2]]
@@ -250,13 +272,16 @@ class ConversationEditor:
         self.current_step = index
         self.loading_fields = True
         self.step_type_var.set(STEP_LABELS[step["type"]])
-        actor = step.get("speaker", step.get("actor", "kadoka"))
-        self.actor_var.set(ACTOR_LABELS.get(actor, ACTOR_LABELS["kadoka"]))
+        actor = step.get("speaker", step.get("actor", DEFAULT_SPEAKER))
+        self.actor_var.set(ACTOR_LABELS.get(actor, ACTOR_LABELS.get(DEFAULT_SPEAKER, "")))
+        # A disabled Text ignores delete/insert; the previous step (event/move)
+        # may have disabled it, which would blank this step on the next commit.
+        self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.insert("1.0", step.get("text", ""))
         self.tag_var.set(step.get("tag", self.tags[0] if self.tags else ""))
         self.event_var.set(
-            EVENT_LABELS.get(step.get("event", "water_bath"), EVENT_LABELS["water_bath"])
+            EVENT_LABELS.get(step.get("event", DEFAULT_EVENT), EVENT_LABELS.get(DEFAULT_EVENT, ""))
         )
         self.loading_fields = False
         self.update_field_states()
@@ -270,14 +295,14 @@ class ConversationEditor:
 
     def build_current_step(self) -> dict[str, str]:
         kind = STEP_VALUES.get(self.step_type_var.get(), "say")
-        actor = ACTOR_VALUES.get(self.actor_var.get(), "kadoka")
+        actor = ACTOR_VALUES.get(self.actor_var.get(), DEFAULT_SPEAKER)
         if kind == "say":
-            if actor == "both":
-                actor = "kadoka"
+            if actor == BOTH_ACTOR:
+                actor = DEFAULT_SPEAKER
             return {"type": "say", "speaker": actor, "text": self.text.get("1.0", "end-1c").strip()}
         if kind in ("move", "take", "put"):
             return {"type": kind, "actor": actor, "tag": self.tag_var.get().strip()}
-        return {"type": "event", "event": EVENT_VALUES.get(self.event_var.get(), "water_bath")}
+        return {"type": "event", "event": EVENT_VALUES.get(self.event_var.get(), DEFAULT_EVENT)}
 
     def commit_step(self) -> None:
         if self.loading_fields or self.current_conversation is None or self.current_step is None:
@@ -344,8 +369,8 @@ class ConversationEditor:
             {
                 "weight": 1,
                 "steps": [
-                    {"type": "say", "speaker": "kadoka", "text": "新しいセリフ"},
-                    {"type": "say", "speaker": "maru", "text": "新しいセリフなのだ！"},
+                    {"type": "say", "speaker": speaker, "text": "新しいセリフ"}
+                    for speaker in SPEAKER_IDS[:2]
                 ],
             }
         )
@@ -382,7 +407,7 @@ class ConversationEditor:
         self.commit_step()
         steps = self.data[self.current_conversation]["steps"]
         insert_at = len(steps) if self.current_step is None else self.current_step + 1
-        steps.insert(insert_at, {"type": "say", "speaker": "kadoka", "text": "つづき"})
+        steps.insert(insert_at, {"type": "say", "speaker": DEFAULT_SPEAKER, "text": "つづき"})
         self.show_conversation(self.current_conversation, insert_at)
         self.status_var.set("未保存の変更があります")
 
@@ -410,14 +435,28 @@ class ConversationEditor:
         self.show_conversation(self.current_conversation, destination)
         self.status_var.set("未保存の変更があります")
 
+    def problem_text(self) -> str:
+        shown = self.load_problems[:10]
+        more = len(self.load_problems) - len(shown)
+        lines = ["conversations.json に読み込めない部分があります:", *shown]
+        if more > 0:
+            lines.append(f"ほか{more}件")
+        return "\n".join(lines)
+
     def save(self) -> bool:
         self.commit_step()
+        if self.load_problems and not messagebox.askyesno(
+            "読込エラーを破棄して保存",
+            self.problem_text() + "\n\n保存するとこれらは失われます。破棄して保存しますか？",
+        ):
+            return False
         try:
             CONVERSATION_REPOSITORY.save_editable(self.data)
         except (OSError, ValueError) as exc:
             messagebox.showerror("保存できません", str(exc))
             return False
         self.data = CONVERSATION_REPOSITORY.load_editable()
+        self.load_problems = []
         self.refresh_conversations(self.current_conversation)
         self.status_var.set("保存しました。次回ゲーム起動時から反映されます")
         return True

@@ -10,6 +10,10 @@ TEMPLATE_SCHEMA_VERSION = 1
 DEFAULT_TEMPLATE_ID = "minimal"
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 NAME_PLACEHOLDER = "{{name}}"
+# 既定テンプレートのゲーム本体。起動の単体テストが同じ文面を読み込む
+STARTER_GAME = (DEFAULT_TEMPLATES_DIR / DEFAULT_TEMPLATE_ID / "files" / "game.py").read_text(
+    encoding="utf-8"
+)
 
 
 class TemplateError(ValueError):

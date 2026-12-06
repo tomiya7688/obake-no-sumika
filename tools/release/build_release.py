@@ -21,6 +21,7 @@ DEFAULT_MANIFEST = Path(__file__).with_name("release_manifest.json")
 # zip が表せる最小の日時。ビルド時刻を入れないために固定する。
 FIXED_DATE_TIME = (1980, 1, 1, 0, 0, 0)
 FILE_MODE = 0o100644
+EXECUTABLE_MODE = 0o100755
 CHUNK_SIZE = 1024 * 1024
 
 
@@ -75,13 +76,20 @@ def expand_entries(root: Path, include: list[str], manifest: dict) -> list[str]:
     return sorted(found)
 
 
-def build_archive(root: Path, files: list[str], prefix: str, destination: Path) -> None:
+def build_archive(
+    root: Path,
+    files: list[str],
+    prefix: str,
+    destination: Path,
+    executable: frozenset[str] = frozenset(),
+) -> None:
+    """files の順に zip へ書く。executable に含まれるパスだけ実行権限を付ける。"""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for relative in files:
             info = zipfile.ZipInfo(f"{prefix}/{relative}", date_time=FIXED_DATE_TIME)
             info.create_system = 3
-            info.external_attr = FILE_MODE << 16
+            info.external_attr = (EXECUTABLE_MODE if relative in executable else FILE_MODE) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, (root / relative).read_bytes(), compresslevel=9)
 

@@ -1,7 +1,9 @@
-"""Tk ウィンドウ共通の黒基調テーマ。
+"""Shared dark look for every Tk window, taken from the ghosts' room (Issue #132).
 
-色はゲームの部屋（room.json）から取る。各ウィンドウは起動時に apply_theme() を呼び、
-色を直書きせずこのモジュールの定数か名前付きスタイルを使う。
+The colours come from ``room.json``: the night gradient (#080a14 to #0f121e),
+the drifting motes (#92a0af), the ghosts' white, the spring's teal (#1d5664)
+and the gold of the cursor marker. Windows call :func:`apply` before they
+create widgets, and use the named styles below instead of hard-coded colours.
 """
 
 from __future__ import annotations
@@ -9,150 +11,179 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-# 夜空の青黒（room.json のグラデーション #080a14〜#0f121e）
-BG = "#080a14"
-SURFACE = "#0f121e"
-RAISED = "#1a2030"
-RAISED_HOVER = "#242c42"
-BORDER = "#2c364d"
-# おばけの白
+BACKGROUND = "#0b0e19"
+SURFACE = "#141a28"
+RAISED = "#1d2536"
+HOVER = "#27324a"
+BORDER = "#2e384d"
 TEXT = "#ebece5"
-# 漂う粒の青灰
 MUTED = "#92a0af"
-# 水の青緑
-WATER = "#1d5664"
-WATER_TEXT = "#7fc4d1"
-# 目印の金
+# Disabled text is meant to recede: WCAG exempts it from 4.5:1, and it keeps 3:1.
+DISABLED = "#5c6675"
+SELECTION = "#1d5664"
+ACCENT = "#6fc3bd"
 GOLD = "#cac27e"
 
-DISABLED_TEXT = "#6b7684"
-CHECKER_LIGHT = "#2a3042"
-CHECKER_DARK = "#1c2130"
-GRID_LINE = "#4a5468"
+TITLE_FONT = ("Yu Gothic UI", 13, "bold")
 
-FONT_FAMILY = "Yu Gothic UI"
+# Named label styles: use these instead of foreground="#..." in windows.
+MUTED_LABEL = "Muted.TLabel"
+STATUS_LABEL = "Status.TLabel"
+EXPECTED_LABEL = "Expected.TLabel"
+TITLE_LABEL = "Title.TLabel"
 
-# 本文として読ませる文字と背景の組。テストで 4.5:1 以上を確認する。
-READABLE_PAIRS: tuple[tuple[str, str], ...] = (
-    (TEXT, BG),
-    (TEXT, SURFACE),
-    (TEXT, RAISED),
-    (TEXT, RAISED_HOVER),
-    (TEXT, WATER),
-    (MUTED, BG),
-    (MUTED, SURFACE),
-    (WATER_TEXT, BG),
-    (GOLD, BG),
-)
+# The transparent-cell checker of the pixel editor, dark to match the room.
+CHECKER_LIGHT = "#323947"
+CHECKER_DARK = "#262c38"
+GRID_LINE = "#50545a"
 
 
-def _linear(channel: int) -> float:
-    value = channel / 255
-    return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+def apply(root: tk.Misc) -> ttk.Style:
+    """Give ``root`` and every widget created after this call the dark look."""
+    root.configure(background=BACKGROUND)
+    _set_tk_defaults(root)
+    style = ttk.Style(root)
+    # "clam" draws every part itself, so it honours colours on Windows too.
+    style.theme_use("clam")
+    style.configure(
+        ".",
+        background=BACKGROUND,
+        foreground=TEXT,
+        fieldbackground=SURFACE,
+        bordercolor=BORDER,
+        darkcolor=BACKGROUND,
+        lightcolor=RAISED,
+        troughcolor=SURFACE,
+        selectbackground=SELECTION,
+        selectforeground=TEXT,
+        insertcolor=TEXT,
+        focuscolor=ACCENT,
+        arrowcolor=MUTED,
+    )
+    style.map(".", foreground=[("disabled", DISABLED)])
+    # Paddings stay close to the platform theme so the editors' layouts still fit.
+    # width=0: clam asks for 11 characters at least, which pushed the editors'
+    # button rows (会話追加・削除・↑・↓) past their columns (Issue #133).
+    style.configure("TButton", background=RAISED, padding=(8, 1), width=0)
+    style.map(
+        "TButton",
+        background=[("disabled", BACKGROUND), ("pressed", SELECTION), ("active", HOVER)],
+        bordercolor=[("focus", ACCENT)],
+    )
+    for field in ("TEntry", "TSpinbox", "TCombobox"):
+        style.configure(field, foreground=TEXT, padding=1)
+        # "disabled" comes first: a disabled read-only box must still look disabled.
+        style.map(
+            field,
+            fieldbackground=[("disabled", BACKGROUND), ("readonly", RAISED)],
+            foreground=[("disabled", DISABLED)],
+            bordercolor=[("disabled", BORDER), ("focus", ACCENT)],
+        )
+    style.map("TCombobox", background=[("active", HOVER)])
+    style.map("TSpinbox", background=[("active", HOVER)])
+    for toggle in ("TCheckbutton", "TRadiobutton"):
+        style.configure(toggle, indicatorbackground=SURFACE, indicatorforeground=ACCENT)
+        style.map(
+            toggle,
+            background=[("active", BACKGROUND)],
+            indicatorbackground=[("pressed", SELECTION), ("selected", SELECTION)],
+        )
+    style.configure("TScrollbar", background=RAISED, troughcolor=BACKGROUND)
+    style.map("TScrollbar", background=[("active", HOVER)])
+    style.configure("Horizontal.TScale", background=RAISED, troughcolor=SURFACE)
+    style.map("Horizontal.TScale", background=[("active", HOVER)])
+    style.configure("TSeparator", background=BORDER)
+    style.configure("TLabelframe", background=BACKGROUND, bordercolor=BORDER)
+    style.configure("TLabelframe.Label", background=BACKGROUND, foreground=MUTED)
+    style.configure(MUTED_LABEL, foreground=MUTED)
+    style.configure(STATUS_LABEL, foreground=GOLD)
+    style.configure(EXPECTED_LABEL, foreground=ACCENT)
+    style.configure(TITLE_LABEL, font=TITLE_FONT, foreground=TEXT)
+    return style
+
+
+def _set_tk_defaults(root: tk.Misc) -> None:
+    """Defaults for classic tk widgets (lists, text, canvases, menus)."""
+    options = {
+        "*Listbox.background": SURFACE,
+        "*Listbox.foreground": TEXT,
+        "*Listbox.selectBackground": SELECTION,
+        "*Listbox.selectForeground": TEXT,
+        "*Listbox.highlightBackground": BORDER,
+        "*Listbox.highlightColor": ACCENT,
+        "*Listbox.highlightThickness": 1,
+        "*Listbox.borderWidth": 0,
+        "*Listbox.activeStyle": "none",
+        "*Text.background": SURFACE,
+        "*Text.foreground": TEXT,
+        "*Text.insertBackground": TEXT,
+        "*Text.selectBackground": SELECTION,
+        "*Text.selectForeground": TEXT,
+        "*Text.highlightBackground": BORDER,
+        "*Text.highlightColor": ACCENT,
+        "*Text.highlightThickness": 1,
+        "*Text.borderWidth": 0,
+        "*Canvas.background": BACKGROUND,
+        "*Canvas.highlightBackground": BORDER,
+        "*Button.background": RAISED,
+        "*Button.foreground": TEXT,
+        "*Button.activeBackground": HOVER,
+        "*Button.activeForeground": TEXT,
+        "*Menu.background": SURFACE,
+        "*Menu.foreground": TEXT,
+        "*Menu.activeBackground": SELECTION,
+        "*Menu.activeForeground": TEXT,
+        "*Menu.disabledForeground": DISABLED,
+        "*TCombobox*Listbox.background": SURFACE,
+        "*TCombobox*Listbox.foreground": TEXT,
+        "*TCombobox*Listbox.selectBackground": SELECTION,
+        "*TCombobox*Listbox.selectForeground": TEXT,
+        "*Toplevel.background": BACKGROUND,
+        # simpledialog (e.g. the new-project name prompt) builds classic widgets.
+        "*Frame.background": BACKGROUND,
+        "*Label.background": BACKGROUND,
+        "*Label.foreground": TEXT,
+        "*Entry.background": SURFACE,
+        "*Entry.foreground": TEXT,
+        "*Entry.insertBackground": TEXT,
+        "*Entry.selectBackground": SELECTION,
+        "*Entry.selectForeground": TEXT,
+        "*Entry.disabledBackground": BACKGROUND,
+        "*Entry.disabledForeground": DISABLED,
+        "*Entry.highlightBackground": BORDER,
+        "*Entry.highlightColor": ACCENT,
+    }
+    for pattern, value in options.items():
+        root.option_add(pattern, value)
+
+
+def readable_text(background: str) -> str:
+    """Text colour that reads at 4.5:1 or better on ``background``.
+
+    Prefers the theme's own white and black; for mid greys where neither
+    reaches 4.5:1, pure white or black does (one of them always does).
+    """
+    candidates = sorted(
+        (TEXT, BACKGROUND), key=lambda colour: contrast_ratio(colour, background), reverse=True
+    )
+    candidates += sorted(
+        ("#ffffff", "#000000"),
+        key=lambda colour: contrast_ratio(colour, background),
+        reverse=True,
+    )
+    return next(c for c in candidates if contrast_ratio(c, background) >= 4.5)
 
 
 def contrast_ratio(foreground: str, background: str) -> float:
-    def luminance(color: str) -> float:
-        red, green, blue = (int(color[i : i + 2], 16) for i in (1, 3, 5))
-        return 0.2126 * _linear(red) + 0.7152 * _linear(green) + 0.0722 * _linear(blue)
-
-    lighter, darker = sorted((luminance(foreground), luminance(background)), reverse=True)
+    """WCAG contrast ratio between two ``#rrggbb`` colours."""
+    lighter, darker = sorted(
+        (relative_luminance(foreground), relative_luminance(background)), reverse=True
+    )
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def apply_theme(root: tk.Misc) -> ttk.Style:
-    """root 以下の ttk / tk 部品を黒基調にそろえる。部品を作る前に呼ぶ。"""
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    style.configure(".", background=BG, foreground=TEXT, fieldbackground=SURFACE)
-    style.configure(
-        ".",
-        bordercolor=BORDER,
-        lightcolor=BORDER,
-        darkcolor=BORDER,
-        troughcolor=SURFACE,
-        focuscolor=GOLD,
-        selectbackground=WATER,
-        selectforeground=TEXT,
-        insertcolor=TEXT,
-    )
-    style.map(
-        ".",
-        foreground=[("disabled", DISABLED_TEXT)],
-        background=[("disabled", BG)],
-    )
-
-    style.configure("TFrame", background=BG)
-    style.configure("TLabel", background=BG, foreground=TEXT)
-    style.configure("Title.TLabel", font=(FONT_FAMILY, 13, "bold"), foreground=GOLD)
-    style.configure("Muted.TLabel", foreground=MUTED)
-    style.configure("Status.TLabel", foreground=WATER_TEXT)
-    style.configure("TLabelframe", background=BG, bordercolor=BORDER)
-    style.configure("TLabelframe.Label", background=BG, foreground=GOLD)
-
-    style.configure("TButton", background=RAISED, foreground=TEXT, padding=(5, 3))
-    style.map(
-        "TButton",
-        background=[("pressed", WATER), ("active", RAISED_HOVER)],
-        foreground=[("disabled", DISABLED_TEXT)],
-    )
-    for name in ("TCheckbutton", "TRadiobutton"):
-        style.configure(
-            name,
-            background=BG,
-            foreground=TEXT,
-            indicatorbackground=SURFACE,
-            indicatorforeground=GOLD,
-        )
-        style.map(
-            name,
-            background=[("active", BG)],
-            indicatorbackground=[("selected", WATER), ("active", RAISED_HOVER)],
-        )
-
-    for name in ("TEntry", "TCombobox", "TSpinbox"):
-        style.configure(name, fieldbackground=SURFACE, foreground=TEXT, insertcolor=TEXT)
-    style.map(
-        "TCombobox",
-        fieldbackground=[("readonly", SURFACE)],
-        selectbackground=[("readonly", SURFACE)],
-        selectforeground=[("readonly", TEXT)],
-        foreground=[("readonly", TEXT)],
-    )
-    style.configure("TCombobox", arrowcolor=TEXT, background=RAISED)
-    style.configure("TSpinbox", arrowcolor=TEXT, background=RAISED)
-    style.configure("TScale", background=BG, troughcolor=SURFACE)
-    style.configure("TScrollbar", background=RAISED, troughcolor=SURFACE, arrowcolor=TEXT)
-    style.map("TScrollbar", background=[("active", RAISED_HOVER)])
-    style.configure("TSeparator", background=BORDER)
-    style.configure("TNotebook", background=BG)
-    style.configure("TNotebook.Tab", background=RAISED, foreground=TEXT)
-    style.map("TNotebook.Tab", background=[("selected", WATER)])
-    style.configure("Treeview", background=SURFACE, fieldbackground=SURFACE, foreground=TEXT)
-    style.map("Treeview", background=[("selected", WATER)])
-
-    # tk の部品（一覧・テキスト・キャンバス）と、コンボボックスの候補一覧
-    root.option_add("*Listbox.background", SURFACE)
-    root.option_add("*Listbox.foreground", TEXT)
-    root.option_add("*Listbox.selectBackground", WATER)
-    root.option_add("*Listbox.selectForeground", TEXT)
-    root.option_add("*Listbox.highlightBackground", BORDER)
-    root.option_add("*Listbox.highlightColor", GOLD)
-    root.option_add("*Listbox.relief", "flat")
-    root.option_add("*Text.background", SURFACE)
-    root.option_add("*Text.foreground", TEXT)
-    root.option_add("*Text.insertBackground", TEXT)
-    root.option_add("*Text.selectBackground", WATER)
-    root.option_add("*Text.selectForeground", TEXT)
-    root.option_add("*Text.highlightBackground", BORDER)
-    root.option_add("*Text.highlightColor", GOLD)
-    root.option_add("*Text.relief", "flat")
-    root.option_add("*Canvas.background", BG)
-    root.option_add("*Canvas.highlightBackground", BORDER)
-    root.option_add("*TCombobox*Listbox.background", SURFACE)
-    root.option_add("*TCombobox*Listbox.foreground", TEXT)
-    root.option_add("*TCombobox*Listbox.selectBackground", WATER)
-    root.option_add("*TCombobox*Listbox.selectForeground", TEXT)
-    if isinstance(root, (tk.Tk, tk.Toplevel)):
-        root.configure(background=BG)
-    return style
+def relative_luminance(color: str) -> float:
+    """WCAG relative luminance of a ``#rrggbb`` colour (the only form used here)."""
+    channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]

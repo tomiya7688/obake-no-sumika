@@ -1,136 +1,187 @@
+"""Every Tk window uses the dark ghost-room theme (Issue #132)."""
+
 import sys
+import tempfile
 import tkinter as tk
 import unittest
 from pathlib import Path
 from tkinter import ttk
+from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
-from character_editor import CharacterEditor
-from conversation_editor import ConversationEditor
+import character_editor
+import conversation_editor
+import object_editor
 from engine import ui_theme
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
-from object_editor import ObjectEditor
+from tools.manual_check.script import manual_check
 
-MAX_BACKGROUND_LUMINANCE = 0.1
-# ユーザーが選んだ色をそのまま見せる部品は、テーマの対象外
-USER_COLOR_WIDGETS = {"Button"}
-
-
-def luminance(color: str) -> float:
-    ratio = ui_theme.contrast_ratio("#ffffff", color)
-    return 1.05 / ratio - 0.05
+# Anything brighter than this is not "black-based".
+DARK_LUMINANCE = 0.05
 
 
-def widgets_of(root: tk.Misc):
-    for child in root.winfo_children():
-        yield child
-        yield from widgets_of(child)
+def all_widgets(widget: tk.Misc):
+    yield widget
+    for child in widget.winfo_children():
+        yield from all_widgets(child)
 
 
-def open_root(case: unittest.TestCase) -> tk.Tk:
-    try:
-        return tk.Tk()
-    except tk.TclError as error:
-        case.skipTest(f"Tk を開けません: {error}")
-        raise
-
-
-class ContrastTests(unittest.TestCase):
-    def test_readable_pairs_meet_body_text_contrast(self):
-        for foreground, background in ui_theme.READABLE_PAIRS:
-            with self.subTest(foreground=foreground, background=background):
+class PaletteTests(unittest.TestCase):
+    def test_text_colours_are_readable_on_their_backgrounds(self) -> None:
+        pairs = {
+            "text on window": (ui_theme.TEXT, ui_theme.BACKGROUND),
+            "text in fields": (ui_theme.TEXT, ui_theme.SURFACE),
+            "text on buttons": (ui_theme.TEXT, ui_theme.RAISED),
+            "text on hover": (ui_theme.TEXT, ui_theme.HOVER),
+            "selected text": (ui_theme.TEXT, ui_theme.SELECTION),
+            "muted text": (ui_theme.MUTED, ui_theme.BACKGROUND),
+            "status text": (ui_theme.GOLD, ui_theme.BACKGROUND),
+            "expected text": (ui_theme.ACCENT, ui_theme.BACKGROUND),
+        }
+        for name, (foreground, background) in pairs.items():
+            with self.subTest(name):
                 self.assertGreaterEqual(ui_theme.contrast_ratio(foreground, background), 4.5)
+        # Disabled text may recede (WCAG exempts it) but must stay visible.
+        self.assertGreaterEqual(ui_theme.contrast_ratio(ui_theme.DISABLED, ui_theme.BACKGROUND), 3)
+        self.assertGreaterEqual(ui_theme.contrast_ratio(ui_theme.ACCENT, ui_theme.SELECTION), 3)
 
-    def test_contrast_ratio_known_values(self):
-        self.assertAlmostEqual(ui_theme.contrast_ratio("#ffffff", "#000000"), 21.0, places=1)
-        self.assertAlmostEqual(ui_theme.contrast_ratio("#777777", "#777777"), 1.0, places=2)
+    def test_backgrounds_are_dark(self) -> None:
+        for colour in (ui_theme.BACKGROUND, ui_theme.SURFACE, ui_theme.RAISED):
+            self.assertLess(ui_theme.relative_luminance(colour), DARK_LUMINANCE, colour)
 
-
-class ApplyThemeTests(unittest.TestCase):
-    def test_ttk_styles_are_dark(self):
-        root = open_root(self)
-        try:
-            style = ui_theme.apply_theme(root)
-            for name in ("TFrame", "TLabel", "TButton", "TLabelframe", "TScrollbar", "TScale"):
-                self.assertLess(
-                    luminance(style.lookup(name, "background")), MAX_BACKGROUND_LUMINANCE
-                )
-            for name in ("TEntry", "TCombobox", "TSpinbox"):
-                self.assertLess(
-                    luminance(style.lookup(name, "fieldbackground")), MAX_BACKGROUND_LUMINANCE
-                )
-            for name in ("Muted.TLabel", "Status.TLabel", "Title.TLabel"):
+    def test_colour_button_text_follows_the_chosen_colour(self) -> None:
+        self.assertEqual(ui_theme.readable_text("#ffffff"), ui_theme.BACKGROUND)
+        self.assertEqual(ui_theme.readable_text("#e8e4d4"), ui_theme.BACKGROUND)
+        self.assertEqual(ui_theme.readable_text("#000000"), ui_theme.TEXT)
+        self.assertEqual(ui_theme.readable_text("#1d5664"), ui_theme.TEXT)
+        # Mid greys, where neither theme colour reaches 4.5:1 (#777777: 3.8 / 4.3).
+        for level in range(256):
+            grey = f"#{level:02x}{level:02x}{level:02x}"
+            with self.subTest(grey):
                 self.assertGreaterEqual(
-                    ui_theme.contrast_ratio(style.lookup(name, "foreground"), ui_theme.BG), 4.5
+                    ui_theme.contrast_ratio(ui_theme.readable_text(grey), grey), 4.5
                 )
-        finally:
-            root.destroy()
-
-    def test_tk_widgets_follow_theme(self):
-        root = open_root(self)
-        try:
-            ui_theme.apply_theme(root)
-            listbox = tk.Listbox(root)
-            text = tk.Text(root)
-            canvas = tk.Canvas(root)
-            self.assertEqual(listbox.cget("background"), ui_theme.SURFACE)
-            self.assertEqual(text.cget("background"), ui_theme.SURFACE)
-            self.assertEqual(canvas.cget("background"), ui_theme.BG)
-            self.assertEqual(root.cget("background"), ui_theme.BG)
-        finally:
-            root.destroy()
 
 
 class WindowThemeTests(unittest.TestCase):
-    def assert_no_light_widgets(self, root: tk.Tk) -> None:
-        root.update()
-        style = ttk.Style(root)
-        checked = 0
-        for widget in widgets_of(root):
-            kind = widget.winfo_class()
-            if kind in USER_COLOR_WIDGETS:
-                continue
-            if isinstance(widget, ttk.Widget):
-                style_name = str(widget.cget("style")) or kind
-                option = (
-                    "fieldbackground"
-                    if kind in {"TEntry", "TCombobox", "TSpinbox"}
-                    else "background"
-                )
-                color = style.lookup(style_name, option)
-            else:
-                color = widget.cget("background")
-            if not color:
-                continue
-            checked += 1
-            r, g, b = (value // 257 for value in widget.winfo_rgb(color))
-            self.assertLess(
-                luminance(f"#{r:02x}{g:02x}{b:02x}"),
-                MAX_BACKGROUND_LUMINANCE,
-                f"{widget} ({kind}) の背景 {color} が明るすぎます",
-            )
-        self.assertGreater(checked, 5)
+    def setUp(self) -> None:
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"Tk display unavailable: {exc}")
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
 
-    def test_every_window_opens_dark(self):
+    def assert_dark(
+        self, window_root: tk.Misc, skip: tuple[tk.Misc, ...] = (), minimum: int = 11
+    ) -> None:
+        window_root.update_idletasks()
+        style = ttk.Style(window_root)
+        self.assertEqual(style.theme_use(), "clam")
+
+        def resolve(widget: tk.Misc, value: str) -> str:
+            rgb = widget.winfo_rgb(value)
+            return "#" + "".join(f"{channel >> 8:02x}" for channel in rgb)
+
+        checked = 0
+        for widget in all_widgets(window_root):
+            if widget in skip:
+                continue
+            with self.subTest(widget=str(widget)):
+                if isinstance(widget, ttk.Widget):
+                    name = str(widget.cget("style")) or widget.winfo_class()
+                    background = style.lookup(name, "background") or style.lookup(".", "background")
+                    # Entry-like widgets draw their text area with fieldbackground.
+                    field = style.lookup(name, "fieldbackground")
+                    if field:
+                        self.assertLess(
+                            ui_theme.relative_luminance(resolve(widget, field)), DARK_LUMINANCE
+                        )
+                    if isinstance(widget, ttk.Label):
+                        # Colours come from the named styles, not hard-coded values,
+                        # and the style's text must read on its background.
+                        self.assertEqual(str(widget.cget("foreground")), "")
+                        foreground = style.lookup(name, "foreground") or style.lookup(
+                            ".", "foreground"
+                        )
+                        self.assertGreaterEqual(
+                            ui_theme.contrast_ratio(
+                                resolve(widget, foreground), resolve(widget, background)
+                            ),
+                            4.5,
+                        )
+                else:
+                    background = str(widget.cget("background"))
+                colour = resolve(widget, background)
+                self.assertLess(ui_theme.relative_luminance(colour), DARK_LUMINANCE, background)
+                checked += 1
+        self.assertGreaterEqual(checked, minimum)
+
+    def test_disabled_fields_look_disabled(self) -> None:
+        style = ui_theme.apply(self.root)
+        for field in ("TCombobox", "TEntry", "TSpinbox"):
+            # Disabled alone, and disabled read-only (how the editors disable combo boxes).
+            for disabled in (["disabled"], ["disabled", "readonly"]):
+                with self.subTest(field=field, state=disabled):
+                    self.assertEqual(style.lookup(field, "foreground", disabled), ui_theme.DISABLED)
+                    self.assertEqual(
+                        style.lookup(field, "fieldbackground", disabled), ui_theme.BACKGROUND
+                    )
+            with self.subTest(field=field, state="readonly"):
+                self.assertEqual(style.lookup(field, "foreground", ["readonly"]), ui_theme.TEXT)
+                self.assertEqual(
+                    style.lookup(field, "fieldbackground", ["readonly"]), ui_theme.RAISED
+                )
+
+    def test_classic_widgets_used_by_simpledialog_are_dark(self) -> None:
+        # The new-project prompt (simpledialog.askstring) is built from these.
+        ui_theme.apply(self.root)
+        frame = tk.Frame(self.root)
+        tk.Label(frame, text="プロジェクト名").pack()
+        tk.Entry(frame).pack()
+        self.assert_dark(frame, minimum=3)
+        for widget in frame.winfo_children():
+            self.assertEqual(str(widget.cget("foreground")), ui_theme.TEXT)
+
+    def test_selected_toggle_indicator_stands_out(self) -> None:
+        style = ui_theme.apply(self.root)
+        for toggle in ("TCheckbutton", "TRadiobutton"):
+            with self.subTest(toggle):
+                self.assertEqual(
+                    style.lookup(toggle, "indicatorbackground", ["selected"]), ui_theme.SELECTION
+                )
+                self.assertEqual(style.lookup(toggle, "indicatorbackground"), ui_theme.SURFACE)
+
+    def test_main_window(self) -> None:
         manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")
-        builders = {
-            "engine": lambda root: MainWindow(root, manifest, ProcessLauncher(manifest)),
-            "object": ObjectEditor,
-            "conversation": ConversationEditor,
-            "character": CharacterEditor,
-        }
-        for name, build in builders.items():
-            with self.subTest(window=name):
-                root = open_root(self)
-                try:
-                    build(root)
-                    self.assert_no_light_widgets(root)
-                finally:
-                    root.destroy()
+        MainWindow(self.root, manifest, ProcessLauncher(manifest))
+        self.assert_dark(self.root)
+
+    def test_object_editor(self) -> None:
+        with mock.patch.object(object_editor, "messagebox"):
+            editor = object_editor.ObjectEditor(self.root)
+        # The colour button shows the chosen paint colour on purpose.
+        self.assert_dark(self.root, skip=(editor.color_button,))
+        self.assertEqual(str(editor.color_button.cget("fg")), ui_theme.readable_text(editor.color))
+
+    def test_conversation_editor(self) -> None:
+        with mock.patch.object(conversation_editor, "messagebox"):
+            conversation_editor.ConversationEditor(self.root)
+        self.assert_dark(self.root)
+
+    def test_character_editor(self) -> None:
+        with mock.patch.object(character_editor, "messagebox"):
+            character_editor.CharacterEditor(self.root)
+        self.assert_dark(self.root)
+
+    def test_manual_check_window(self) -> None:
+        with tempfile.TemporaryDirectory() as base:
+            manual_check.CheckWindow(self.root, PROJECT_DIR, Path(base))
+            self.assert_dark(self.root)
 
 
 if __name__ == "__main__":

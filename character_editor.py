@@ -18,6 +18,7 @@ CHARACTER_PATH = PROJECT_DIR / "characters.json"
 ROOM_PATH = PROJECT_DIR / "room.json"
 ROOM = RoomRepository(ROOM_PATH).load()
 FACING_LABELS = {"右向き（1）": 1, "左向き（-1）": -1}
+CARRY_LABELS = {"手で持つ": "hands", "口でくわえる": "mouth"}
 
 
 class CharacterEditor:
@@ -25,10 +26,10 @@ class CharacterEditor:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        ui_theme.apply_theme(root)
         self.root.title("おばけの住処・キャラクターエディター")
         self.root.geometry("920x620")
         self.root.minsize(820, 560)
+        ui_theme.apply(self.root)
         self.repository = CharacterRepository(
             PROJECT_DIR,
             CHARACTER_PATH,
@@ -46,7 +47,9 @@ class CharacterEditor:
         self.height_var = tk.StringVar()
         self.personality_var = tk.StringVar()
         self.facing_var = tk.StringVar()
+        self.carry_style_var = tk.StringVar()
         self.bubble_y_var = tk.StringVar()
+        self.behavior_weights_var = tk.StringVar()
         self.status_var = tk.StringVar(value="キャラクターを選択してください")
 
         self._build_ui()
@@ -55,6 +58,8 @@ class CharacterEditor:
             self.character_list.selection_set(0)
             self._select_character()
 
+    # {"責務": "一覧・プレビュー・設定欄・ボタンを組み立てる",
+    #  "処理": "最小サイズに収まるようプレビューは一覧の下に置く", "引数": [], "戻り値": []}
     def _build_ui(self) -> None:
         outer = ttk.Frame(self.root, padding=16)
         outer.pack(fill="both", expand=True)
@@ -66,7 +71,7 @@ class CharacterEditor:
         list_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         list_frame.columnconfigure(0, weight=1)
         list_frame.rowconfigure(0, weight=1)
-        self.character_list = tk.Listbox(list_frame, exportselection=False)
+        self.character_list = tk.Listbox(list_frame, exportselection=False, height=6)
         self.character_list.grid(row=0, column=0, sticky="nsew")
         self.character_list.bind("<<ListboxSelect>>", self._select_character)
 
@@ -81,6 +86,7 @@ class CharacterEditor:
             ("表示身長（16～256 px）", self.height_var),
             ("行動速度倍率（0.25～3.0）", self.personality_var),
             ("吹き出し高さ補正（-200～200）", self.bubble_y_var),
+            ("行動重み（例: stop=2, forward=4）", self.behavior_weights_var),
         )
         for row, (label, variable) in enumerate(fields):
             ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=5)
@@ -100,7 +106,16 @@ class CharacterEditor:
             values=list(FACING_LABELS),
         ).grid(row=facing_row, column=1, sticky="ew", pady=5)
 
-        image_row = facing_row + 1
+        carry_row = facing_row + 1
+        ttk.Label(form, text="物の持ち方").grid(row=carry_row, column=0, sticky="w", pady=5)
+        ttk.Combobox(
+            form,
+            state="readonly",
+            textvariable=self.carry_style_var,
+            values=list(CARRY_LABELS),
+        ).grid(row=carry_row, column=1, sticky="ew", pady=5)
+
+        image_row = carry_row + 1
         ttk.Label(form, text="画像").grid(row=image_row, column=0, sticky="w", pady=5)
         image_frame = ttk.Frame(form)
         image_frame.grid(row=image_row, column=1, sticky="ew", pady=5)
@@ -112,17 +127,16 @@ class CharacterEditor:
             row=0, column=1, padx=(6, 0)
         )
 
-        preview_row = image_row + 1
-        self.preview_label = ttk.Label(form, anchor="center")
-        self.preview_label.grid(row=preview_row, column=0, columnspan=2, pady=12)
+        self.preview_label = ttk.Label(list_frame, anchor="center")
+        self.preview_label.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
         buttons = ttk.Frame(form)
-        buttons.grid(row=preview_row + 1, column=0, columnspan=2, sticky="ew")
+        buttons.grid(row=image_row + 1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         ttk.Button(buttons, text="変更を反映", command=self._apply_fields).pack(side="left")
         ttk.Button(buttons, text="characters.jsonへ保存", command=self._save).pack(
             side="left", padx=(8, 0)
         )
-        ttk.Label(outer, textvariable=self.status_var).grid(
+        ttk.Label(outer, textvariable=self.status_var, style=ui_theme.STATUS_LABEL).grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(12, 0)
         )
 
@@ -150,6 +164,12 @@ class CharacterEditor:
             )
         )
         self.bubble_y_var.set(str(definition.bubble_y_offset))
+        self.carry_style_var.set(
+            next(label for label, value in CARRY_LABELS.items() if value == definition.carry_style)
+        )
+        self.behavior_weights_var.set(
+            ", ".join(f"{action}={weight:g}" for action, weight in definition.behavior_weights)
+        )
         self._show_preview(definition.image)
         self.status_var.set(f"{definition.display_name}を編集中")
 
@@ -168,6 +188,8 @@ class CharacterEditor:
         self.image_var.set(path.relative_to(PROJECT_DIR).as_posix())
         self._show_preview(path)
 
+    # {"責務": "入力欄から検証済みのキャラクター定義を作る",
+    #  "処理": "各欄を型変換し、リポジトリで検証する", "引数": [], "戻り値": ["キャラクター定義"]}
     def _definition_from_fields(self) -> CharacterDefinition:
         if self.selected_index is None:
             raise ValueError("キャラクターが選択されていません")
@@ -181,9 +203,28 @@ class CharacterEditor:
             personality=float(self.personality_var.get()),
             native_facing=FACING_LABELS.get(self.facing_var.get(), 1),
             bubble_y_offset=int(self.bubble_y_var.get()),
+            behavior_weights=self._behavior_weights_from_text(),
+            carry_style=CARRY_LABELS.get(self.carry_style_var.get(), "hands"),
         )
         self.repository.validate(definition)
         return definition
+
+    def _behavior_weights_from_text(self) -> tuple[tuple[str, float], ...]:
+        text = self.behavior_weights_var.get().strip()
+        if not text:
+            return ()
+        weights = []
+        seen_actions = set()
+        for item in text.split(","):
+            action, separator, raw_weight = item.strip().partition("=")
+            if not separator or not action.strip():
+                raise ValueError("行動重みは action=weight の形式で入力してください")
+            action = action.strip()
+            if action in seen_actions:
+                raise ValueError("行動重みの名前が重複しています")
+            weights.append((action, float(raw_weight.strip())))
+            seen_actions.add(action)
+        return tuple(weights)
 
     def _apply_fields(self) -> bool:
         try:

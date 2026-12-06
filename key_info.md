@@ -11,7 +11,7 @@
 
 ## 編集できること
 
-- `characters.json`: かどか・まるの表示名、画像、開始位置、身長、速度傾向、元画像の向き、吹き出し位置。
+- `characters.json`: かどか・まるの表示名、画像、開始位置、身長、速度傾向、元画像の向き、吹き出し位置、物の持ち方（`carry_style`: `hands` は手で持つ、`mouth` は口でくわえる）。
 - `conversations.json`: 会話のセリフ、手順、重み、イベント。
 - `events.json`: 会話から呼び出せるイベントと必要タグ。
 - `game_content.json`: ゲーム固有のデータファイル一覧。
@@ -31,6 +31,7 @@
 ## エンジンでできること
 
 - 現在の `engine_project.json` を読み込み、ゲームと各エディターを起動できる。
+- 起動後の子プロセスを監視し、異常終了時は終了コード・例外のログ末尾・保存先を表示する。ログは選択プロジェクトの `tmp/launch_logs/` に残る。
 - 新規プロジェクトを作成できる。
 - 別の `engine_project.json` を選択して、開いているプロジェクトを切り替えられる。
 - 通常版は `project_type: "standard"`、special版は `project_type: "obakeno_sumika_special"` として分離されている。

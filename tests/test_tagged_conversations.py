@@ -1,7 +1,9 @@
+import io
 import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
@@ -100,6 +102,33 @@ class TaggedConversationTests(unittest.TestCase):
         self.assertEqual(kadoka.current_action, "flee")
         self.assertEqual(maru.current_action, "flee")
         self.assertLess(kadoka.click_target.x, maru.click_target.x)
+
+    def test_unhandled_event_ends_conversation_instead_of_waiting_forever(self):
+        objects = game.load_placed_objects()
+        kadoka, maru = self.make_ghosts(objects, [{"type": "event", "event": "custom_event"}])
+        bounds = pygame.Rect(74, 80, 812, 446)
+        kadoka.sequence_steps = [{"type": "event", "event": "custom_event"}]
+        kadoka.sequence_index = 0
+        for ghost in (kadoka, maru):
+            ghost.current_action = "sequence_wait"
+        kadoka.run_next_conversation_step(maru, bounds)
+        self.assertNotEqual(kadoka.current_action, "sequence_wait")
+        self.assertNotEqual(maru.current_action, "sequence_wait")
+        self.assertEqual(kadoka.current_action, "talk_afterglow")
+        self.assertEqual(maru.current_action, "talk_afterglow")
+        self.assertEqual(kadoka.sequence_steps, [])
+
+    def test_deck_skips_conversations_with_unimplemented_events(self):
+        say = {"type": "say", "speaker": "kadoka", "text": "やあ"}
+        custom = ConversationDefinition(1.0, (say, {"type": "event", "event": "custom_event"}))
+        bath = ConversationDefinition(1.0, (say, {"type": "event", "event": "water_bath"}))
+        with (
+            mock.patch.object(game.CONVERSATION_REPOSITORY, "load", return_value=(custom, bath)),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+        ):
+            deck = game.load_conversation_deck()
+        self.assertEqual(deck, (bath,))
+        self.assertIn("custom_event", stderr.getvalue())
 
     def test_game_device_conversation_is_in_the_deck(self):
         deck = game.load_conversation_deck()
@@ -201,6 +230,45 @@ class TaggedConversationTests(unittest.TestCase):
         kadoka.start_talking(maru, pygame.Rect(74, 80, 812, 446))
         self.assertEqual(recorder.weights, [1.0, 9.0])
         self.assertEqual(maru.talk_text, "second")
+
+    def test_behavior_weights_choose_shared_action_without_name_branch(self):
+        kadoka, _maru = self.make_ghosts([], [])
+        kadoka.behavior_weights = {
+            "stop": 0.0,
+            "forward": 0.0,
+            "turn": 0.0,
+            "loop": 0.0,
+            "dash": 1.0,
+        }
+
+        kadoka.begin_random_action(pygame.Rect(74, 80, 812, 446))
+
+        self.assertEqual(kadoka.current_action, "dash")
+
+    def test_conversation_finish_has_afterglow_then_departure(self):
+        kadoka, maru = self.make_ghosts([], [])
+        bounds = pygame.Rect(74, 80, 812, 446)
+
+        kadoka.finish_conversation_sequence(maru, bounds)
+
+        self.assertEqual(kadoka.current_action, "talk_afterglow")
+        self.assertEqual(maru.current_action, "talk_afterglow")
+        self.assertIs(kadoka.talk_target, maru)
+        self.assertIs(maru.talk_target, kadoka)
+        self.assertTrue(kadoka.event_owner)
+        self.assertFalse(maru.event_owner)
+
+        kadoka.turning = False
+        maru.turning = False
+        kadoka.action_timer = 0.0
+        kadoka.update(0.01, bounds, maru)
+
+        self.assertEqual(kadoka.current_action, "talk_depart")
+        self.assertEqual(maru.current_action, "talk_depart")
+        self.assertIsNone(kadoka.talk_target)
+        self.assertIsNone(maru.talk_target)
+        self.assertLess(kadoka.pending_velocity.x, 0.0)
+        self.assertGreater(maru.pending_velocity.x, 0.0)
 
     def test_tag_normalization(self):
         self.assertEqual(normalize_tag("  大きい 岩  "), "大きい_岩")
