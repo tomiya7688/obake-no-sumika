@@ -18,7 +18,8 @@ if __name__ == "__main__" and not __package__:
 
 import conversation_editor
 from engine import playtest_ui
-from engine.playtest import PYTHON, PlaytestService, _process_alive, _terminate
+from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
+from engine.process_launcher import LaunchedProcess
 from engine.project_creator import ProjectCreator
 from tests.godot_support import find_test_godot
 
@@ -33,6 +34,18 @@ def wait_until(condition, timeout: float = 10.0) -> bool:
             return True
         time.sleep(0.05)
     return condition()
+
+
+def record(calls: list[str], name: str) -> bool:
+    """呼ばれた順を記録し、成功（True）を返す。"""
+    calls.append(name)
+    return True
+
+
+def launched_of(result: PlaytestResult) -> LaunchedProcess:
+    """起動済みの結果から子プロセスを取り出す（起動していなければ失敗にする）。"""
+    assert result.launched is not None, result.message
+    return result.launched
 
 
 class PlaytestServiceTests(unittest.TestCase):
@@ -55,7 +68,7 @@ class PlaytestServiceTests(unittest.TestCase):
         result = self.service.start(PYTHON)
         self.assertEqual(result.status, "started", result.message)
         self.assertFalse(result.restarted)
-        pid = result.launched.process.pid
+        pid = launched_of(result).process.pid
         self.assertEqual(self.service.running_pid(), pid)
         self.assertTrue(_process_alive(pid))
         state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
@@ -64,13 +77,13 @@ class PlaytestServiceTests(unittest.TestCase):
     def test_starting_again_stops_the_previous_game_and_runs_only_one(self) -> None:
         first = self.service.start(PYTHON)
         self.assertEqual(first.status, "started", first.message)
-        first_pid = first.launched.process.pid
+        first_pid = launched_of(first).process.pid
         second = self.service.start(PYTHON)
         self.assertEqual(second.status, "started", second.message)
         self.assertTrue(second.restarted)
-        second_pid = second.launched.process.pid
+        second_pid = launched_of(second).process.pid
         self.assertNotEqual(first_pid, second_pid)
-        first.launched.process.wait(timeout=10)
+        launched_of(first).process.wait(timeout=10)
         self.assertFalse(_process_alive(first_pid))
         self.assertTrue(_process_alive(second_pid))
         self.assertEqual(self.service.running_pid(), second_pid)
@@ -78,7 +91,7 @@ class PlaytestServiceTests(unittest.TestCase):
     def test_validation_errors_block_the_launch_and_leave_the_running_game_alone(self) -> None:
         running = self.service.start(PYTHON)
         self.assertEqual(running.status, "started", running.message)
-        pid = running.launched.process.pid
+        pid = launched_of(running).process.pid
         events = self.service.root / "events.json"
         events.write_text("{broken", encoding="utf-8")
         result = self.service.start(PYTHON)
@@ -110,8 +123,10 @@ class PlaytestServiceTests(unittest.TestCase):
         self.addCleanup(service.state_path.unlink, missing_ok=True)
         result = service.start()
         self.assertEqual(result.status, "started", result.message)
-        self.assertEqual(result.launched.process.wait(timeout=60), 0, result.launched.log_tail())
-        self.assertIn("GODOT_SMOKE_OK", result.launched.log_tail())
+        self.assertEqual(
+            launched_of(result).process.wait(timeout=60), 0, launched_of(result).log_tail()
+        )
+        self.assertIn("GODOT_SMOKE_OK", launched_of(result).log_tail())
 
 
 class SaveAndPlaytestTests(unittest.TestCase):
@@ -142,6 +157,7 @@ class SaveAndPlaytestTests(unittest.TestCase):
             result = playtest_ui.save_and_playtest(
                 self.root, self.project, lambda: True, self.status
             )
+        assert result is not None
         self.assertEqual(result.status, "blocked")
         shown.assert_called_once()
         self.assertIn("検証エラー", self.status.get())
@@ -158,7 +174,7 @@ class SaveAndPlaytestTests(unittest.TestCase):
         editor = conversation_editor.ConversationEditor(self.root)
         calls: list[str] = []
         with (
-            mock.patch.object(editor, "save", side_effect=lambda: calls.append("save") or True),
+            mock.patch.object(editor, "save", side_effect=lambda: record(calls, "save")),
             mock.patch.object(
                 conversation_editor,
                 "save_and_playtest",
