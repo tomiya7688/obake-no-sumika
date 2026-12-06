@@ -9,6 +9,7 @@
 | `engine/*_definition.py`, `engine/*_repository.py` | 型、JSON読込・保存・値検証 | `tests/test_character_repository.py`, `tests/test_content_repositories.py`, `tests/test_room_repository.py` |
 | `engine/room_renderer.py` | 部屋背景の描画 | `tests/test_room_repository.py` |
 | `engine/process_launcher.py` | Python/Godotゲーム・エディターの子プロセス起動、終了コードとUTF-8ログの取得 | `tests/test_process_launcher.py`, `tests/test_godot_process_launcher.py`, `tests/test_main_window.py`, `tests/test_godot_runtime.py` |
+| `engine/playtest.py`, `engine/playtest_ui.py` | 保存→検証→1つだけ起動・再起動の共通プレイテスト導線（各エディターの「保存してテスト」） | `tests/test_playtest.py` |
 | `engine/godot_runner.py` | Godotの共通起動準備・実行ファイル/バージョン検証、CLI同期実行 | `tests/test_godot_runner.py`, `tests/test_godot_process_launcher.py`, `tests/test_godot_runtime.py` |
 | `engine/project_creator.py` | 新規プロジェクトの最小データ生成 | `tests/test_project_creator.py` |
 | `engine/evaluation_logger.py` | 実行中の状態をJSONLへ記録 | `tests/test_evaluation_logger.py` |
