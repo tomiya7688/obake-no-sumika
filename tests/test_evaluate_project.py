@@ -183,8 +183,8 @@ class EvaluateProjectTests(unittest.TestCase):
         workflow = (PROJECT_DIR / ".github" / "workflows" / "work-ci.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("pull_request:\n    branches: [work]", workflow)
-        self.assertIn("push:\n    branches: [work]", workflow)
+        self.assertIn("pull_request:\n    branches: [work, main]", workflow)
+        self.assertIn("push:\n    branches: [work, main]", workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn("--require-godot --frames 900", workflow)
         self.assertIn("set -o pipefail", workflow)

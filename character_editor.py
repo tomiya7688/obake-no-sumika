@@ -11,6 +11,7 @@ from PIL import Image, ImageTk
 from engine import ui_theme
 from engine.character_definition import CharacterDefinition
 from engine.character_repository import CharacterRepository
+from engine.playtest_ui import save_and_playtest
 from engine.room_repository import RoomRepository
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -136,6 +137,9 @@ class CharacterEditor:
         ttk.Button(buttons, text="characters.jsonへ保存", command=self._save).pack(
             side="left", padx=(8, 0)
         )
+        ttk.Button(buttons, text="保存してテスト", command=self._save_and_playtest).pack(
+            side="left", padx=(8, 0)
+        )
         ttk.Label(outer, textvariable=self.status_var, style=ui_theme.STATUS_LABEL).grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(12, 0)
         )
@@ -240,15 +244,20 @@ class CharacterEditor:
         self.status_var.set(f"{definition.display_name}の変更を反映しました（未保存）")
         return True
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         if not self._apply_fields():
-            return
+            return False
         try:
             self.repository.save(self.definitions)
         except (ValueError, OSError) as exc:
             messagebox.showerror("保存できません", str(exc))
-            return
+            return False
         self.status_var.set("characters.jsonへ保存しました。次回のゲーム起動から反映されます")
+        return True
+
+    def _save_and_playtest(self) -> None:
+        """保存に成功したときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
+        save_and_playtest(self.root, PROJECT_DIR, self._save, self.status_var)
 
     def _show_preview(self, image_path: Path) -> None:
         try:

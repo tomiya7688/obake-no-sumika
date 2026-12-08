@@ -6,10 +6,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import ui_theme
+from .diagnostics_dialog import show_diagnostics, summary_text
 from .godot_runner import GodotInvocation
 from .manifest_loader import load_project_manifest
 from .process_launcher import LaunchedProcess, ProcessLauncher
 from .project_creator import DEFAULT_TEMPLATE_ID, ProjectCreator, TemplateError
+from .project_diagnostics import ERROR, diagnose_project
 from .project_manifest import ProjectManifest
 from .template_dialog import choose_template
 
@@ -64,6 +66,9 @@ class MainWindow:
                 command=lambda editor_id=editor.id: self._launch_editor(editor_id),
             ).pack(fill="x", pady=4)
         ttk.Separator(frame).pack(fill="x", pady=16)
+        ttk.Button(frame, text="プロジェクトを検証", command=self._diagnose_project).pack(
+            fill="x", pady=4
+        )
         ttk.Button(frame, text="プロジェクトを開く", command=self._open_project).pack(
             fill="x", pady=4
         )
@@ -72,6 +77,28 @@ class MainWindow:
         )
         ttk.Separator(frame).pack(fill="x", pady=16)
         ttk.Label(frame, textvariable=self.status, style=ui_theme.STATUS_LABEL).pack(anchor="w")
+
+    # {
+    #   責務: [
+    #     _diagnose_project: 開いているプロジェクトをまとめて診断し、結果を一覧で見せる
+    #   ]
+    #   処理: [
+    #     1: 診断を実行する（ファイルは書き換えない）
+    #     2: 状態表示に件数を出し、診断の一覧を開く
+    #   ]
+    #   引数: []
+    #   戻り値: []
+    #   副作用: [
+    #     診断のウィンドウを開く
+    #   ]
+    # }
+    def _diagnose_project(self) -> None:
+        diagnostics = diagnose_project(self.manifest.root / "engine_project.json")
+        has_error = any(item.severity == ERROR for item in diagnostics)
+        self.status.set(f"診断: {summary_text(diagnostics)}")
+        show_diagnostics(self.root, self.manifest.name, diagnostics)
+        if has_error:
+            self.status.set(f"診断: {summary_text(diagnostics)}（起動前に直してください）")
 
     def _launch_game(self) -> None:
         self._run("ゲーム", self.launcher.launch_game)

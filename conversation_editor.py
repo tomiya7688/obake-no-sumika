@@ -11,6 +11,7 @@ from engine.character_repository import CharacterRepository
 from engine.conversation_repository import ConversationRepository
 from engine.event_repository import EventRepository
 from engine.placement_repository import PlacementRepository
+from engine.playtest_ui import save_and_playtest
 from engine.room_repository import RoomRepository
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -207,6 +208,9 @@ class ConversationEditor:
         # The save button is packed first so a long status message after saving
         # can never squeeze it out of the footer.
         ttk.Button(footer, text="JSONへ保存", command=self.save).pack(side="right")
+        ttk.Button(footer, text="保存してテスト", command=self.save_and_playtest).pack(
+            side="right", padx=(0, 6)
+        )
         ttk.Label(footer, textvariable=self.status_var, style=ui_theme.STATUS_LABEL).pack(
             side="left"
         )
@@ -463,6 +467,10 @@ class ConversationEditor:
         self.refresh_conversations(self.current_conversation)
         self.status_var.set("保存しました。次回ゲーム起動時から反映されます")
         return True
+
+    def save_and_playtest(self) -> None:
+        """保存に成功したときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
+        save_and_playtest(self.root, PROJECT_DIR, self.save, self.status_var)
 
     def on_close(self) -> None:
         answer = messagebox.askyesnocancel("終了", "変更を保存して終了しますか？")

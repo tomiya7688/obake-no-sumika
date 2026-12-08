@@ -18,6 +18,12 @@ def parse_args() -> argparse.Namespace:
     action.add_argument("--validate", action="store_true")
     action.add_argument("--describe", action="store_true", help="プロジェクト構成をJSONで表示")
     action.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="構成とデータをまとめて診断（errorがあれば終了コード1）。--json でJSON出力",
+    )
+    parser.add_argument("--json", action="store_true", help="--diagnose の結果をJSONで表示")
+    action.add_argument(
         "--playtest-godot", action="store_true", help="共有データでGodot版を実行（終了まで待機）"
     )
     parser.add_argument("--godot-bin", type=Path, help="Godot 4実行ファイルのパス")
@@ -26,6 +32,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, help="Godotの乱数seedを固定")
     parser.add_argument("--evaluation-log", type=Path, help="Godotの評価ログ（JSONL）の出力先")
     args = parser.parse_args()
+    if args.json and not args.diagnose:
+        parser.error("--json は --diagnose と併用してください")
     if not args.playtest_godot and (
         args.godot_bin is not None
         or args.headless
@@ -61,6 +69,21 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError) as exc:
             print(f"Godot playtest failed: {exc}", file=sys.stderr)
             return 1
+    if args.diagnose:
+        from engine.project_diagnostics import ERROR, diagnose_project, summarize, to_json
+
+        diagnostics = diagnose_project(args.project)
+        if args.json:
+            print(to_json(diagnostics))
+        else:
+            for item in diagnostics:
+                where = f" ({item.file})" if item.file else ""
+                print(f"[{item.severity}] {item.code}: {item.message}{where}")
+            counts = summarize(diagnostics)
+            print(
+                f"診断: error={counts['error']} warning={counts['warning']} info={counts['info']}"
+            )
+        return 1 if any(item.severity == ERROR for item in diagnostics) else 0
     manifest = load_project_manifest(args.project)
     if args.validate:
         print(
