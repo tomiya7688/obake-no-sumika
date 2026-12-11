@@ -63,3 +63,13 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 
 既存7者・PR時2者は維持する。追加導入したMistral Vibe、OpenCodeのGLM/DeepSeek、OpenRouterのCohere/Inkling系は通常1者、重要変更で最大2者を選ぶ。起動口は `E:/projects/.review-tools/Invoke-ExtraFreeReview.ps1`、実体確認は `Get-ExtraFreeReviewClients.ps1`。手順・無料条件・初回認証は `E:/projects/EXTRA_FREE_REVIEW.md` を実際に読む。同一資料を再送せず、差分と必要な根拠に絞る。出力上限2048トークン、OpenRouter追加枠の独自の回数制限・残10回温存は撤廃し、無料モデルのみ利用する。未認証・枠切れ・無料終了・未応答は記録して省略し、課金・昇格・連続再試行をしない。最低限の既知バグ検出を未確認のモデルを検証済みと報告しない。全レビュアーは編集/ツール/秘密読取禁止。Learning languageの複数AIレビュー除外を維持する。
 <!-- /extra-free-review-policy -->
+
+## サブエージェントのモデル配分
+<!-- model-tier -->
+
+- この節は、担当の使い分けに関する他の記述より優先する。
+- haiku（`implementer`、基本）: 通常の実装・レビュー・調査。ファイル数が多いだけの作業も haiku。
+- sonnet（`implementer-sonnet`）: 複雑な設計や判断。haiku が同じ作業で2回失敗した場合。
+- opus（`implementer-opus`）: 特に専門的な作業や特に複雑な設計。
+- 使用量を抑える: 実装以外は直接の1〜2回の操作で済むならサブエージェントを起動しない。同じ調査を重ねて頼まない。依頼文は対象と返答の上限を絞る。
+- このプロジェクトの基準: デザイン重視（ゲーム設計の比重が大きい）。呼び出し回数の目安 haiku 70 / sonnet 25 / opus 5。ゲームのルール・進行・バランス・体験の設計と評価は sonnet、中核ループや全体構成を決める特に複雑な設計は opus。決まった仕様の実装・データ追加・調査は haiku。
