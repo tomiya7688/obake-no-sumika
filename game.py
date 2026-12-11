@@ -269,6 +269,7 @@ class Ghost:
         self.sequence_steps: list[dict[str, str]] = []
         self.sequence_index = 0
         self.sequence_movers: set[str] = set()
+        self.eating_object: HabitatObject | None = None
 
         # The source art has a visible light/shadow side. Mirroring it makes a
         # real turn readable even though both drawings mostly face the viewer.
@@ -400,6 +401,9 @@ class Ghost:
         self.event_owner = True
         partner.event_owner = False
 
+    # {"責務": "重みで会話を1件選び、2匹で最初の段階から始める",
+    #  "処理": "会話を抽選し、2匹の会話状態と吹き出し位置を初期化して最初の段階を実行する",
+    #  "引数": ["partner: 会話相手", "bounds: 移動できる範囲"], "戻り値": []}
     def start_talking(self, partner: "Ghost", bounds: pygame.Rect) -> None:
         entry = self.rng.choices(
             self.conversation_deck,
@@ -410,6 +414,8 @@ class Ghost:
         self.sequence_index = 0
         self.sequence_movers.clear()
         for ghost, target in ((self, partner), (partner, self)):
+            # 中断した食べる手順の参照は引き継がない。残すと後の会話が無関係な食べ物を片付ける。
+            ghost.eating_object = None
             ghost.current_action = "sequence_wait"
             ghost.talk_target = target
             ghost.talk_text = ""
@@ -478,6 +484,9 @@ class Ghost:
         bounds: pygame.Rect | None = None,
     ) -> None:
         """Execute steps until one needs time or movement to finish."""
+        if self.eating_object is not None:
+            self.eating_object.put_away()
+            self.eating_object = None
         while self.sequence_index < len(self.sequence_steps):
             step = self.sequence_steps[self.sequence_index]
             self.sequence_index += 1
@@ -498,7 +507,7 @@ class Ghost:
                 self.begin_scripted_event(step.get("event", ""), partner, bounds)
                 return
 
-            if step_type in ("move", "take", "put"):
+            if step_type in ("move", "take", "put", "eat"):
                 target_object = self.tagged_object(step.get("tag", ""))
                 if target_object is None:
                     continue
@@ -523,9 +532,12 @@ class Ghost:
                             ghost.current_action = "sequence_wait"
                             ghost.velocity.update(0.0, 0.0)
                     return
-                if step_type == "take":
+                if step_type in ("take", "eat"):
                     actor = actors[0]
                     target_object.take_out(actor.position, actor.facing)
+                    # Python版は口へ運ぶ動きを持たず、一拍おいて次の手順で片付ける。
+                    if step_type == "eat":
+                        self.eating_object = target_object
                 else:
                     target_object.put_away()
                 for ghost in (self, partner):
