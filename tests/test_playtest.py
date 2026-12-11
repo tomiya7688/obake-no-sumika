@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
 import tkinter as tk
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -185,6 +187,42 @@ class SaveAndPlaytestTests(unittest.TestCase):
         ):
             editor.save_and_playtest()
         self.assertEqual(calls, ["save", "run"])
+
+
+# {
+#   "責務": "Windowsのtasklist出力をUTF-8モードで読んでも落ちないことを確かめる",
+#   "フィールド": {"なし": "テストケースだけを持つ"}
+# }
+class ProcessAliveTests(unittest.TestCase):
+    """tasklistのCP932出力（日本語の案内文）を含んでも判定が壊れないことを確認する。"""
+
+    # 日本語Windowsのtasklistが「該当するタスクはありません」を出すときのCP932バイト列
+    CP932_NOTICE = "情報: 指定された条件に一致するタスクは実行されていません。\r\n".encode("cp932")
+
+    def run_tasklist(self, raw: bytes, pid: int) -> bool:
+        """tasklistの出力rawをUTF-8で復号するsubprocess.runを差し替え、_process_aliveを実行する。"""
+
+        # PYTHONUTF8=1のsubprocessは既定でUTF-8復号する。errors指定が無ければ失敗させる
+        def fake_run(args, **kwargs):
+            stdout = raw.decode("utf-8", errors=kwargs.get("errors") or "strict")
+            return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr="")
+
+        # Windows分岐を通すため、engine.playtestのosだけをnt扱いにする
+        fake_os = types.SimpleNamespace(name="nt")
+        with mock.patch("engine.playtest.os", fake_os):
+            with mock.patch("engine.playtest.subprocess.run", side_effect=fake_run) as run:
+                alive = _process_alive(pid)
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+        return alive
+
+    def test_undecodable_tasklist_output_does_not_crash(self) -> None:
+        """CP932の案内文しか無いとき、例外にならず動いていないと判定する。"""
+        self.assertFalse(self.run_tasklist(self.CP932_NOTICE, 1234))
+
+    def test_pid_is_found_even_when_cp932_text_is_present(self) -> None:
+        """CP932の案内文が混ざっていても、PIDを含む行があれば動いていると判定する。"""
+        line = b"python.exe                  1234 Console                    1    10,000 K\r\n"
+        self.assertTrue(self.run_tasklist(line + self.CP932_NOTICE, 1234))
 
 
 if __name__ == "__main__":
