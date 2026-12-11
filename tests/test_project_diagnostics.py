@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -158,12 +159,25 @@ if __name__ == "__main__":
 
 
 class DiagnoseCommandTests(unittest.TestCase):
+    # {
+    #   "責務": "engine_app.py を子プロセスで実行し、診断コマンドの終了コードと出力を返す",
+    #   "処理": "PATHを空にした最小環境で実行し、Windowsで必要なSYSTEMROOTがあれば引き継ぐ",
+    #   "引数": {
+    #     "args": "engine_app.py に渡すコマンドライン引数",
+    #     "project": "--project に渡すマニフェストのパス。Noneなら渡さない"
+    #   },
+    #   "戻り値": "subprocess.CompletedProcess（stdout・stderrは文字列）"
+    # }
     def run_cli(self, *args: str, project: Path | None = None):
         import subprocess
 
         command = [sys.executable, str(PROJECT_DIR / "engine_app.py"), *args]
         if project is not None:
             command += ["--project", str(project)]
+        env = {"PYTHONIOENCODING": "utf-8", "PATH": ""}
+        # Windowsでは SYSTEMROOT が無いと子のPythonが乱数初期化で落ちるため、あれば引き継ぐ
+        if "SYSTEMROOT" in os.environ:
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         return subprocess.run(
             command,
             cwd=tempfile.gettempdir(),
@@ -171,7 +185,7 @@ class DiagnoseCommandTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
             timeout=60,
-            env={"PYTHONIOENCODING": "utf-8", "PATH": ""},
+            env=env,
         )
 
     def test_clean_project_exits_zero_with_a_summary(self):
