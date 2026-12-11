@@ -58,7 +58,7 @@ func run_tests() -> void:
 		finish()
 		return
 	definitions = [data.characters[0].definition, data.characters[1].definition]
-	var raw: Dictionary = data.objects.back().definition.duplicate(true)
+	var raw: Dictionary = data.objects.filter(func(item): return item.definition.get("tag") == "game_device")[0].definition.duplicate(true)
 	check(loader.validate_placements([raw]), "Valid hidden placement is accepted")
 	for changes in [{"visible": "false"}, {"tag": 3}, {"id": ""}, {"x": NAN}]:
 		var invalid := raw.duplicate(true)
@@ -155,6 +155,7 @@ func run_tests() -> void:
 	check(controller.phase == "idle" and controller.movers.is_empty() and pair[0].target == null and pair[1].target == null and device.visible, "Cancel releases navigation; already applied object changes are not rolled back")
 	check(device.holder == null and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18)), "Cancel puts the held object down beside its holder")
 	check_holding()
+	check_eating()
 	pair = make_pair()
 	controller = Controller.new(pair, both_cards.cards, 145, [device])
 	var visible_destination := device.position
@@ -176,8 +177,8 @@ func run_tests() -> void:
 	var game := scene.instantiate()
 	get_root().add_child(game)
 	game.set_process(false)
-	var scene_device = game.objects.back()
-	check(not scene_device.visible and not game.object_views.back().visible and scene_device.snapshot().tag == "game_device", "Scene/log share initially hidden runtime placement state")
+	var scene_device = game.objects.filter(func(item): return item.tag == "game_device")[0]
+	check(not scene_device.visible and not game.object_views[game.objects.find(scene_device)].visible and scene_device.snapshot().tag == "game_device", "Scene/log share initially hidden runtime placement state")
 	scene_device.put_away()
 	game.ghosts[0].position = Vector2(340, 350)
 	game.ghosts[1].position = Vector2(460, 350)
@@ -185,7 +186,7 @@ func run_tests() -> void:
 	game.conversations.start(game.ghosts[0])
 	until_phase(game.ghosts, game.conversations, "talk")
 	game.refresh_views()
-	check(scene_device.visible and game.object_views.back().visible and game.object_views.back().position == scene_device.draw_position() and game.bubbles[1].visible, "Scene renders taken object and subsequent dialogue from the same models")
+	check(scene_device.visible and game.object_views[game.objects.find(scene_device)].visible and game.object_views[game.objects.find(scene_device)].position == scene_device.draw_position() and game.bubbles[1].visible, "Scene renders taken object and subsequent dialogue from the same models")
 	var output: String = game.option("screenshot")
 	if not output.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
@@ -194,7 +195,7 @@ func run_tests() -> void:
 	check(game.conversations.phase == "idle" and game.ghosts[0].target != null and scene_device.visible, "Click cancels tagged sequence and starts collection without undoing take")
 	scene_device.put_away()
 	game.refresh_views()
-	check(not game.object_views.back().visible, "Put removes the sprite from screen")
+	check(not game.object_views[game.objects.find(scene_device)].visible, "Put removes the sprite from screen")
 	game.free()
 	finish()
 
@@ -227,6 +228,46 @@ func check_holding() -> void:
 		if controller.completed_count == 1:
 			break
 	check(followed and second.holder == null and not second.visible, "The object stays with the holder until it is put away")
+
+
+func check_eating() -> void:
+	var pair := make_pair()
+	var kadoka = pair[0]
+	var maru = pair[1]
+	check(kadoka.eat_seconds() > maru.eat_seconds(), "Short hands take longer to eat than the mouth")
+	var mouth: Dictionary = maru.eat_pose(0.4)
+	check(mouth.left < 1.0 and mouth.offset == Vector2(maru.facing * maru.half_size.x * 0.3, maru.half_size.y * 0.4), "The mouth bites from the start without moving the food")
+	var fumbling := true
+	for index in 54:
+		var pose: Dictionary = kadoka.eat_pose(index / 100.0)
+		fumbling = fumbling and pose.left == 1.0 and absf(pose.offset.x) > kadoka.half_size.x * 0.5
+	check(fumbling, "Short hands miss the mouth before the first bite")
+	check(kadoka.eat_pose(0.9).left < 1.0 and is_equal_approx(kadoka.eat_pose(1.0).left, 0.0) and is_equal_approx(maru.eat_pose(1.0).left, 0.0), "Both finish the food")
+	for eater in pair:
+		pair = make_pair()
+		var actor = pair[0] if eater.id == "kadoka" else pair[1]
+		var food := ObjectModel.new({"id": "food", "tag": "food", "x": 400, "y": 300, "width": 24, "visible": false})
+		var other := ObjectModel.new({"id": "other", "tag": "other", "x": 500, "y": 300, "width": 24})
+		var cards := Deck.parse([{"steps": [{"type": "take", "actor": actor.id, "tag": "other"}, {"type": "eat", "actor": actor.id, "tag": "food"}, {"type": "say", "speaker": actor.id, "text": "ごちそうさま"}]}])
+		var controller := Controller.new(pair, cards.cards, 145, [food, other])
+		var state: int = actor.rng.state
+		controller.start(actor)
+		check(until_phase(pair, controller, "eating") and food.holder == actor and food.visible and other.holder == null, "Eating holds the food and puts the other object down: " + actor.id)
+		check(until_phase(pair, controller, "talk") and not food.visible and food.holder == null and food.food_left() == 1.0, "The food is gone before the next line: " + actor.id)
+	for bitten in [false, true]:
+		pair = make_pair()
+		var food := ObjectModel.new({"id": "food", "tag": "food", "x": 400, "y": 300, "width": 24, "visible": false})
+		var cards := Deck.parse([{"steps": [{"type": "eat", "actor": "maru", "tag": "food"}]}])
+		var controller := Controller.new(pair, cards.cards, 145, [food])
+		controller.start(pair[1])
+		check(until_phase(pair, controller, "eating"), "Eating starts without a take step")
+		if bitten:
+			for frame in 600:
+				if food.food_left() < 1.0:
+					break
+				advance(pair, controller)
+		controller.cancel()
+		check(food.holder == null and food.visible != bitten and food.draw_scale() == 1.0, "Interrupting keeps untouched food and clears bitten food: " + str(bitten))
 
 
 func finish() -> void:

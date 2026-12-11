@@ -571,5 +571,75 @@
         "text": "僕が持ってるね"
       }
     ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "みかん、あったよ"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "eat",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "手が、みじかい..."
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "がんばったのだ！"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "take",
+        "actor": "maru",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "あけられないのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "わかった"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "はい"
+      },
+      {
+        "type": "eat",
+        "actor": "maru",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "もちもちなのだ！"
+      }
+    ]
   }
 ]

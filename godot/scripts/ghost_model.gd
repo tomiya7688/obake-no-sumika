@@ -257,5 +257,30 @@ func carry_offset() -> Vector2:
 	return Vector2(facing * half_size.x * ratio.x, half_size.y * ratio.y)
 
 
+# {"責務": "食べ物1個を食べ終える秒数を返す", "処理": "短い手は口まで届きにくいので、口でくわえる場合より長い",
+#  "引数": [], "戻り値": ["秒数"]}
+func eat_seconds() -> float:
+	return 1.8 if carry_style == "mouth" else 3.4
+
+
+# {"責務": "食事の進み具合から食べ物の位置と残りを返す",
+#  "処理": "口でくわえる場合は口元で3回かじる。短い手は2回口へ運び損ねてから、届いて3回かじる",
+#  "引数": ["0から1の進み具合"], "戻り値": ["offset（体の中心からのずれ）とleft（残りの割合）"]}
+func eat_pose(progress: float) -> Dictionary:
+	var done := clampf(progress, 0.0, 1.0)
+	var mouth := Vector2(facing * half_size.x * 0.3, half_size.y * 0.4)
+	var offset := mouth
+	var eaten := done
+	if carry_style != "mouth":
+		# 前半は手を持ち上げても口まで6割しか届かず、手元へ戻る。
+		var fumble := 0.55
+		var reach := 1.0
+		if done < fumble:
+			reach = 0.6 * absf(sin(PI * 2.0 * done / fumble))
+		offset = carry_offset().lerp(mouth, reach)
+		eaten = clampf((done - fumble) / (1.0 - fumble), 0.0, 1.0)
+	return {"offset": offset, "left": 1.0 - floorf(eaten * 3.0 + 0.0001) / 3.0}
+
+
 func snapshot() -> Dictionary:
 	return {"name": id, "x": position.x, "y": position.y, "vx": velocity.x, "vy": velocity.y, "facing": facing, "action": action, "turning": turning, "spin": angle, "target": [target.x, target.y] if target != null else null, "talk": talk_text}

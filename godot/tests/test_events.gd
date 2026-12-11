@@ -248,13 +248,13 @@ func check_scene() -> void:
 	game.conversations.start(game.ghosts[1])
 	check(until_event(game.ghosts, game.conversations, "device_flash"), "Scene reaches lit device")
 	game.refresh_views()
-	check(game.event_view.glows.size() == 1 and game.object_views.back().visible and game.bubbles[1].visible, "Scene renders device, pixel light rays and Maru's bubble")
+	check(game.event_view.glows.size() == 1 and game.object_views[game.objects.find(named(game.objects, "game_device"))].visible and game.bubbles[1].visible, "Scene renders device, pixel light rays and Maru's bubble")
 	if not prefix.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		check(get_root().get_texture().get_image().save_png(prefix + "-device.png") == OK, "Device screenshot saves")
 	game.send_click(Vector2(800, 200))
 	game.refresh_views()
-	check(game.conversations.phase == "idle" and game.event_view.glows.is_empty() and not game.object_views.back().visible and game.ghosts[0].target != null and game.ghosts[1].target != null, "Click cleans event graphics and sends both to collection targets")
+	check(game.conversations.phase == "idle" and game.event_view.glows.is_empty() and not game.object_views[game.objects.find(named(game.objects, "game_device"))].visible and game.ghosts[0].target != null and game.ghosts[1].target != null, "Click cleans event graphics and sends both to collection targets")
 	game.free()
 
 

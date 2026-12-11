@@ -22,6 +22,7 @@ var shadow_layer := Node2D.new()
 var objects: Array = []
 var object_views: Array[Sprite2D] = []
 var object_sizes: Array = []
+var object_base_scales: Array[Vector2] = []
 var event_view := EventView.new()
 var world := Node2D.new()
 var frame_count: int = 0
@@ -103,6 +104,7 @@ func _ready() -> void:
 		world.add_child(sprite)
 		objects.append(model)
 		object_views.append(sprite)
+		object_base_scales.append(sprite.scale)
 		object_sizes.append(sprite.texture.get_size() * sprite.scale)
 	var base_seed := int(option("seed", str(Time.get_ticks_usec() ^ int(Time.get_unix_time_from_system()))))
 	motes = MoteField.new(room.motes, base_seed)
@@ -150,6 +152,8 @@ func refresh_views() -> void:
 	event_view.set_objects(objects, object_sizes)
 	for index in objects.size():
 		object_views[index].position = objects[index].draw_position()
+		# かじった食べ物は小さく描く。
+		object_views[index].scale = object_base_scales[index] * objects[index].draw_scale()
 		object_views[index].visible = objects[index].visible
 	for index in ghosts.size():
 		var model = ghosts[index]

@@ -73,7 +73,15 @@ class TaggedConversationTests(unittest.TestCase):
     def test_existing_object_tags_are_available_to_editor(self):
         self.assertEqual(
             set(PLACEMENT_REPOSITORY.tags()),
-            {"water", "small_rock", "large_rock", "found_item", "game_device"},
+            {
+                "water",
+                "small_rock",
+                "large_rock",
+                "found_item",
+                "game_device",
+                "mikan",
+                "daifuku",
+            },
         )
 
     def test_game_device_event_takes_out_tagged_object(self):
@@ -102,6 +110,42 @@ class TaggedConversationTests(unittest.TestCase):
         self.assertEqual(kadoka.current_action, "flee")
         self.assertEqual(maru.current_action, "flee")
         self.assertLess(kadoka.click_target.x, maru.click_target.x)
+
+    # {"責務": "食べる手順が物を出して次の手順で片付けることを確かめる",
+    #  "処理": "eatを実行して表示を確認し、次の手順へ進めて収納を確認する",
+    #  "引数": [], "戻り値": []}
+    def test_eat_step_shows_food_then_puts_it_away(self):
+        objects = game.load_placed_objects()
+        food = next(item for item in objects if item.tag == "mikan")
+        kadoka, maru = self.make_ghosts(objects, [])
+        bounds = pygame.Rect(74, 80, 812, 446)
+        kadoka.sequence_steps = [{"type": "eat", "actor": "kadoka", "tag": "mikan"}]
+        kadoka.sequence_index = 0
+        kadoka.run_next_conversation_step(maru, bounds)
+        self.assertTrue(food.visible)
+        self.assertEqual(kadoka.current_action, "sequence_pause")
+        kadoka.run_next_conversation_step(maru, bounds)
+        self.assertFalse(food.visible)
+        self.assertIsNone(kadoka.eating_object)
+
+    # {"責務": "中断された食べる手順の食べ物を後の会話が片付けないことを確かめる",
+    #  "処理": "eatの待ち中にクリック移動で中断し、台詞だけの会話を始めて表示と参照を確認する",
+    #  "引数": [], "戻り値": []}
+    def test_interrupted_eat_is_not_put_away_by_a_later_conversation(self):
+        objects = game.load_placed_objects()
+        food = next(item for item in objects if item.tag == "mikan")
+        say = {"type": "say", "speaker": "kadoka", "text": "やあ"}
+        kadoka, maru = self.make_ghosts(objects, [say])
+        bounds = pygame.Rect(74, 80, 812, 446)
+        kadoka.sequence_steps = [{"type": "eat", "actor": "kadoka", "tag": "mikan"}]
+        kadoka.sequence_index = 0
+        kadoka.run_next_conversation_step(maru, bounds)
+        kadoka.go_to((200, 300), bounds)
+        maru.go_to((260, 300), bounds)
+        kadoka.start_talking(maru, bounds)
+        self.assertTrue(food.visible)
+        self.assertIsNone(kadoka.eating_object)
+        self.assertIsNone(maru.eating_object)
 
     def test_unhandled_event_ends_conversation_instead_of_waiting_forever(self):
         objects = game.load_placed_objects()
