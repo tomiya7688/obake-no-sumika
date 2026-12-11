@@ -13,3 +13,7 @@
 | [venv起動機能説明書](venv起動機能説明書.md) | 仮想環境の準備と起動 |
 | [配布物の検証手順](配布物の検証手順.md) | 配布zipのSHA-256・Artifact Attestation の確認方法 |
 | [ワークフロー](ワークフロー/ワークフロー.md) | 1回分の開発手順。main と work の統合は [main_work統合](ワークフロー/main_work統合.md) |
+
+## テンプレート
+
+- [仕様駆動テンプレート](templates/spec-driven/README.md) — 要件・設計・作業計画・不具合の文書の雛形
