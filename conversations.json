@@ -641,5 +641,95 @@
         "text": "もちもちなのだ！"
       }
     ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "move",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "にんげんの、かな"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ぴかぴかなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "わかった、しまうね"
+      },
+      {
+        "type": "put",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ばいばいなのだ〜"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "また、みよう"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "みかん、もつね"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "手、みじかい..."
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ぽろぽろなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "僕、がんばる"
+      },
+      {
+        "type": "put",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "はい、おけた"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "えらいのだ！"
+      }
+    ]
   }
 ]
