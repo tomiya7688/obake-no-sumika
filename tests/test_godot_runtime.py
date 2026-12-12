@@ -248,6 +248,11 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertIn("failures=0", output)
         self.assertIn("GODOT_SHADOW_TESTS", output)
 
+    def test_ghost_tilt_changes_smoothly(self) -> None:
+        output = self.run_godot("--script", "res://tests/test_ghost_sway.gd")
+        self.assertIn("failures=0", output)
+        self.assertIn("GODOT_GHOST_SWAY_TESTS", output)
+
     def test_background_vignette_and_layering(self) -> None:
         output = self.run_godot("--script", "res://tests/test_vignette.gd")
         self.assertIn("failures=0", output)
