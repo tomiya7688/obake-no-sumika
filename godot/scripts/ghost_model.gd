@@ -33,6 +33,10 @@ var loop_start := Vector2.ZERO
 var loop_radius := Vector2(70, 88)
 var loop_travel: float = 150.0
 var angle: float = 0.0
+var loop_angle_offset: float = 0.0 # 宙返り開始時の傾き。宙返り開始後LOOP_CARRY_SECONDSで滑らかに消える
+const SWAY_TAU := 0.16 # 傾きが目標へ追従する時定数(秒)
+const LOOP_CARRY_SECONDS := 1.4 # 宙返り開始時の傾きが消えるまでの秒数(最短の宙返りの1/4周より短い)
+const SWAY_SNAP := 0.0005 # これ未満の傾きは目標と同一視して正確に揃える(約0.03度)
 var target: Variant = null
 var navigation_action: String = "click_move"
 var navigation_speed: float = 75
@@ -102,6 +106,9 @@ func set_velocity(next: Vector2) -> void:
 		velocity = next
 
 
+# {"責務": "宙返りを開始できるか判定して開始する",
+#  "処理": "余白が足りれば宙返りの軌道を乱数で決め、開始時の傾きを引き継ぎ用に保存する",
+#  "引数": [], "戻り値": ["開始できたらtrue"]}
 func begin_loop() -> bool:
 	var room_ahead := (bounds.end.x - position.x) if facing > 0 else (position.x - bounds.position.x)
 	var room_above := position.y - bounds.position.y
@@ -110,6 +117,7 @@ func begin_loop() -> bool:
 	loop_elapsed = 0
 	loop_duration = rng.randf_range(5.8, 8.2)
 	loop_start = position
+	loop_angle_offset = angle
 	loop_travel = minf(rng.randf_range(135, 175), room_ahead - 8)
 	loop_radius = Vector2(rng.randf_range(62, 78), minf(rng.randf_range(78, 98), (room_above - 4) * 0.5))
 	action = "loop"
@@ -178,13 +186,27 @@ func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 
 	navigation_speed = speed
 
 
+# {"責務": "指定の左右へ向けて静止させる",
+#  "処理": "向きと停止を設定する。傾きは急に0へ戻さず、以後のstepで0へ追従させる",
+#  "引数": ["向き(1で右、-1で左)"], "戻り値": []}
 func face_toward(direction: int) -> void:
 	set_velocity(Vector2(direction, 0))
 	velocity = Vector2.ZERO
 	pending_velocity = Vector2.ZERO
-	angle = 0
 
 
+# {"責務": "傾きを目標の傾きへなめらかに近づける",
+#  "処理": "フレーム時間に依存しない 1-exp(-delta/時定数) の割合で近づけ、目標との差が極小なら目標へ揃える。乱数は使わない",
+#  "引数": ["目標の傾き(ラジアン)", "経過秒数"], "戻り値": []}
+func follow_angle(goal: float, delta: float) -> void:
+	angle = lerpf(angle, goal, 1.0 - exp(-delta / SWAY_TAU))
+	if absf(angle - goal) < SWAY_SNAP:
+		angle = goal
+
+
+# {"責務": "1フレーム分の移動・行動・傾きを進める",
+#  "処理": "宙返り・旋回・会話制御・通常移動を処理し、通常時の傾きは速度から決めた目標へ追従させる",
+#  "引数": ["経過秒数"], "戻り値": []}
 func step(delta: float) -> void:
 	delta = maxf(delta, 0)
 	elapsed += delta
@@ -194,9 +216,11 @@ func step(delta: float) -> void:
 		var progress := clampf(loop_elapsed / loop_duration, 0, 1)
 		var orbit := TAU * progress
 		position = loop_start + Vector2(facing * (loop_travel * progress + loop_radius.x * sin(orbit)), -loop_radius.y * (1 - cos(orbit)))
-		angle = -facing * orbit # Godot positive rotation is clockwise (pygame is opposite).
+		# 開始時の傾きは急に消さず、宙返りの回転へ余弦で滑らかに引き継ぐ(回転自体の角速度を大きく乱さない)。
+		var carry := 0.5 * (1.0 + cos(PI * minf(loop_elapsed / LOOP_CARRY_SECONDS, 1.0)))
+		angle = -facing * orbit + loop_angle_offset * carry # Godot positive rotation is clockwise (pygame is opposite).
 		if progress >= 1:
-			angle = 0
+			angle = 0 # 宙返り中の回転は2πに達して見た目は0と同じ。以後は0から追従する。
 			action = "forward"
 			action_timer = rng.randf_range(2.5, 5.5)
 			set_velocity(Vector2(facing, 0) * random_speed())
@@ -211,10 +235,11 @@ func step(delta: float) -> void:
 			turning = false
 			turn_scale = 1
 			velocity = pending_velocity
+		follow_angle(0.0, delta)
 		return
 	if conversation_controlled and target == null:
 		velocity = Vector2.ZERO
-		angle = 0
+		follow_angle(0.0, delta)
 		return
 	if target != null:
 		var distance: Vector2 = target - position
@@ -232,6 +257,7 @@ func step(delta: float) -> void:
 		if action_timer <= 0:
 			choose_action()
 	if turning or action == "loop":
+		follow_angle(0.0, delta)
 		return
 	var next := position + velocity * delta
 	var reflected := velocity
@@ -242,7 +268,7 @@ func step(delta: float) -> void:
 	position = clamp_position(next)
 	if reflected != velocity:
 		set_velocity(reflected)
-	angle = deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5))
+	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
 
 
 func draw_position() -> Vector2:
