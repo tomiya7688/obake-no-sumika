@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,28 @@ def record(calls: list[str], name: str) -> bool:
     return True
 
 
+# {
+#   "責務": "試遊の子プロセスがログを掴んでいる間は待ち、一時フォルダを確実に片付ける",
+#   "処理": "TemporaryDirectory.cleanup を呼び、OSError なら0.25秒間隔で最大10秒再試行する。それでも消せなければ無視して終える",
+#   "引数": {"temp": "片付ける tempfile.TemporaryDirectory"},
+#   "戻り値": []
+# }
+def remove_temp_dir(temp: tempfile.TemporaryDirectory) -> None:
+    """一時フォルダを片付ける。掴まれている間は短く待ち、最後は無視する。"""
+    deadline = time.monotonic() + 10.0
+    while True:
+        try:
+            temp.cleanup()
+            return
+        except OSError:
+            # tempfile の onerror が掴まれたファイルを再度削除しようとして NotADirectoryError
+            # (WinError 267) を出すことがあるため、PermissionError に限らず OSError で再試行する
+            if time.monotonic() >= deadline:
+                shutil.rmtree(temp.name, ignore_errors=True)
+                return
+            time.sleep(0.25)
+
+
 def launched_of(result: PlaytestResult) -> LaunchedProcess:
     """起動済みの結果から子プロセスを取り出す（起動していなければ失敗にする）。"""
     assert result.launched is not None, result.message
@@ -53,7 +76,7 @@ def launched_of(result: PlaytestResult) -> LaunchedProcess:
 class PlaytestServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(remove_temp_dir, self.temp)
         self.manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
         self.service = PlaytestService(self.manifest)
         env = mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"})
@@ -140,7 +163,7 @@ class SaveAndPlaytestTests(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(remove_temp_dir, self.temp)
         manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
         self.project = manifest.parent
         self.status = tk.StringVar(master=self.root)
