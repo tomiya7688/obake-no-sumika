@@ -241,15 +241,18 @@ func end_flee() -> void:
 
 
 # {"責務": "逃走の1フレームを進める",
-#  "処理": "逃走速度で動かし、壁に当たれば成分を反転して部屋の範囲に収める。円の外に出るか上限秒数に達したら逃走を終える",
+#  "処理": "反転前の計算で壁に当たるか判定し、当たった成分の速度を反転する。反転後の速度で次の位置を計算し直して部屋の範囲に収める。円の外に出るか上限秒数に達したら逃走を終える",
 #  "引数": ["経過秒数"], "戻り値": []}
 func step_flee(delta: float) -> void:
 	flee_elapsed += delta
+	# 壁判定は反転前の位置で行う（従来どおり）
 	var next := position + flee_velocity * delta
 	if next.x < bounds.position.x or next.x > bounds.end.x:
 		flee_velocity.x *= -1
 	if next.y < bounds.position.y or next.y > bounds.end.y:
 		flee_velocity.y *= -1
+	# 反転後の速度で位置を進め直し、端で止まらないようにする
+	next = position + flee_velocity * delta
 	position = clamp_position(next)
 	velocity = flee_velocity
 	facing = 1 if flee_velocity.x >= 0 else -1
