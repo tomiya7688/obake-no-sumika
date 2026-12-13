@@ -37,6 +37,16 @@ var loop_angle_offset: float = 0.0 # 宙返り開始時の傾き。宙返り開�
 const SWAY_TAU := 0.16 # 傾きが目標へ追従する時定数(秒)
 const LOOP_CARRY_SECONDS := 1.4 # 宙返り開始時の傾きが消えるまでの秒数(最短の宙返りの1/4周より短い)
 const SWAY_SNAP := 0.0005 # これ未満の傾きは目標と同一視して正確に揃える(約0.03度)
+const LIGHT_RADIUS := 80.0 # 光の円の半径(px)。main.gd の描画も同じ値を使う
+const FLEE_SECONDS := 1.2 # 光から逃げる上限の秒数
+const AFTERGLOW_SECONDS := 0.8 # 逃げ終わった後、その場で浮いて待つ秒数
+var light_on: bool = false # 右ボタンのライトが出ているか
+var light_center := Vector2.ZERO # ライトの中心(部屋の座標)
+var light_inside: bool = false # 今の光の円の中にいて、入った瞬間の抽選を済ませたか
+var fleeing: bool = false # 光から逃げている最中か
+var flee_elapsed: float = 0.0 # 逃走を始めてからの秒数
+var flee_velocity := Vector2.ZERO # 逃走の速度。壁に当たると成分を反転する
+var afterglow: float = 0.0 # 逃走後に浮いて待つ残りの秒数
 var target: Variant = null
 var navigation_action: String = "click_move"
 var navigation_speed: float = 75
@@ -179,6 +189,87 @@ func choose_action() -> void:
 	action_timer = rng.randf_range(0.65, 1.7) if action == "dash" else rng.randf_range(1.4, 7.5)
 
 
+# {"責務": "ライトの状態を受け取る",
+#  "処理": "右ボタンのライトが出ているかと中心を保存する。反応の判定は次のstepで行う",
+#  "引数": ["ライトが出ているか", "ライトの中心(部屋の座標)"], "戻り値": []}
+func set_light(active: bool, center: Vector2) -> void:
+	light_on = active
+	light_center = center
+
+
+# {"責務": "光の円へ入った瞬間に反応するかを抽選する",
+#  "処理": "逃走中・余韻中・会話やイベント中は抽選しない。flee の重み(未指定は100)を反応する確率(%)として抽選し、当たれば逃走を始める",
+#  "引数": [], "戻り値": []}
+func react_to_light() -> void:
+	if fleeing or afterglow > 0 or conversation_controlled:
+		return
+	var chance := float(weights.get("flee", 100))
+	if rng.randf() * 100.0 >= chance:
+		return
+	start_flee()
+
+
+# {"責務": "光の中心から離れる向きへ逃走を始める",
+#  "処理": "進行中の行動・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
+#  "引数": [], "戻り値": []}
+func start_flee() -> void:
+	var away := position - light_center
+	if away.length_squared() < 0.0001:
+		away = Vector2(facing, 0)
+	var speed := maxf(rng.randf_range(110, 160) * personality, LIGHT_RADIUS / FLEE_SECONDS)
+	flee_velocity = away.normalized() * speed
+	fleeing = true
+	flee_elapsed = 0.0
+	action = "flee"
+	target = null
+	turning = false
+	turn_scale = 1.0
+	pending_velocity = Vector2.ZERO
+	heading = flee_velocity.normalized()
+	facing = 1 if flee_velocity.x >= 0 else -1
+
+
+# {"責務": "逃走を終えて余韻に入る",
+#  "処理": "逃走を止め、余韻の秒数を設定する。速度を0にして、余韻が終わるまで通常の行動を選ばない",
+#  "引数": [], "戻り値": []}
+func end_flee() -> void:
+	fleeing = false
+	afterglow = AFTERGLOW_SECONDS
+	action = "stop"
+	action_timer = 0.0
+	velocity = Vector2.ZERO
+
+
+# {"責務": "逃走の1フレームを進める",
+#  "処理": "逃走速度で動かし、壁に当たれば成分を反転して部屋の範囲に収める。円の外に出るか上限秒数に達したら逃走を終える",
+#  "引数": ["経過秒数"], "戻り値": []}
+func step_flee(delta: float) -> void:
+	flee_elapsed += delta
+	var next := position + flee_velocity * delta
+	if next.x < bounds.position.x or next.x > bounds.end.x:
+		flee_velocity.x *= -1
+	if next.y < bounds.position.y or next.y > bounds.end.y:
+		flee_velocity.y *= -1
+	position = clamp_position(next)
+	velocity = flee_velocity
+	facing = 1 if flee_velocity.x >= 0 else -1
+	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
+	if flee_elapsed >= FLEE_SECONDS or position.distance_to(light_center) >= LIGHT_RADIUS:
+		end_flee()
+
+
+# {"責務": "光の円に入ったかを調べ、入った瞬間だけ反応を抽選する",
+#  "処理": "円の中にいて、前フレームまで外だった時だけ react_to_light を呼ぶ。円の外へ出たら次の入場に備えてリセットする。円の中に残る間は再抽選しない",
+#  "引数": [], "戻り値": []}
+func update_light_state() -> void:
+	var inside := light_on and position.distance_to(light_center) < LIGHT_RADIUS
+	if inside and not light_inside:
+		light_inside = true
+		react_to_light()
+	elif not inside:
+		light_inside = false
+
+
 func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 75) -> void:
 	# Finish the current loop/turn before responding; never cancel half a revolution.
 	target = clamp_position(point)
@@ -211,6 +302,19 @@ func step(delta: float) -> void:
 	delta = maxf(delta, 0)
 	elapsed += delta
 	talk_cooldown = maxf(0, talk_cooldown - delta)
+	afterglow = maxf(0, afterglow - delta)
+	update_light_state()
+	if fleeing:
+		if conversation_controlled:
+			end_flee() # 会話が始まったら逃走をやめて会話に任せる
+		else:
+			step_flee(delta)
+			return
+	if afterglow > 0 and target == null and not conversation_controlled:
+		# 余韻中はその場で浮いて待つ。目的地や会話の指示があればそちらを優先する。
+		velocity = Vector2.ZERO
+		follow_angle(0.0, delta)
+		return
 	if action == "loop":
 		loop_elapsed += delta
 		var progress := clampf(loop_elapsed / loop_duration, 0, 1)
