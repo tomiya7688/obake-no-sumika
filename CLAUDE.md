@@ -57,24 +57,11 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 既存の開発/CI手順に適合する整形確認を整え、実行コマンド・バージョン・対象・結果を完了報告に残す。未実行は理由と残件を記録し、導入済み/設定済みだけで整形済みとしない。詳細は `E:/projects/FORMATTER_OPERATIONS.md`。Learning languageもこの整形指示の対象（複数AIレビューの除外とは別）。
 <!-- /post-work-formatter-policy -->
 
-<!-- extra-free-review-policy:2026-10-26 -->
 ## サブエージェントのモデル配分
 
-このプロジェクトは `E:/projects/small_projects/cloud-sync/model-tiers.json` の「デザイン重視」tier（比率 haiku 70 / sonnet 25 / opus 5。作業の種類ごとの割当は同ファイルの rule に従う）に従う。
+実装担当の配分（haiku / sonnet / opus の使い分け、2回失敗の扱い、起動指定）は [モデル分担](docs/ワークフロー/モデル分担.md) の「実装担当の配分」節に従う。
 
-- サブエージェントは、独立した作業で全体の使用量が減る場合に限って使う。数回の操作で済む作業は主担当が直接行う。
-- 決まった仕様の実装・データ追加・読み取り専用の調査・レビュー・テスト追加: `implementer`（haiku）。
-- ルール・進行・体験の設計と評価、判断を伴う実装: `implementer-sonnet`。
-- 中核ループや全体構成を決める特に複雑な設計: `implementer-opus`。
-- 設計判断・複数の結果の統合・最終確認は主担当が行う。
-- 「2回失敗」は、同じ作業を同じ完了条件（テスト・検証コマンドの終了コード）で再試行して満たせなかった回数とする。環境の問題（依存の未導入、パス、権限など）が原因の失敗は、モデルを上げても解消しないため昇格の対象にせず、原因を記録して主担当が直す。
-- 2回目の失敗の後は、同じ作業を1段上のモデル（haiku なら sonnet、sonnet なら opus）で行う。opus でも失敗した場合は、原因と試したことを記録してユーザーに報告する（それ以上は上げない）。
-- ファイル数が多いだけの作業は haiku のまま。
-- 起動時は、Agent ツールの `subagent_type` に定義名（`implementer` / `implementer-sonnet` / `implementer-opus`）を指定し、`model` に `haiku` / `sonnet` / `opus` を指定する。定義に書かれた model と食い違う場合は、Agent ツールの `model` の指定を優先する。
-- ソースコードの変更は実装担当に任せ、主担当が直接行わない（`.claude/` 配下、文書、データ（md・json 等）は主担当が直接編集してよい）。
-
-完了時の報告には、作業中に行った全ての起動について、モデルと作業内容を書く（直近の1回だけにしない）。
-
+<!-- extra-free-review-policy:2026-10-26 -->
 ## 追加無料レビュアーの利用と節約
 
 既存7者・PR時2者は維持する。追加導入したMistral Vibe、OpenCodeのGLM/DeepSeek、OpenRouterのCohere/Inkling系は通常1者、重要変更で最大2者を選ぶ。起動口は `E:/projects/.review-tools/Invoke-ExtraFreeReview.ps1`、実体確認は `Get-ExtraFreeReviewClients.ps1`。手順・無料条件・初回認証は `E:/projects/EXTRA_FREE_REVIEW.md` を実際に読む。同一資料を再送せず、差分と必要な根拠に絞る。出力上限2048トークン、OpenRouter追加枠の独自の回数制限・残10回温存は撤廃し、無料モデルのみ利用する。未認証・枠切れ・無料終了・未応答は記録して省略し、課金・昇格・連続再試行をしない。最低限の既知バグ検出を未確認のモデルを検証済みと報告しない。全レビュアーは編集/ツール/秘密読取禁止。Learning languageの複数AIレビュー除外を維持する。
