@@ -78,6 +78,10 @@ class ConversationEditorButtonTests(unittest.TestCase):
                     # The button must sit inside its own column, not only inside the window.
                     self.assertGreaterEqual(left, 0)
                     self.assertLessEqual(right, column.winfo_width())
+                    # 列自体もウィンドウの内側に収まることを確認する
+                    column_left = column.winfo_rootx() - root.winfo_rootx()
+                    self.assertGreaterEqual(column_left, 0)
+                    self.assertLessEqual(column_left + column.winfo_width(), root.winfo_width())
 
     def test_save_button_survives_a_long_status_message(self) -> None:
         min_width, min_height = self.root.minsize()
