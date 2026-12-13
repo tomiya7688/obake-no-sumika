@@ -58,6 +58,18 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 <!-- /post-work-formatter-policy -->
 
 <!-- extra-free-review-policy:2026-10-26 -->
+## サブエージェントのモデル配分
+
+このプロジェクトは `E:/projects/small_projects/cloud-sync/model-tiers.json` の「デザイン重視」tier（haiku 70 / sonnet 25 / opus 5）に従う。
+
+- 決まった仕様の実装・データ追加・調査・レビュー・テスト追加: `implementer`（haiku）。
+- ルール・進行・体験の設計と評価、判断を伴う実装: `implementer-sonnet`。
+- 中核ループや全体構成を決める特に複雑な設計: `implementer-opus`。
+- haiku で2回失敗した作業だけ1段上げる。ファイル数が多いだけの作業は haiku のまま。
+- 起動時は `model` を必ず指定する。実装（ソースコードの変更）は主担当が直接行わず、実装担当に任せる。
+
+完了時の報告には、直近の起動で使ったモデルと作業内容を書く。
+
 ## 追加無料レビュアーの利用と節約
 
 既存7者・PR時2者は維持する。追加導入したMistral Vibe、OpenCodeのGLM/DeepSeek、OpenRouterのCohere/Inkling系は通常1者、重要変更で最大2者を選ぶ。起動口は `E:/projects/.review-tools/Invoke-ExtraFreeReview.ps1`、実体確認は `Get-ExtraFreeReviewClients.ps1`。手順・無料条件・初回認証は `E:/projects/EXTRA_FREE_REVIEW.md` を実際に読む。同一資料を再送せず、差分と必要な根拠に絞る。出力上限2048トークン、OpenRouter追加枠の独自の回数制限・残10回温存は撤廃し、無料モデルのみ利用する。未認証・枠切れ・無料終了・未応答は記録して省略し、課金・昇格・連続再試行をしない。最低限の既知バグ検出を未確認のモデルを検証済みと報告しない。全レビュアーは編集/ツール/秘密読取禁止。Learning languageの複数AIレビュー除外を維持する。
