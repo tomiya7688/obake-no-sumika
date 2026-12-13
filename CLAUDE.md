@@ -57,6 +57,10 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 既存の開発/CI手順に適合する整形確認を整え、実行コマンド・バージョン・対象・結果を完了報告に残す。未実行は理由と残件を記録し、導入済み/設定済みだけで整形済みとしない。詳細は `E:/projects/FORMATTER_OPERATIONS.md`。Learning languageもこの整形指示の対象（複数AIレビューの除外とは別）。
 <!-- /post-work-formatter-policy -->
 
+## サブエージェントのモデル配分
+
+実装担当の配分（haiku / sonnet / opus の使い分け、2回失敗の扱い、起動指定）は [モデル分担](docs/ワークフロー/モデル分担.md) の「実装担当の配分」節に従う。
+
 <!-- extra-free-review-policy:2026-10-26 -->
 ## 追加無料レビュアーの利用と節約
 
