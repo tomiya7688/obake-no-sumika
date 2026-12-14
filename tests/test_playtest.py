@@ -1,0 +1,191 @@
+"""保存してテストの共通導線が、実際のプロセスで検証・単一起動・再起動を行うことを確認する。"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import tkinter as tk
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(ROOT))
+
+import conversation_editor
+from engine import playtest_ui
+from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
+from engine.process_launcher import LaunchedProcess
+from engine.project_creator import ProjectCreator
+from tests.godot_support import find_test_godot
+
+GODOT = find_test_godot()
+
+
+def wait_until(condition, timeout: float = 10.0) -> bool:
+    """条件が満たされるまで短く待つ。"""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return condition()
+
+
+def record(calls: list[str], name: str) -> bool:
+    """呼ばれた順を記録し、成功（True）を返す。"""
+    calls.append(name)
+    return True
+
+
+def launched_of(result: PlaytestResult) -> LaunchedProcess:
+    """起動済みの結果から子プロセスを取り出す（起動していなければ失敗にする）。"""
+    assert result.launched is not None, result.message
+    return result.launched
+
+
+class PlaytestServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
+        self.addCleanup(self.temp.cleanup)
+        self.manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
+        self.service = PlaytestService(self.manifest)
+        env = mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self.stop_running)
+
+    def stop_running(self) -> None:
+        pid = self.service.running_pid()
+        if pid is not None:
+            _terminate(pid)
+
+    def test_valid_project_starts_and_records_the_pid(self) -> None:
+        result = self.service.start(PYTHON)
+        self.assertEqual(result.status, "started", result.message)
+        self.assertFalse(result.restarted)
+        pid = launched_of(result).process.pid
+        self.assertEqual(self.service.running_pid(), pid)
+        self.assertTrue(_process_alive(pid))
+        state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state, {"pid": pid, "runtime": PYTHON})
+
+    def test_starting_again_stops_the_previous_game_and_runs_only_one(self) -> None:
+        first = self.service.start(PYTHON)
+        self.assertEqual(first.status, "started", first.message)
+        first_pid = launched_of(first).process.pid
+        second = self.service.start(PYTHON)
+        self.assertEqual(second.status, "started", second.message)
+        self.assertTrue(second.restarted)
+        second_pid = launched_of(second).process.pid
+        self.assertNotEqual(first_pid, second_pid)
+        launched_of(first).process.wait(timeout=10)
+        self.assertFalse(_process_alive(first_pid))
+        self.assertTrue(_process_alive(second_pid))
+        self.assertEqual(self.service.running_pid(), second_pid)
+
+    def test_validation_errors_block_the_launch_and_leave_the_running_game_alone(self) -> None:
+        running = self.service.start(PYTHON)
+        self.assertEqual(running.status, "started", running.message)
+        pid = launched_of(running).process.pid
+        events = self.service.root / "events.json"
+        events.write_text("{broken", encoding="utf-8")
+        result = self.service.start(PYTHON)
+        self.assertEqual(result.status, "blocked")
+        self.assertIsNone(result.launched)
+        self.assertTrue(any(item.severity == "error" for item in result.diagnostics))
+        self.assertTrue(_process_alive(pid))
+        self.assertEqual(self.service.running_pid(), pid)
+
+    def test_stale_record_is_ignored_and_removed(self) -> None:
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text('{"pid": 2147480000}', encoding="utf-8")
+        self.assertIsNone(self.service.running_pid())
+        self.assertFalse(self.service.state_path.exists())
+        self.service.state_path.write_text("not json", encoding="utf-8")
+        self.assertIsNone(self.service.running_pid())
+
+    def test_unknown_runtime_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self.service.start("flash")
+
+    @unittest.skipUnless(GODOT, "Godot runtime unavailable; set GODOT_BIN")
+    def test_godot_runtime_really_runs_the_project(self) -> None:
+        # Godot版はかどか・まるの2人を前提にするため、実プロジェクトで確かめる
+        service = PlaytestService(
+            ROOT / "engine_project.json",
+            {"executable": GODOT, "headless": True, "test_frames": 120, "seed": 1},
+        )
+        self.addCleanup(service.state_path.unlink, missing_ok=True)
+        result = service.start()
+        self.assertEqual(result.status, "started", result.message)
+        self.assertEqual(
+            launched_of(result).process.wait(timeout=60), 0, launched_of(result).log_tail()
+        )
+        self.assertIn("GODOT_SMOKE_OK", launched_of(result).log_tail())
+
+
+class SaveAndPlaytestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk を開けません: {error}")
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
+        self.addCleanup(self.temp.cleanup)
+        manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
+        self.project = manifest.parent
+        self.status = tk.StringVar(master=self.root)
+
+    def test_failed_save_never_launches(self) -> None:
+        with mock.patch.object(playtest_ui, "PlaytestService") as service:
+            result = playtest_ui.save_and_playtest(
+                self.root, self.project, lambda: False, self.status
+            )
+        self.assertIsNone(result)
+        service.assert_not_called()
+
+    def test_validation_error_shows_the_diagnostics_and_does_not_launch(self) -> None:
+        (self.project / "events.json").write_text("{broken", encoding="utf-8")
+        with mock.patch.object(playtest_ui, "show_diagnostics") as shown:
+            result = playtest_ui.save_and_playtest(
+                self.root, self.project, lambda: True, self.status
+            )
+        assert result is not None
+        self.assertEqual(result.status, "blocked")
+        shown.assert_called_once()
+        self.assertIn("検証エラー", self.status.get())
+
+    def test_the_project_dir_decides_the_target(self) -> None:
+        service = mock.Mock()
+        service.start.return_value = mock.Mock(status="started", message="ok")
+        with mock.patch.object(playtest_ui, "PlaytestService", return_value=service) as cls:
+            playtest_ui.save_and_playtest(self.root, self.project, lambda: True, self.status)
+        cls.assert_called_once_with(self.project / "engine_project.json")
+        self.assertEqual(self.status.get(), "ok")
+
+    def test_the_conversation_editor_button_saves_then_launches(self) -> None:
+        editor = conversation_editor.ConversationEditor(self.root)
+        calls: list[str] = []
+        with (
+            mock.patch.object(editor, "save", side_effect=lambda: record(calls, "save")),
+            mock.patch.object(
+                conversation_editor,
+                "save_and_playtest",
+                side_effect=lambda root, directory, save, status: (
+                    calls.append("run") if save() else None
+                ),
+            ),
+        ):
+            editor.save_and_playtest()
+        self.assertEqual(calls, ["save", "run"])
+
+
+if __name__ == "__main__":
+    unittest.main()
