@@ -33,9 +33,10 @@ def buttons(widget: tk.Misc):
 #   "戻り値": "ボタンが属する ttk.LabelFrame"
 # }
 def owning_column(button: tk.Misc) -> ttk.LabelFrame:
-    widget = button.master
-    while not isinstance(widget, ttk.LabelFrame):
+    widget: tk.Misc | None = button.master
+    while widget is not None and not isinstance(widget, ttk.LabelFrame):
         widget = widget.master
+    assert isinstance(widget, ttk.LabelFrame)
     return widget
 
 
