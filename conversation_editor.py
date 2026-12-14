@@ -6,10 +6,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
+from engine import ui_theme
 from engine.character_repository import CharacterRepository
 from engine.conversation_repository import ConversationRepository
 from engine.event_repository import EventRepository
 from engine.placement_repository import PlacementRepository
+from engine.playtest_ui import save_and_playtest
 from engine.room_repository import RoomRepository
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -37,6 +39,7 @@ STEP_LABELS = {
     "say": "セリフ",
     "move": "タグへ移動",
     "take": "タグの物を取り出す",
+    "eat": "タグの物を食べる",
     "put": "タグの物をしまう",
     "event": "既存イベント（ここで会話終了）",
 }
@@ -73,6 +76,7 @@ class ConversationEditor:
         self.root.title("おばけの住処・会話エディタ")
         self.root.geometry("1180x680")
         self.root.minsize(960, 560)
+        ui_theme.apply(self.root)
         self.data = CONVERSATION_REPOSITORY.load_editable()
         self.load_problems = CONVERSATION_REPOSITORY.load_problems()
         self.tags = PLACEMENT_REPOSITORY.tags()
@@ -137,7 +141,7 @@ class ConversationEditor:
         ttk.Label(
             weight_frame,
             text="大きいほど選ばれやすい",
-            foreground="#666666",
+            style=ui_theme.MUTED_LABEL,
         ).pack(side="left", padx=(7, 0))
 
         steps = ttk.LabelFrame(outer, text="この会話の順番", padding=8)
@@ -155,9 +159,7 @@ class ConversationEditor:
             ("↑", lambda: self.move_step(-1)),
             ("↓", lambda: self.move_step(1)),
         ):
-            ttk.Button(step_buttons, text=label, command=command).pack(
-                side="left", padx=(0, 4)
-            )
+            ttk.Button(step_buttons, text=label, command=command).pack(side="left", padx=(0, 4))
         fields = ttk.LabelFrame(outer, text="選択した手順を編集", padding=12)
         fields.grid(row=0, column=2, sticky="nsew")
         fields.columnconfigure(0, weight=1)
@@ -190,7 +192,7 @@ class ConversationEditor:
         ttk.Label(
             fields,
             text="タグはオブジェクトエディタで設定します。取り出す＝表示、しまう＝非表示です。",
-            foreground="#666666",
+            style=ui_theme.MUTED_LABEL,
             wraplength=420,
         ).grid(row=8, column=0, sticky="w", pady=(0, 10))
 
@@ -203,9 +205,30 @@ class ConversationEditor:
 
         footer = ttk.Frame(fields)
         footer.grid(row=11, column=0, sticky="ew")
-        ttk.Label(footer, textvariable=self.status_var).pack(side="left")
+        # The save button is packed first so a long status message after saving
+        # can never squeeze it out of the footer.
         ttk.Button(footer, text="JSONへ保存", command=self.save).pack(side="right")
+        ttk.Button(footer, text="保存してテスト", command=self.save_and_playtest).pack(
+            side="right", padx=(0, 6)
+        )
+        ttk.Label(footer, textvariable=self.status_var, style=ui_theme.STATUS_LABEL).pack(
+            side="left"
+        )
         self.update_field_states()
+        # Reserve what the button rows actually need, which depends on the
+        # platform font, so no button is ever cut off (Issue #133). Only the
+        # text area shrinks when the window does.
+        self.root.update_idletasks()
+        left = conversations.winfo_reqwidth() + 8
+        middle = steps.winfo_reqwidth() + 8
+        right = max(320, footer.winfo_reqwidth() + 40)
+        outer.columnconfigure(0, minsize=left)
+        outer.columnconfigure(1, minsize=middle)
+        outer.columnconfigure(2, minsize=right)
+        needed = 24 + left + middle + right
+        self.root.minsize(max(960, needed), 560)
+        if needed > 1180:
+            self.root.geometry(f"{needed}x680")
 
     def conversation_label(self, item: dict) -> str:
         parts = [self.step_label(step) for step in item["steps"][:2]]
@@ -217,7 +240,7 @@ class ConversationEditor:
         kind = step["type"]
         if kind == "say":
             return f"{ACTOR_LABELS[step['speaker']]}「{step['text']}」"
-        if kind in ("move", "take", "put"):
+        if kind in ("move", "take", "put", "eat"):
             return f"{ACTOR_LABELS[step['actor']]}：{STEP_LABELS[kind]} #{step['tag']}"
         return f"イベント：{EVENT_LABELS[step['event']]}"
 
@@ -272,7 +295,9 @@ class ConversationEditor:
         kind = STEP_VALUES.get(self.step_type_var.get(), "say")
         self.actor_combo.configure(state="readonly" if kind != "event" else "disabled")
         self.text.configure(state="normal" if kind == "say" else "disabled")
-        self.tag_combo.configure(state="normal" if kind in ("move", "take", "put") else "disabled")
+        self.tag_combo.configure(
+            state="normal" if kind in ("move", "take", "put", "eat") else "disabled"
+        )
         self.event_combo.configure(state="readonly" if kind == "event" else "disabled")
 
     def build_current_step(self) -> dict[str, str]:
@@ -282,7 +307,7 @@ class ConversationEditor:
             if actor == BOTH_ACTOR:
                 actor = DEFAULT_SPEAKER
             return {"type": "say", "speaker": actor, "text": self.text.get("1.0", "end-1c").strip()}
-        if kind in ("move", "take", "put"):
+        if kind in ("move", "take", "put", "eat"):
             return {"type": kind, "actor": actor, "tag": self.tag_var.get().strip()}
         return {"type": "event", "event": EVENT_VALUES.get(self.event_var.get(), DEFAULT_EVENT)}
 
@@ -347,10 +372,15 @@ class ConversationEditor:
 
     def add_conversation(self) -> None:
         self.commit_step()
-        self.data.append({"weight": 1, "steps": [
-            {"type": "say", "speaker": speaker, "text": "新しいセリフ"}
-            for speaker in SPEAKER_IDS[:2]
-        ]})
+        self.data.append(
+            {
+                "weight": 1,
+                "steps": [
+                    {"type": "say", "speaker": speaker, "text": "新しいセリフ"}
+                    for speaker in SPEAKER_IDS[:2]
+                ],
+            }
+        )
         self.refresh_conversations(len(self.data) - 1)
         self.status_var.set("未保存の変更があります")
 
@@ -371,7 +401,10 @@ class ConversationEditor:
         destination = self.current_conversation + amount
         if not 0 <= destination < len(self.data):
             return
-        self.data[self.current_conversation], self.data[destination] = self.data[destination], self.data[self.current_conversation]
+        self.data[self.current_conversation], self.data[destination] = (
+            self.data[destination],
+            self.data[self.current_conversation],
+        )
         self.refresh_conversations(destination)
         self.status_var.set("未保存の変更があります")
 
@@ -434,6 +467,10 @@ class ConversationEditor:
         self.refresh_conversations(self.current_conversation)
         self.status_var.set("保存しました。次回ゲーム起動時から反映されます")
         return True
+
+    def save_and_playtest(self) -> None:
+        """保存に成功したときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
+        save_and_playtest(self.root, PROJECT_DIR, self.save, self.status_var)
 
     def on_close(self) -> None:
         answer = messagebox.askyesnocancel("終了", "変更を保存して終了しますか？")

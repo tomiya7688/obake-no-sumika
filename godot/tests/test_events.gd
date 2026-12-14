@@ -83,7 +83,7 @@ func run_tests() -> void:
 	if data.is_empty():
 		finish()
 		return
-	check(data.events.size() == 2 and data.conversations.size() == 25 and data.skipped_conversations == 0, "Both existing event cards are now available, with no JSON changes")
+	check(data.events.size() == 2 and data.conversations.size() >= 25 and data.skipped_conversations == 0, "Both existing event cards are now available, with no JSON changes")
 	var definition := {"id": "game_device", "label": "ゲーム機", "terminal": true, "required_tag": "game_device"}
 	for raw in [null, {}, {"schema_version": 2, "events": [definition]}, {"schema_version": 1, "events": []}, {"schema_version": 1, "events": [definition, definition]}]:
 		check(not Catalog.parse(raw).error.is_empty(), "Invalid schema/empty/duplicate catalog is rejected")
@@ -96,8 +96,13 @@ func run_tests() -> void:
 	check(Catalog.parse({"schema_version": 1, "events": [normalized]}).events.game_device.required_tag == "ゲーム_機", "Catalog tag normalization matches placements")
 	var say := {"type": "say", "speaker": "kadoka", "text": "おしまい"}
 	var terminal_step := {"type": "event", "event": "game_device"}
-	for steps in [[terminal_step, say], [terminal_step, terminal_step], [{"type": "event", "event": "missing"}]]:
-		check(not Deck.parse([{"steps": steps}], data.events).error.is_empty(), "Terminal position and unknown event IDs are rejected")
+	# A terminal event followed by more steps cannot be played here: the card is excluded whole.
+	for steps in [[terminal_step, say], [terminal_step, terminal_step]]:
+		var after_terminal := Deck.parse([{"steps": steps}], data.events)
+		check(after_terminal.error.is_empty() and after_terminal.cards.is_empty() and after_terminal.skipped == 1 and after_terminal.normalized.size() == 1, "A step after a terminal event excludes the whole card")
+	# An unknown event ID is an invalid step like any other: it is dropped, and the card with it.
+	var unknown_event := Deck.parse([{"steps": [{"type": "event", "event": "missing"}]}, {"steps": [say, {"type": "event", "event": "missing"}]}], data.events)
+	check(unknown_event.error.is_empty() and unknown_event.skipped == 0 and unknown_event.cards.size() == 1 and unknown_event.cards[0].steps == [say], "Unknown event IDs are dropped as invalid steps")
 	var legacy := Deck.parse([{"kadoka": "みずあび", "maru": "水浴びするのだ！", "event": "water_bath"}], data.events)
 	check(legacy.error.is_empty() and legacy.cards[0].steps.size() == 3 and legacy.cards[0].steps.back().event == "water_bath", "Legacy event card still normalizes through the shared catalog")
 	var future: Dictionary = data.events.duplicate(true)
@@ -155,7 +160,7 @@ func run_tests() -> void:
 				if seen.is_empty() or seen.back() != ghost.talk_text:
 					seen.append(ghost.talk_text)
 		if controller.events.phase == "device_flash":
-			saw_flash = device.visible and device.glowing and device.position == Vector2(roundf(pair[1].position.x + pair[1].facing * 42), roundf(pair[1].position.y + 18))
+			saw_flash = device.visible and device.glowing and device.holder == pair[1] and device.position == pair[1].position + pair[1].carry_offset()
 			if rng_at_flash.is_empty():
 				rng_at_flash = [pair[0].rng.state, pair[1].rng.state]
 		if controller.phase == "event" and not rng_at_flash.is_empty():
@@ -182,6 +187,15 @@ func run_tests() -> void:
 		controller.cancel()
 		device = named(objects, "game_device")
 		check(not device.visible and not device.glowing and other.snapshot() == other_state and pair[0].target == null and pair[1].target == null and not pair[0].conversation_controlled and controller.completed_count == 0, "Cancel cleans only event-owned device and releases movement: " + cancellation_phase)
+	pair = make_pair()
+	objects = make_objects()
+	var carried = named(objects, "found_item")
+	device = named(objects, "game_device")
+	controller = Controller.new(pair, event_cards("game_device"), 145, objects, data.events)
+	controller.start(pair[0])
+	carried.hold(pair[1])
+	check(until_event(pair, controller, "device_flash") and device.holder == pair[1] and carried.holder == null and carried.visible, "Maru puts down the carried object before holding the event device")
+	controller.cancel()
 	for id in ["water_bath", "game_device"]:
 		pair = make_pair()
 		objects = make_objects()
@@ -234,13 +248,13 @@ func check_scene() -> void:
 	game.conversations.start(game.ghosts[1])
 	check(until_event(game.ghosts, game.conversations, "device_flash"), "Scene reaches lit device")
 	game.refresh_views()
-	check(game.event_view.glows.size() == 1 and game.object_views.back().visible and game.bubbles[1].visible, "Scene renders device, pixel light rays and Maru's bubble")
+	check(game.event_view.glows.size() == 1 and game.object_views[game.objects.find(named(game.objects, "game_device"))].visible and game.bubbles[1].visible, "Scene renders device, pixel light rays and Maru's bubble")
 	if not prefix.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		check(get_root().get_texture().get_image().save_png(prefix + "-device.png") == OK, "Device screenshot saves")
 	game.send_click(Vector2(800, 200))
 	game.refresh_views()
-	check(game.conversations.phase == "idle" and game.event_view.glows.is_empty() and not game.object_views.back().visible and game.ghosts[0].target != null and game.ghosts[1].target != null, "Click cleans event graphics and sends both to collection targets")
+	check(game.conversations.phase == "idle" and game.event_view.glows.is_empty() and not game.object_views[game.objects.find(named(game.objects, "game_device"))].visible and game.ghosts[0].target != null and game.ghosts[1].target != null, "Click cleans event graphics and sends both to collection targets")
 	game.free()
 
 

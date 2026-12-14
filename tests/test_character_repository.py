@@ -63,9 +63,7 @@ class CharacterRepositoryTests(unittest.TestCase):
                 encoding="utf-8",
             )
             repository = CharacterRepository(root, data_path, (960, 540))
-            expected = CharacterDefinition(
-                "ghost", "おばけ", image, 100, 200, 72, 1.25, -1, -20
-            )
+            expected = CharacterDefinition("ghost", "おばけ", image, 100, 200, 72, 1.25, -1, -20)
             repository.save([expected])
             self.assertEqual(repository.load(), (expected,))
 

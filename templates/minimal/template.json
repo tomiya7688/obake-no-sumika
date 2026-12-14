@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "minimal",
+  "label": "最小構成",
+  "description": "1キャラクターと空の部屋だけの最小構成。ゼロから作り始める用。",
+  "runtime": "python-pygame",
+  "text_files": [
+    "engine_project.json",
+    "README.md"
+  ],
+  "directories": [
+    "assets",
+    "objects"
+  ]
+}

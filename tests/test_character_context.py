@@ -14,9 +14,20 @@ ROOT = Path(__file__).resolve().parents[1]
 class CharacterContextTests(unittest.TestCase):
     def test_cli_selects_only_maru_and_requested_fields(self):
         result = subprocess.run(
-            [sys.executable, str(ROOT / "tools/context/script/character_info.py"),
-             "--id", "maru", "--field", "native_facing", "--field", "behavior_weights"],
-            cwd=ROOT, capture_output=True, text=True, check=True,
+            [
+                sys.executable,
+                str(ROOT / "tools/context/script/character_info.py"),
+                "--id",
+                "maru",
+                "--field",
+                "native_facing",
+                "--field",
+                "behavior_weights",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         payload = json.loads(result.stdout)
         self.assertEqual(set(payload), {"id", "native_facing", "behavior_weights"})
@@ -27,10 +38,13 @@ class CharacterContextTests(unittest.TestCase):
     def test_list_and_invalid_requests(self):
         manifest = ROOT / "engine_project.json"
         entries = read_settings(manifest)
-        self.assertEqual(entries, [
-            {"id": "kadoka", "display_name": "かどか"},
-            {"id": "maru", "display_name": "まる"},
-        ])
+        self.assertEqual(
+            entries,
+            [
+                {"id": "kadoka", "display_name": "かどか"},
+                {"id": "maru", "display_name": "まる"},
+            ],
+        )
         with self.assertRaisesRegex(ValueError, "Unknown character"):
             read_settings(manifest, "missing")
         with self.assertRaisesRegex(ValueError, "Unknown fields"):
@@ -48,13 +62,26 @@ class CharacterContextTests(unittest.TestCase):
             payload["characters"] = [ghost]
             (root / "settings.json").write_text(json.dumps(payload), encoding="utf-8")
             manifest = root / "engine_project.json"
-            manifest.write_text(json.dumps({
-                "schema_version": 1, "name": "custom", "entrypoint": "main.py",
-                "editors": [], "content": {"characters": "settings.json", "room": "scene.json"},
-            }), encoding="utf-8")
-            self.assertEqual(read_settings(manifest, "custom", ("image", "personality")), {
-                "id": "custom", "image": "sprite.png", "personality": 1.5,
-            })
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "name": "custom",
+                        "entrypoint": "main.py",
+                        "editors": [],
+                        "content": {"characters": "settings.json", "room": "scene.json"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                read_settings(manifest, "custom", ("image", "personality")),
+                {
+                    "id": "custom",
+                    "image": "sprite.png",
+                    "personality": 1.5,
+                },
+            )
 
     def test_project_without_character_content_is_reported(self):
         with self.assertRaisesRegex(ValueError, "characters and room"):

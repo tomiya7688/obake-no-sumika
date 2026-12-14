@@ -1,0 +1,12 @@
+[
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "player",
+        "text": "..."
+      }
+    ]
+  }
+]

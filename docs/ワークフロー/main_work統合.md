@@ -1,6 +1,6 @@
 # mainとworkの統合計画
 
-[Issue #86](https://github.com/tomiya7688/obake-no-sumika/issues/86)の棚卸し案。main固有の改善とworkのGodot実装・共有契約を両方残し、段階的に統合する。通常の1回分の開発は[ワークフロー](ワークフロー.md)に従う。main反映・タグ・公開は本人のリリース承認後に行う。
+[Issue #86](https://github.com/tomiya7688/obake-no-sumika/issues/86)の棚卸し案。main固有の改善とworkのGodot実装・共有契約を両方残し、段階的に統合する。通常の1回分の開発は[ワークフロー](ワークフロー.md)に従う。mainへの反映はリリースではなく、実装を実装済みにするための通常の統合である（Work CIが通ったあとに行う）。タグ・バージョン・GitHub Releaseの作成と公開だけが、本人のリリース承認後になる。
 
 ## 比較対象と確認コマンド
 
@@ -53,22 +53,38 @@ main由来の `ruff.toml` とlintゲートを適応した。導入時67件の既
 
 PR #95でI001の59件を整理し、残るE402の8件は6 CLI入口のパス準備と定数配置の整理で解消した。パスはimport前にファイル基準で準備し、cwd/PYTHONPATHに依存しない直接起動と公開定数を隔離プロセスで検証する。CIチェック名は互換性のため維持。formatゲートやパッケージ化は別単位とする。
 
+## 2026-12-01 の統合結果（PR #158）
+
+mainの変更をworkへ取り込んだ（`git merge`、強制pushなし）。競合はworkを正本として解決し、一括のours/theirsは使わず、ファイルごとに判断した。mainへの反映・タグ・公開は行っていない（本人の承認待ち）。
+
+| 項目 | 結果 |
+| --- | --- |
+| 配布zipの再現可能な生成、SHA-256、Artifact Attestation（#122） | workへ取り込み。`tools/release/`、`.github/workflows/release-artifacts.yml`、[配布物の検証手順](../配布物の検証手順.md)。mainでの手動実行は全ステップ成功。workでの実行は未確認 |
+| 新規プロジェクトのテンプレート方式（#13） | workの `ProjectCreator`・`ui_theme` に合わせて再適用。mainの版そのものは取り込んでいない |
+| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。Mypy は `Mypy baseline` ジョブ（上限165件）、性能は `Python runtime performance` ジョブとして Work CI に接続（共有エンジンは絶対上限とPRのbase比較、Pythonゲームは参照版の指標） |
+| Tkエディターの崩れ修正・黒基調テーマ（#131〜#133） | mainで重ねて作った分は採用せず、workの実装を維持 |
+| `AI_CONTEXT.md`、`docs/context-routing.md`、mainの `ci.yml` | 採用しない（上記の方針と、work側の `tools/context/`・`work-ci.yml` に適応済みのため） |
+| `LICENSE.md`・`LICENSES/` | workのまま。ライセンスは所有者確認の別単位 |
+| かどか・まるの画像（mainは192×192、workは1152×1152） | 2026-12-01の統合ではmainの192×192を元のファイル名のまま採用した。2026-12-11の本人の指示で、2枚のファイル名を入れ替えて使う。手のある絵が `assets/kadoka.png`、手のない絵が `assets/maru.png` で、#10の設定と `carry_style`、`native_facing` の向きに一致する。mainから画像を取り込み直す時は、この対応を保つ |
+
+棚卸しの旧データ（2026-10-17、23コミット）は [history/main_work_inventory_2026-10-17.json](../../tools/repo_sync/history/main_work_inventory_2026-10-17.json) に残した。統合後にmainだけに残るコミットは `main_work_inventory.json` に分類している。
+
 ## 段階的な統合順序
 
 ```mermaid
 flowchart LR
   A[棚卸し更新] --> B[workへ小さなPR]
   B --> C[main起点の統合候補]
-  C --> D[全体評価と実画面]
-  D --> E[本人のリリース承認]
-  E --> F[main反映]
+  C --> D[全体評価とWork CI]
+  D --> F[main反映]
+  F --> G[リリースの判断（タグ・公開）]
 ```
 
 1. **棚卸し**：上記コマンドと元の差分で分類を確認する。取得したrefが変わったら、古い一覧を前提に進めない。
 2. **work側の小さなPR**：コンテキスト機能、品質/型、性能、素材/拡縮を独立に適応する。既存のGodot必須CI・共有ケース・通常版とspecialの分離を毎回維持する。ライセンス境界は所有者確認を伴う別単位とする。
-3. **統合候補**：リリース準備が整ってから、更新したmainを起点とする専用候補ブランチへ、検証済みworkを統合する。CIやライセンスを含む競合を一覧と照合して解消し、一括のours/theirs選択で捨てない。候補の作成・検証とmainへの反映を分ける。
+3. **統合候補**：更新したmainを起点とする専用候補ブランチへ、検証済みworkを統合する。CIやライセンスを含む競合を一覧と照合して解消し、一括のours/theirs選択で捨てない。候補の作成・検証とmainへの反映は、同じPRで行ってよい（mainへのPRにも、同じWork CIが動く）。
 4. **候補の受入確認**：下表を満たし、root README・release文書・起動入口をその候補の構成へ揃える。現在のPython GUI既定起動とGodot CLIの区別を、未実装のGodot既定起動として書き換えない。
-5. **本人の確認と公開**：候補SHA・実行結果・未確認項目を提示し、Kadoka本人のリリース確認を得る。通常開発のwork取込許可だけでmain・バージョン・タグ・Releaseを変更しない。
+5. **mainへの反映とリリースの分離**：mainへの反映は、Work CIが通ったあとに行う通常の統合で、リリースではない。バージョン・タグ・GitHub Releaseの作成と公開だけが、Kadoka本人のリリース確認を必要とする。
 
 ## 統合候補の受入条件
 
@@ -79,6 +95,6 @@ flowchart LR
 | 性能 | mainの絶対閾値と同一runner比較を維持。Pythonゲーム・共有エンジン・Godotの結果を分離 |
 | 素材・描画 | 新画像、同身長、前向き移動、宙返り、会話、水浴び、ゲーム機、全画面の実描画と実GUI |
 | 文書・権利 | root READMEの現行ランタイム、Python参照版と開発ツールの位置付け、Godot起動手順、ライセンス範囲、VERSION/release文書の整合 |
-| 最終確認 | 候補SHAを固定した本人のリリース承認。PR #78の実GUI未確認を自動CI成功で置き換えない |
+| 最終確認 | mainへのPRのWork CIの成功。リリース（タグ・公開）の判断は別で、本人の承認を得る |
 
-この段階では統合候補の作成・性能/型ゲートの移植・画像交換・main反映は未実施であり、Issue #86は継続する。
+性能/型ゲートの移植と画像の差し替えは済んでいる。mainへの反映を行い、反映後にIssue #86の完了条件を確認して閉じる。

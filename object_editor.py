@@ -9,9 +9,12 @@ from tkinter import colorchooser, messagebox, ttk
 
 from PIL import Image, ImageDraw, ImageTk
 
+from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
+from engine.playtest_ui import save_and_playtest
 from engine.room_repository import RoomRepository
+from engine.scroll_frame import ScrollFrame
 
 PROJECT_DIR = Path(__file__).resolve().parent
 OBJECT_DIR = PROJECT_DIR / "objects"
@@ -123,6 +126,7 @@ class ObjectEditor:
         self.root.title("おばけの住処　オブジェクトエディター")
         self.root.geometry("1380x860")
         self.root.minsize(1160, 720)
+        ui_theme.apply(self.root)
 
         self.canvas_size = 32
         self.pixels: list[list[str | None]] = self.blank_pixels(self.canvas_size)
@@ -182,6 +186,10 @@ class ObjectEditor:
         PLACEMENT_REPOSITORY.save_editable(self.placements)
         return True
 
+    def save_and_playtest(self) -> None:
+        """配置を保存できたときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
+        save_and_playtest(self.root, PROJECT_DIR, self.save_placements, self.status_var)
+
     @staticmethod
     def blank_pixels(size: int) -> list[list[str | None]]:
         return [[None for _ in range(size)] for _ in range(size)]
@@ -194,8 +202,10 @@ class ObjectEditor:
 
     def load_preview_base(self) -> Image.Image:
         if PREVIEW_PATH.exists():
-            return Image.open(PREVIEW_PATH).convert("RGBA").resize(
-                PREVIEW_SIZE, Image.Resampling.LANCZOS
+            return (
+                Image.open(PREVIEW_PATH)
+                .convert("RGBA")
+                .resize(PREVIEW_SIZE, Image.Resampling.LANCZOS)
             )
         image = Image.new("RGBA", PREVIEW_SIZE, "#080b15")
         draw = ImageDraw.Draw(image)
@@ -205,9 +215,22 @@ class ObjectEditor:
         return image
 
     def build_ui(self) -> None:
-        style = ttk.Style()
-        style.configure("Title.TLabel", font=("Yu Gothic UI", 13, "bold"))
-        outer = ttk.Frame(self.root, padding=12)
+        # Pack the status bar before the panels so it keeps its row when the
+        # window is shorter than the panels (Issue #128).
+        self.status_label = ttk.Label(
+            self.root, textvariable=self.status_var, style=ui_theme.STATUS_LABEL, padding=(12, 4)
+        )
+        self.status_label.pack(side="bottom", fill="x")
+        # Wrap long messages (e.g. saved file names) instead of cutting them off.
+        self.status_label.bind(
+            "<Configure>",
+            lambda event: self.status_label.configure(wraplength=max(200, event.width - 24)),
+        )
+        # The panels scroll when the window is shorter than they are, so every
+        # control stays reachable at any window size (Issue #131).
+        self.scroll_area = ScrollFrame(self.root)
+        self.scroll_area.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.scroll_area.body, padding=12)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=0)
         outer.columnconfigure(1, weight=0)
@@ -216,7 +239,7 @@ class ObjectEditor:
 
         editor = ttk.Frame(outer)
         editor.grid(row=0, column=0, sticky="n")
-        ttk.Label(editor, text="1. オブジェクトを描く", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(editor, text="1. オブジェクトを描く", style=ui_theme.TITLE_LABEL).pack(anchor="w")
         draw_holder = ttk.Frame(editor, width=EDITOR_PIXELS + 18, height=EDITOR_PIXELS + 18)
         draw_holder.pack_propagate(False)
         draw_holder.pack(pady=(8, 6))
@@ -225,11 +248,14 @@ class ObjectEditor:
             width=EDITOR_PIXELS,
             height=EDITOR_PIXELS,
             highlightthickness=1,
-            highlightbackground="#6f747c",
             cursor="crosshair",
         )
-        draw_scroll_y = ttk.Scrollbar(draw_holder, orient="vertical", command=self.draw_canvas.yview)
-        draw_scroll_x = ttk.Scrollbar(draw_holder, orient="horizontal", command=self.draw_canvas.xview)
+        draw_scroll_y = ttk.Scrollbar(
+            draw_holder, orient="vertical", command=self.draw_canvas.yview
+        )
+        draw_scroll_x = ttk.Scrollbar(
+            draw_holder, orient="horizontal", command=self.draw_canvas.xview
+        )
         self.draw_canvas.configure(
             xscrollcommand=draw_scroll_x.set,
             yscrollcommand=draw_scroll_y.set,
@@ -271,7 +297,7 @@ class ObjectEditor:
         )
         zoom_box.grid(row=4, column=0, sticky="ew", pady=(2, 4))
         zoom_box.bind("<<ComboboxSelected>>", self.zoom_changed)
-        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", foreground="#666666").grid(
+        ttk.Label(tools, text="%　Ctrl+ホイールでも変更", style=ui_theme.MUTED_LABEL).grid(
             row=5, column=0, sticky="w", pady=(0, 10)
         )
         ttk.Checkbutton(
@@ -289,23 +315,22 @@ class ObjectEditor:
         self.color_button = tk.Button(
             tools,
             text="色を選ぶ",
-            bg=self.color,
-            activebackground=self.color,
             command=self.choose_color,
         )
+        self.show_color()
         self.color_button.grid(row=7, column=0, sticky="ew", pady=(0, 8))
-        ttk.Radiobutton(
-            tools, text="えんぴつ", variable=self.tool_var, value="pencil"
-        ).grid(row=8, column=0, sticky="w")
-        ttk.Radiobutton(
-            tools, text="透明消しゴム", variable=self.tool_var, value="eraser"
-        ).grid(row=9, column=0, sticky="w")
-        ttk.Radiobutton(
-            tools, text="スポイト", variable=self.tool_var, value="eyedropper"
-        ).grid(row=10, column=0, sticky="w")
-        ttk.Radiobutton(
-            tools, text="塗りつぶし", variable=self.tool_var, value="fill"
-        ).grid(row=11, column=0, sticky="w")
+        ttk.Radiobutton(tools, text="えんぴつ", variable=self.tool_var, value="pencil").grid(
+            row=8, column=0, sticky="w"
+        )
+        ttk.Radiobutton(tools, text="透明消しゴム", variable=self.tool_var, value="eraser").grid(
+            row=9, column=0, sticky="w"
+        )
+        ttk.Radiobutton(tools, text="スポイト", variable=self.tool_var, value="eyedropper").grid(
+            row=10, column=0, sticky="w"
+        )
+        ttk.Radiobutton(tools, text="塗りつぶし", variable=self.tool_var, value="fill").grid(
+            row=11, column=0, sticky="w"
+        )
         ttk.Button(tools, text="1つ戻す", command=self.undo).grid(
             row=12, column=0, sticky="ew", pady=(12, 4)
         )
@@ -336,27 +361,26 @@ class ObjectEditor:
         ttk.Label(
             tools,
             text="透明部分も含め、常に\n1024×1024で保存します。",
-            foreground="#666666",
+            style=ui_theme.MUTED_LABEL,
             justify="left",
         ).grid(row=22, column=0, sticky="w", pady=(7, 0))
 
         placement = ttk.Frame(outer)
         placement.grid(row=0, column=2, sticky="nsew")
         placement.columnconfigure(0, weight=1)
-        ttk.Label(placement, text="2. おばけの住処に置く", style="Title.TLabel").grid(
+        ttk.Label(placement, text="2. おばけの住処に置く", style=ui_theme.TITLE_LABEL).grid(
             row=0, column=0, sticky="w"
         )
         ttk.Label(
             placement,
             text="住処をクリックすると中心位置が決まります。",
-            foreground="#666666",
+            style=ui_theme.MUTED_LABEL,
         ).grid(row=1, column=0, sticky="w", pady=(2, 6))
         self.preview_canvas = tk.Canvas(
             placement,
             width=PREVIEW_SIZE[0],
             height=PREVIEW_SIZE[1],
             highlightthickness=1,
-            highlightbackground="#6f747c",
             cursor="crosshair",
         )
         self.preview_canvas.grid(row=2, column=0, sticky="w")
@@ -368,11 +392,23 @@ class ObjectEditor:
         settings.grid(row=3, column=0, sticky="ew", pady=(10, 8))
         settings.columnconfigure(1, weight=1)
         ttk.Label(settings, text="横位置").grid(row=0, column=0, sticky="w")
-        ttk.Spinbox(settings, from_=0, to=GAME_SIZE[0], textvariable=self.x_var, width=7,
-                    command=self.redraw_preview).grid(row=0, column=1, sticky="w")
+        ttk.Spinbox(
+            settings,
+            from_=0,
+            to=GAME_SIZE[0],
+            textvariable=self.x_var,
+            width=7,
+            command=self.redraw_preview,
+        ).grid(row=0, column=1, sticky="w")
         ttk.Label(settings, text="縦位置").grid(row=0, column=2, padx=(14, 0), sticky="w")
-        ttk.Spinbox(settings, from_=0, to=GAME_SIZE[1], textvariable=self.y_var, width=7,
-                    command=self.redraw_preview).grid(row=0, column=3, sticky="w")
+        ttk.Spinbox(
+            settings,
+            from_=0,
+            to=GAME_SIZE[1],
+            textvariable=self.y_var,
+            width=7,
+            command=self.redraw_preview,
+        ).grid(row=0, column=3, sticky="w")
         ttk.Label(settings, text="ゲーム内の幅").grid(row=1, column=0, sticky="w", pady=(8, 0))
         scale = ttk.Scale(
             settings,
@@ -397,33 +433,36 @@ class ObjectEditor:
         ttk.Label(
             settings,
             text="タグは配置ごとに一意。会話エディタから移動・取り出す・しまう対象にできます。\n"
-                 "縦横比は固定。保存画像の1024pxとは別の表示サイズです。",
-            foreground="#666666",
+            "縦横比は固定。保存画像の1024pxとは別の表示サイズです。",
+            style=ui_theme.MUTED_LABEL,
         ).grid(row=4, column=0, columnspan=4, sticky="w", pady=(5, 0))
 
         buttons = ttk.Frame(placement)
         buttons.grid(row=4, column=0, sticky="ew")
-        ttk.Button(buttons, text="新しく住処に置く", command=self.add_to_habitat).pack(
-            side="left"
-        )
+        ttk.Button(buttons, text="新しく住処に置く", command=self.add_to_habitat).pack(side="left")
         ttk.Button(buttons, text="選択中の位置・大きさを更新", command=self.update_placement).pack(
             side="left", padx=6
         )
         ttk.Button(buttons, text="選択中を住処から外す", command=self.delete_placement).pack(
             side="left"
         )
+        ttk.Button(buttons, text="保存してテスト", command=self.save_and_playtest).pack(
+            side="left", padx=6
+        )
 
         ttk.Label(placement, text="住処に置かれているもの").grid(
             row=5, column=0, sticky="w", pady=(12, 3)
         )
-        self.placement_list = tk.Listbox(placement, height=7, exportselection=False)
+        # Keep the right panel short enough to fit the 860px window above the
+        # status bar; the lists scroll (Issue #128).
+        self.placement_list = tk.Listbox(placement, height=5, exportselection=False)
         self.placement_list.grid(row=6, column=0, sticky="ew")
         self.placement_list.bind("<<ListboxSelect>>", self.select_placement)
 
         ttk.Label(placement, text="保存済みオブジェクト（何度でも挿入できます）").grid(
             row=7, column=0, sticky="w", pady=(10, 3)
         )
-        self.library_list = tk.Listbox(placement, height=5, exportselection=False)
+        self.library_list = tk.Listbox(placement, height=4, exportselection=False)
         self.library_list.grid(row=8, column=0, sticky="ew")
         library_buttons = ttk.Frame(placement)
         library_buttons.grid(row=9, column=0, sticky="w", pady=(4, 0))
@@ -437,9 +476,6 @@ class ObjectEditor:
             text="編集キャンバスへ読み込む",
             command=self.load_library_object,
         ).pack(side="left", padx=6)
-        ttk.Label(placement, textvariable=self.status_var, foreground="#475e68").grid(
-            row=10, column=0, sticky="w", pady=(8, 0)
-        )
 
     def snapshot(self) -> None:
         self.undo_stack.append([row[:] for row in self.pixels])
@@ -471,12 +507,19 @@ class ObjectEditor:
         self.redraw_editor()
         return "break"
 
+    def show_color(self) -> None:
+        """Paint the colour button with the current colour and readable text."""
+        text = ui_theme.readable_text(self.color)
+        self.color_button.configure(
+            bg=self.color, fg=text, activebackground=self.color, activeforeground=text
+        )
+
     def choose_color(self) -> None:
         chosen = colorchooser.askcolor(self.color, title="描く色を選ぶ")[1]
         if chosen:
             self.color = chosen.lower()
             self.tool_var.set("pencil")
-            self.color_button.configure(bg=self.color, activebackground=self.color)
+            self.show_color()
 
     def clear_canvas(self) -> None:
         if any(value is not None for row in self.pixels for value in row):
@@ -586,7 +629,7 @@ class ObjectEditor:
             self.status_var.set("透明セルです。色は変更していません。")
             return
         self.color = picked
-        self.color_button.configure(bg=self.color, activebackground=self.color)
+        self.show_color()
         self.tool_var.set("pencil")
         self.status_var.set(f"色を拾いました: {self.color}")
 
@@ -617,7 +660,9 @@ class ObjectEditor:
         return filled
 
     @staticmethod
-    def brush_cells(center_x: int, center_y: int, size: int, canvas_size: int) -> list[tuple[int, int]]:
+    def brush_cells(
+        center_x: int, center_y: int, size: int, canvas_size: int
+    ) -> list[tuple[int, int]]:
         """Return clipped cells covered by an odd-sized square brush."""
         size = max(1, int(size))
         if size % 2 == 0:
@@ -635,9 +680,7 @@ class ObjectEditor:
             return
         self.last_cell = (x, y)
         value = None if erase else self.color
-        for cell_x, cell_y in self.brush_cells(
-            x, y, self.brush_size_var.get(), self.canvas_size
-        ):
+        for cell_x, cell_y in self.brush_cells(x, y, self.brush_size_var.get(), self.canvas_size):
             self.pixels[cell_y][cell_x] = value
             self.draw_editor_cell(cell_x, cell_y)
 
@@ -656,8 +699,10 @@ class ObjectEditor:
         x0, y0 = round(x * cell), round(y * cell)
         x1, y1 = round((x + 1) * cell), round((y + 1) * cell)
         value = self.pixels[y][x]
-        fill = value if value else ("#c7c9cc" if (x + y) % 2 else "#eeeeee")
-        outline = "#50545a" if self.show_grid_var.get() and cell >= 6 else ""
+        fill = (
+            value if value else (ui_theme.CHECKER_DARK if (x + y) % 2 else ui_theme.CHECKER_LIGHT)
+        )
+        outline = ui_theme.GRID_LINE if self.show_grid_var.get() and cell >= 6 else ""
         self.draw_canvas.create_rectangle(
             x0, y0, x1 + 1, y1 + 1, fill=fill, outline=outline, tags=tag
         )
@@ -877,7 +922,9 @@ class ObjectEditor:
         if self.selected_placement is None:
             return
         item = self.placements[self.selected_placement]
-        if not messagebox.askyesno("住処から外す", f"「{item.get('name', 'オブジェクト')}」を外しますか？"):
+        if not messagebox.askyesno(
+            "住処から外す", f"「{item.get('name', 'オブジェクト')}」を外しますか？"
+        ):
             return
         del self.placements[self.selected_placement]
         self.selected_placement = None

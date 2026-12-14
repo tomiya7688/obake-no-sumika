@@ -63,7 +63,9 @@ class ContentRepositoryTests(unittest.TestCase):
 
     def make_conversation_repository(self, path):
         return ConversationRepository(
-            path, ("kadoka", "maru"), ("kadoka", "maru", "both"),
+            path,
+            ("kadoka", "maru"),
+            ("kadoka", "maru", "both"),
             ("water_bath", "game_device"),
         )
 
@@ -91,9 +93,7 @@ class ContentRepositoryTests(unittest.TestCase):
             path.write_text(json.dumps({"a": 1}), encoding="utf-8")
             self.assertEqual(len(repository.load_problems()), 1)
         self.assertEqual(
-            self.make_conversation_repository(
-                PROJECT_DIR / "conversations.json"
-            ).load_problems(),
+            self.make_conversation_repository(PROJECT_DIR / "conversations.json").load_problems(),
             [],
         )
 
@@ -104,10 +104,18 @@ class ContentRepositoryTests(unittest.TestCase):
             (960, 540),
         )
         placements = repository.load()
-        self.assertEqual(len(placements), 5)
+        self.assertEqual(len(placements), 7)
         self.assertEqual(
             set(repository.tags()),
-            {"water", "small_rock", "large_rock", "found_item", "game_device"},
+            {
+                "water",
+                "small_rock",
+                "large_rock",
+                "found_item",
+                "game_device",
+                "mikan",
+                "daifuku",
+            },
         )
 
     def test_placement_load_problems_reports_what_tolerant_load_drops(self):
@@ -133,9 +141,7 @@ class ContentRepositoryTests(unittest.TestCase):
             self.assertIn("配置4", problems[2])
             data_path.write_text("{broken", encoding="utf-8")
             self.assertEqual(len(repository.load_problems()), 1)
-        current = PlacementRepository(
-            PROJECT_DIR, PROJECT_DIR / "placed_objects.json", (960, 540)
-        )
+        current = PlacementRepository(PROJECT_DIR, PROJECT_DIR / "placed_objects.json", (960, 540))
         self.assertEqual(current.load_problems(), [])
 
     def test_placement_save_rejects_duplicate_tags(self):
@@ -154,7 +160,7 @@ class ContentRepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             repository = PixelObjectRepository(root, root / "objects", (16, 32), 1024)
-            pixels = [[None for _ in range(16)] for _ in range(16)]
+            pixels: list[list[str | None]] = [[None for _ in range(16)] for _ in range(16)]
             pixels[3][4] = "#12ABef"
             png_path, source_path = repository.save("test object", 16, pixels)
             with Image.open(png_path) as image:

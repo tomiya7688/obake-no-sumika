@@ -19,8 +19,11 @@ class ProcessLauncherTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
         self.script = self.root / "child.py"
-        self.manifest = replace(load_project_manifest(ROOT / "engine_project.json"),
-                                root=self.root, entrypoint=self.script)
+        self.manifest = replace(
+            load_project_manifest(ROOT / "engine_project.json"),
+            root=self.root,
+            entrypoint=self.script,
+        )
         self.launcher = ProcessLauncher(self.manifest)
         self.children = []
 
@@ -38,7 +41,9 @@ class ProcessLauncherTests(unittest.TestCase):
         return child
 
     def test_captures_stdout_stderr_and_japanese_traceback(self):
-        child = self.launch("import sys\nprint('標準出力')\nprint('標準エラー', file=sys.stderr)\nraise RuntimeError('原因が見える')\n")
+        child = self.launch(
+            "import sys\nprint('標準出力')\nprint('標準エラー', file=sys.stderr)\nraise RuntimeError('原因が見える')\n"
+        )
         self.assertEqual(child.process.wait(timeout=10), 1)
         self.assertEqual(child.poll(), 1)
         log = child.log_tail()
@@ -74,9 +79,11 @@ class ProcessLauncherTests(unittest.TestCase):
     def test_pythonw_uses_console_sibling_and_hidden_output_capture(self):
         console_python = Path(sys.executable).with_name("python.exe")
         pythonw = console_python.with_name("pythonw.exe")
-        with patch("engine.process_launcher.sys.executable", str(pythonw)), \
-                patch("engine.process_launcher.Path.is_file", return_value=True), \
-                patch("engine.process_launcher.subprocess.Popen") as popen:
+        with (
+            patch("engine.process_launcher.sys.executable", str(pythonw)),
+            patch("engine.process_launcher.Path.is_file", return_value=True),
+            patch("engine.process_launcher.subprocess.Popen") as popen,
+        ):
             child = self.launcher.launch_game()
         self.assertEqual(popen.call_args.args[0][0], str(console_python))
         kwargs = popen.call_args.kwargs
@@ -85,12 +92,16 @@ class ProcessLauncherTests(unittest.TestCase):
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(kwargs["env"]["PYTHONIOENCODING"], "utf-8")
         self.assertEqual(kwargs["env"]["PYTHONUNBUFFERED"], "1")
-        self.assertEqual(kwargs["creationflags"], subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        self.assertEqual(
+            kwargs["creationflags"], subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        )
         self.assertTrue(kwargs["stdout"].closed)
         self.assertTrue(child.log_path.is_file())
 
     def test_spawn_failure_does_not_leak_parent_log_handle(self):
-        with patch("engine.process_launcher.subprocess.Popen", side_effect=OSError("cannot spawn")) as popen:
+        with patch(
+            "engine.process_launcher.subprocess.Popen", side_effect=OSError("cannot spawn")
+        ) as popen:
             with self.assertRaisesRegex(OSError, "cannot spawn"):
                 self.launcher.launch_game()
         self.assertTrue(popen.call_args.kwargs["stdout"].closed)

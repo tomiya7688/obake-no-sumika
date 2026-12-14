@@ -296,11 +296,10 @@ class ObjectEditorToolTests(unittest.TestCase):
 
     def test_save_placements_refuses_to_drop_problems_without_consent(self):
         editor = self.make_saving_editor(["配置2: x must be an integer"])
-        with mock.patch.object(
-            object_editor.messagebox, "askyesno", return_value=False
-        ) as ask, mock.patch.object(
-            object_editor.PLACEMENT_REPOSITORY, "save_editable"
-        ) as save:
+        with (
+            mock.patch.object(object_editor.messagebox, "askyesno", return_value=False) as ask,
+            mock.patch.object(object_editor.PLACEMENT_REPOSITORY, "save_editable") as save,
+        ):
             self.assertFalse(editor.save_placements())
         ask.assert_called_once()
         save.assert_not_called()
@@ -308,22 +307,20 @@ class ObjectEditorToolTests(unittest.TestCase):
 
     def test_save_placements_discards_problems_only_after_consent(self):
         editor = self.make_saving_editor(["配置2: x must be an integer"])
-        with mock.patch.object(
-            object_editor.messagebox, "askyesno", return_value=True
-        ), mock.patch.object(
-            object_editor.PLACEMENT_REPOSITORY, "save_editable"
-        ) as save:
+        with (
+            mock.patch.object(object_editor.messagebox, "askyesno", return_value=True),
+            mock.patch.object(object_editor.PLACEMENT_REPOSITORY, "save_editable") as save,
+        ):
             self.assertTrue(editor.save_placements())
         save.assert_called_once_with(editor.placements)
         self.assertEqual(editor.load_problems, [])
 
     def test_save_placements_without_problems_does_not_ask(self):
         editor = self.make_saving_editor([])
-        with mock.patch.object(
-            object_editor.messagebox, "askyesno"
-        ) as ask, mock.patch.object(
-            object_editor.PLACEMENT_REPOSITORY, "save_editable"
-        ) as save:
+        with (
+            mock.patch.object(object_editor.messagebox, "askyesno") as ask,
+            mock.patch.object(object_editor.PLACEMENT_REPOSITORY, "save_editable") as save,
+        ):
             self.assertTrue(editor.save_placements())
         ask.assert_not_called()
         save.assert_called_once()

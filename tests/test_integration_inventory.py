@@ -20,10 +20,18 @@ from tools.repo_sync.script.inventory import (
     validate_plan,
 )
 
+HISTORY_PLAN = DEFAULT_PLAN.parent / "history" / "main_work_inventory_2026-10-17.json"
+
 
 class InventorySchemaTests(unittest.TestCase):
-    def test_repository_plan_covers_23_commits_without_claiming_release_approval(self):
+    def test_current_plan_is_a_valid_proposal_without_release_approval(self):
         plan = load_plan(DEFAULT_PLAN)
+        validate_plan(plan)
+        self.assertEqual(plan["status"], "proposal")
+        self.assertTrue(plan["commits"])
+
+    def test_first_inventory_keeps_covering_23_commits_without_claiming_release_approval(self):
+        plan = load_plan(HISTORY_PLAN)
         self.assertEqual(len(plan["commits"]), 23)
         self.assertEqual(plan["status"], "proposal")
         self.assertEqual(plan["groups"]["shared_art"]["decision"], "port")
@@ -31,7 +39,7 @@ class InventorySchemaTests(unittest.TestCase):
         self.assertEqual(plan["groups"]["python_game_performance"]["decision"], "reference_only")
 
     def test_malformed_schema_decisions_and_commit_links_are_rejected(self):
-        source = load_plan(DEFAULT_PLAN)
+        source = load_plan(HISTORY_PLAN)
         sha = next(iter(source["commits"]))
         mutations = [
             lambda p: p.update(schema_version=True),
@@ -73,11 +81,18 @@ class IntegrationInventoryTests(unittest.TestCase):
         self.work = self.commit("work.txt", "work one")
         run_git(self.repo, "update-ref", "refs/remotes/origin/work", self.work)
         self.plan = {
-            "schema_version": 1, "status": "proposal",
+            "schema_version": 1,
+            "status": "proposal",
             "snapshots": {"main": self.second, "work": self.work, "merge_base": self.common},
-            "groups": {"fixture": {"decision": "port", "summary": "Keep both changes",
-                                   "source_paths": ["main.txt"], "work_targets": ["main.txt"],
-                                   "verification": "Fixture only; not a release approval"}},
+            "groups": {
+                "fixture": {
+                    "decision": "port",
+                    "summary": "Keep both changes",
+                    "source_paths": ["main.txt"],
+                    "work_targets": ["main.txt"],
+                    "verification": "Fixture only; not a release approval",
+                }
+            },
             "commits": {self.first: ["fixture"], self.second: ["fixture"]},
         }
 
@@ -156,14 +171,25 @@ class IntegrationInventoryTests(unittest.TestCase):
     def test_cli_json_from_other_cwd_and_stale_exit_code(self):
         path = self.repo / "plan.json"
         path.write_text(json.dumps(self.plan), encoding="utf-8")
-        command = [sys.executable, str(ROOT / "tools/repo_sync/script/inventory.py"),
-                   "--repo", str(self.repo), "--plan", str(path), "--json"]
-        result = subprocess.run(command, cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+        command = [
+            sys.executable,
+            str(ROOT / "tools/repo_sync/script/inventory.py"),
+            "--repo",
+            str(self.repo),
+            "--plan",
+            str(path),
+            "--json",
+        ]
+        result = subprocess.run(
+            command, cwd=self.repo, capture_output=True, text=True, encoding="utf-8"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["status"], "consistent")
         del self.plan["commits"][self.first]
         path.write_text(json.dumps(self.plan), encoding="utf-8")
-        result = subprocess.run(command, cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(
+            command, cwd=self.repo, capture_output=True, text=True, encoding="utf-8"
+        )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(json.loads(result.stdout)["unclassified"], [self.first])
 

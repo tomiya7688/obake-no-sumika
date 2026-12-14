@@ -381,5 +381,355 @@
         "text": "おきたのだ！"
       }
     ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "あけられないのだ…"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "かして"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "はい、あいたよ"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ありがとうなのだ！"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ばあ！したのに…"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "こわくなかった、ね"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "しょんぼりなのだ…"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "また、やろう"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "ここにはね..."
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "りんご！りんごなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "うん、りんごね"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "柿、もてない"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "かどか、ぽろぽろなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "手、みじかいから、むずかしい"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "きょうね、ころんだのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "うん、きいてるよ"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ころん！なのだ"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "にんげんって、なにしてるのかな"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "わかんないのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "ふしぎだね"
+      }
+    ]
+  },
+  {
+    "weight": 1.0,
+    "steps": [
+      {
+        "type": "move",
+        "actor": "maru",
+        "tag": "found_item"
+      },
+      {
+        "type": "take",
+        "actor": "maru",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ひろったのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "口にくわえてるね"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "落とさないのだ"
+      }
+    ]
+  },
+  {
+    "weight": 1.0,
+    "steps": [
+      {
+        "type": "move",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "ここにあったよ"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "まるもくわえたいのだ"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "僕が持ってるね"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "みかん、あったよ"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "eat",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "手が、みじかい..."
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "がんばったのだ！"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "take",
+        "actor": "maru",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "あけられないのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "わかった"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "はい"
+      },
+      {
+        "type": "eat",
+        "actor": "maru",
+        "tag": "daifuku"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "もちもちなのだ！"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "move",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "にんげんの、かな"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ぴかぴかなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "わかった、しまうね"
+      },
+      {
+        "type": "put",
+        "actor": "kadoka",
+        "tag": "found_item"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ばいばいなのだ〜"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "また、みよう"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "みかん、もつね"
+      },
+      {
+        "type": "take",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "手、みじかい..."
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "ぽろぽろなのだ！"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "僕、がんばる"
+      },
+      {
+        "type": "put",
+        "actor": "kadoka",
+        "tag": "mikan"
+      },
+      {
+        "type": "say",
+        "speaker": "kadoka",
+        "text": "はい、おけた"
+      },
+      {
+        "type": "say",
+        "speaker": "maru",
+        "text": "えらいのだ！"
+      }
+    ]
   }
 ]

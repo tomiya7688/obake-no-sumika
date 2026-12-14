@@ -46,9 +46,7 @@ class EngineManifestTests(unittest.TestCase):
         )
         self.assertEqual(manifest.content["characters"], PROJECT_DIR / "characters.json")
         self.assertEqual(manifest.content["room"], PROJECT_DIR / "room.json")
-        self.assertEqual(
-            manifest.content["placements"], PROJECT_DIR / "placed_objects.json"
-        )
+        self.assertEqual(manifest.content["placements"], PROJECT_DIR / "placed_objects.json")
         self.assertEqual(manifest.content["events"], PROJECT_DIR / "events.json")
 
     def test_manifest_rejects_paths_outside_project(self):
@@ -150,7 +148,10 @@ class EngineManifestTests(unittest.TestCase):
         expected_python = Path(sys.executable)
         if expected_python.name.lower() == "pythonw.exe":
             expected_python = expected_python.with_name("python.exe")
-        self.assertEqual(popen.call_args.args[0], [str(expected_python), str(PROJECT_DIR / "character_editor.py")])
+        self.assertEqual(
+            popen.call_args.args[0],
+            [str(expected_python), str(PROJECT_DIR / "character_editor.py")],
+        )
         self.assertEqual(popen.call_args.kwargs["cwd"], PROJECT_DIR)
         self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.STDOUT)
 

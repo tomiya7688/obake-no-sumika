@@ -27,14 +27,23 @@ def document_for(suite: dict, case: dict) -> object:
     item = {**copy.deepcopy(suite["base_definition"]), **copy.deepcopy(case.get("changes", {}))}
     for field in case.get("remove", []):
         item.pop(field)
-    extras = [{**copy.deepcopy(suite["base_definition"]), **extra}
-              for extra in case.get("extra_characters", [])]
+    extras = [
+        {**copy.deepcopy(suite["base_definition"]), **extra}
+        for extra in case.get("extra_characters", [])
+    ]
     return {"schema_version": case.get("schema_version", 1), "characters": [item, *extras]}
 
 
 def expected_result(suite: dict, case: dict) -> list[dict]:
-    return [{**suite["base_definition"], "bubble_y_offset": 0, "behavior_weights": {},
-             **case["expected"].get("changes", {})}]
+    return [
+        {
+            **suite["base_definition"],
+            "bubble_y_offset": 0,
+            "behavior_weights": {},
+            "carry_style": "hands",
+            **case["expected"].get("changes", {}),
+        }
+    ]
 
 
 class PortableCharacterContractTests(unittest.TestCase):
@@ -49,18 +58,29 @@ class PortableCharacterContractTests(unittest.TestCase):
             repository = CharacterRepository(root, data_path, tuple(suite["room_size"]))
             for case in suite["cases"]:
                 with self.subTest(case=case["id"]):
-                    data_path.write_text(json.dumps(document_for(suite, case), ensure_ascii=False), encoding="utf-8")
+                    data_path.write_text(
+                        json.dumps(document_for(suite, case), ensure_ascii=False), encoding="utf-8"
+                    )
                     before = data_path.read_bytes()
                     if case["expected"]["status"] == "rejected":
                         with self.assertRaises(ValueError):
                             repository.load()
                     else:
-                        results = [{"id": item.id, "display_name": item.display_name,
-                                    "image": item.image.relative_to(root).as_posix(),
-                                    "start_position": [item.start_x, item.start_y],
-                                    "display_height": item.display_height, "personality": item.personality,
-                                    "native_facing": item.native_facing, "bubble_y_offset": item.bubble_y_offset,
-                                    "behavior_weights": dict(item.behavior_weights)} for item in repository.load()]
+                        results = [
+                            {
+                                "id": item.id,
+                                "display_name": item.display_name,
+                                "image": item.image.relative_to(root).as_posix(),
+                                "start_position": [item.start_x, item.start_y],
+                                "display_height": item.display_height,
+                                "personality": item.personality,
+                                "native_facing": item.native_facing,
+                                "bubble_y_offset": item.bubble_y_offset,
+                                "behavior_weights": dict(item.behavior_weights),
+                                "carry_style": item.carry_style,
+                            }
+                            for item in repository.load()
+                        ]
                         self.assertEqual(results, expected_result(suite, case))
                     self.assertEqual(data_path.read_bytes(), before)
 
@@ -74,9 +94,23 @@ class GodotCharacterContractTests(unittest.TestCase):
             path.write_text(json.dumps(requests, ensure_ascii=False), encoding="utf-8")
             before = path.read_bytes()
             process = subprocess.run(
-                [str(GODOT), "--headless", "--path", str(ROOT / "godot"), "--script",
-                 "res://tests/test_character_schema.gd", "--", str(path), str(report)],
-                cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                [
+                    str(GODOT),
+                    "--headless",
+                    "--path",
+                    str(ROOT / "godot"),
+                    "--script",
+                    "res://tests/test_character_schema.gd",
+                    "--",
+                    str(path),
+                    str(report),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
             )
             output = process.stdout + process.stderr
             self.assertEqual(process.returncode, 0, output)
@@ -85,13 +119,21 @@ class GodotCharacterContractTests(unittest.TestCase):
             self.assertIn(f"GODOT_CHARACTER_TESTS cases={len(requests)}", output)
             self.assertEqual(path.read_bytes(), before)
             results = json.loads(report.read_text(encoding="utf-8"))
-            self.assertEqual([result["id"] for result in results], [item["id"] for item in requests])
+            self.assertEqual(
+                [result["id"] for result in results], [item["id"] for item in requests]
+            )
             return results
 
     def test_shared_cases_against_godot_reader(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
-        requests = [{"id": case["id"], "document": document_for(suite, case), "room_size": suite["room_size"]}
-                    for case in suite["cases"]]
+        requests = [
+            {
+                "id": case["id"],
+                "document": document_for(suite, case),
+                "room_size": suite["room_size"],
+            }
+            for case in suite["cases"]
+        ]
         for case, result in zip(suite["cases"], self.run_requests(requests)):
             with self.subTest(case=case["id"]):
                 self.assertEqual(result["status"], case["expected"]["status"], result)
@@ -104,15 +146,37 @@ class GodotCharacterContractTests(unittest.TestCase):
     def test_stricter_godot_boundaries_and_non_finite_values(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         requests = []
-        for index, changes in enumerate(({"id": 1}, {"display_height": "64"},
-                                          {"personality": "1.0"}, {"start_position": [1e100, 200]})):
-            requests.append({"id": str(index), "document": document_for(suite, {"changes": changes}),
-                             "room_size": suite["room_size"]})
+        for index, changes in enumerate(
+            (
+                {"id": 1},
+                {"display_height": "64"},
+                {"personality": "1.0"},
+                {"start_position": [1e100, 200]},
+            )
+        ):
+            requests.append(
+                {
+                    "id": str(index),
+                    "document": document_for(suite, {"changes": changes}),
+                    "room_size": suite["room_size"],
+                }
+            )
         for field in ("display_height", "personality", "native_facing", "bubble_y_offset"):
-            requests.append({"id": field, "document": document_for(suite, {}), "non_finite": field,
-                             "room_size": suite["room_size"]})
-        requests.append({"id": "valid-after-failure", "document": document_for(suite, {}),
-                         "room_size": suite["room_size"]})
+            requests.append(
+                {
+                    "id": field,
+                    "document": document_for(suite, {}),
+                    "non_finite": field,
+                    "room_size": suite["room_size"],
+                }
+            )
+        requests.append(
+            {
+                "id": "valid-after-failure",
+                "document": document_for(suite, {}),
+                "room_size": suite["room_size"],
+            }
+        )
         results = self.run_requests(requests)
         self.assertTrue(all(result["status"] == "rejected" for result in results[:-1]), results)
         self.assertEqual(results[-1]["result"], expected_result(suite, {"expected": {}}))

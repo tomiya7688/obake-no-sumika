@@ -22,6 +22,7 @@
 Python 3.10 以上が必要です。初回の依存導入や古い/不足したpip・certifiの修復にはインターネット接続が必要です。起動バッチでは必要な依存と安全な版のpip/certifiが既に揃っている場合だけオフライン起動できます。検査・修復に失敗した場合は、依存が導入済みでも起動しません。
 
 ベータ版の変更内容は `CHANGELOG.md`、公開時の説明文は `RELEASE_NOTES.md`、利用条件は `LICENSE.md` を参照してください。
+配布zipの真正性（SHA-256・Artifact Attestation）の確認方法は `docs/配布物の検証手順.md` を参照してください。
 
 ## コマンドで起動する場合
 
@@ -49,8 +50,8 @@ Windowsの4起動バッチも同じ共通入口を使い、依存取得前と起
 - `characters.json` — 画像・表示名・開始位置・大きさ・移動傾向などのキャラクター定義
 - `character_editor.py` — キャラクター定義を編集するエディター
 - `room.json` — 16:9の部屋寸法、移動範囲、水場領域、背景レイヤー、環境粒子の定義
-- `assets/kadoka.png` — 1152×1152・背景透過済みのかどか
-- `assets/maru.png` — 1152×1152・背景透過済みのまる
+- `assets/kadoka.png` — 192×192・背景透過済みのかどか
+- `assets/maru.png` — 192×192・背景透過済みのまる
 - `assets/game_device.png` — 背景透過済みの小さなゲーム機
 - `assets/editor_cave_preview.png` — オブジェクト配置用の住処プレビュー
 - `requirements.txt` — 必要なPythonパッケージ

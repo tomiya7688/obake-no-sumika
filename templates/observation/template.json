@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "observation",
+  "label": "観察ゲーム（2キャラクター）",
+  "description": "2キャラクターが住処で過ごし、会話する観察ゲーム向けの構成。会話を数件あらかじめ用意。",
+  "runtime": "python-pygame",
+  "text_files": [
+    "engine_project.json",
+    "README.md"
+  ],
+  "directories": [
+    "assets",
+    "objects"
+  ]
+}

@@ -11,6 +11,8 @@ PowerShellでリポジトリのルートから実行する。Pythonはこのプ�
 .\.venv\Scripts\python.exe engine_app.py --project projects/obakeno_sumika_special/engine_project.json --validate
 ```
 
+出力形式・書き換えなし・スクリプト非実行の契約は言語共通の [spec/command/engine_cli.md](../../spec/command/engine_cli.md) が正本（`--validate` は1行 `OK: <name> / editors=<n> / content=<n>`）。
+
 `--describe` は名前、project_type、ゲーム入口、利用可能なエディターIDとスクリプト、コンテンツ名とパスをJSONで返す。パスは指定したプロジェクトのルートからの相対パス。`--validate` はマニフェストと参照パスの検証であり、全コンテンツの意味検証ではない。`--project` には対象の `engine_project.json` を渡す。
 
 ## 必要なキャラクター設定だけ取得する
@@ -70,7 +72,7 @@ $env:GODOT_BIN="C:\path\Godot_win64_console.exe"
 
 実行ファイルは `--godot-bin <フルパス>` > `GODOT_BIN` > PATHのgodot/godot4。明示したパスが無効なら別の実行ファイルへ切り替えない。Godot 4のバージョン確認は10秒以内。CLIはゲーム終了まで待ち、標準出力/エラーと終了コードを引き継ぐ。不正データや起動失敗を成功表示にしない。
 
-`--test-frames` は正の整数で、固定delta 1/60秒の指定フレーム数で終了する。`--headless` は `--test-frames` 必須。`--seed` は符号付き64bit整数。これらのGodot用オプションを `--validate` やGUI起動などへ付けるとエラーにする。既存GUIの「ゲームを実行」はPython版で、Python子プロセスの監視は実装済み。GUIでのGodot選択・起動への接続は未対応。
+`--test-frames` は正の整数で、固定delta 1/60秒の指定フレーム数で終了する。`--headless` は `--test-frames` 必須。`--seed` は符号付き64bit整数。`--evaluation-log <出力先>` はGodotの評価ログ（JSONL）を指定の場所へ書かせる。相対パスは絶対パスに直してから渡し、親フォルダーが無い・フォルダーを指す場合はGodotを起動する前にエラーにする（親フォルダーは作らない）。Pythonのログとの比較は `tools/evaluation_compare/` を使う。これらのGodot用オプションを `--validate` やGUI起動などへ付けるとエラーにする。既存GUIの「ゲームを実行」はPython版で、Python子プロセスの監視は実装済み。GUIの「ゲームを実行（Godot）」ボタンは別に用意している。
 
 子プロセスと永続ログが必要な開発者は `ProcessLauncher.launch_godot()` を使う。事前準備は同期（probeのみ10秒上限）、ゲーム完了は待たず、`poll()` / `log_tail()` で終了コードとログを取得できる。重い準備を分離するAPIは `prepare_godot_async()` → Future → `launch_prepared_godot()`。準備結果を明示的に起動へ渡すまでゲームは始まらない。GUIボタン/ポーリングへの接続はまだなので、例とキャンセル・時間差の境界は [Godot起動API](../GDScript移行機能説明書.md#godotの子プロセス起動api) を読む。
 

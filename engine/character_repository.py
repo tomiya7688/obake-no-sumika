@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .character_definition import CharacterDefinition
+from .character_definition import CARRY_STYLES, CharacterDefinition
 
 
 class CharacterRepository:
@@ -83,6 +83,7 @@ class CharacterRepository:
                 raw.get("bubble_y_offset", 0), "bubble_y_offset", -200, 200
             ),
             behavior_weights=self._behavior_weights(raw.get("behavior_weights", {})),
+            carry_style=raw.get("carry_style", "hands"),
         )
         self.validate(definition)
         return definition
@@ -107,6 +108,8 @@ class CharacterRepository:
             raise ValueError("native_facing must be -1 or 1")
         if not -200 <= definition.bubble_y_offset <= 200:
             raise ValueError("bubble_y_offset must be between -200 and 200")
+        if definition.carry_style not in CARRY_STYLES:
+            raise ValueError("carry_style must be hands or mouth")
         seen_actions = set()
         for action, weight in definition.behavior_weights:
             if not action.strip() or action in seen_actions:
@@ -140,6 +143,7 @@ class CharacterRepository:
             "native_facing": definition.native_facing,
             "bubble_y_offset": definition.bubble_y_offset,
             "behavior_weights": dict(definition.behavior_weights),
+            "carry_style": definition.carry_style,
         }
 
     def _behavior_weights(self, raw: object) -> tuple[tuple[str, float], ...]:

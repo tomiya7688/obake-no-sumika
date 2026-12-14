@@ -56,19 +56,38 @@ def diff_metadata(repo: Path, revisions: list[str], limit: int) -> dict:
 
 def commit_metadata(repo: Path, revision: str, limit: int) -> dict:
     total = int(git(repo, "rev-list", "--count", revision, "--"))
-    lines = text(git(repo, "log", "--no-decorate", "--format=%h %s", f"--max-count={limit}",
-                     revision, "--")).rstrip("\n").split("\n")
+    lines = (
+        text(
+            git(
+                repo,
+                "log",
+                "--no-decorate",
+                "--format=%h %s",
+                f"--max-count={limit}",
+                revision,
+                "--",
+            )
+        )
+        .rstrip("\n")
+        .split("\n")
+    )
     return {"total": total, "omitted": max(0, total - limit), "items": lines if total else []}
 
 
-def collect_snapshot(repo: Path, base: str | None = None, limit: int = 20, commits: int = 8) -> dict:
+def collect_snapshot(
+    repo: Path, base: str | None = None, limit: int = 20, commits: int = 8
+) -> dict:
     if limit < 1 or commits < 1:
         raise ValueError("limit and commits must be positive")
     repo = Path(text(git(repo, "rev-parse", "--show-toplevel")).strip())
     head = resolve_commit(repo, "HEAD")
     branch = text(git(repo, "rev-parse", "--abbrev-ref", "HEAD")).strip()
     base_sha = resolve_commit(repo, base) if base is not None else None
-    untracked = [text(path) for path in git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--").split(b"\0") if path]
+    untracked = [
+        text(path)
+        for path in git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--").split(b"\0")
+        if path
+    ]
     result = {
         "schema_version": 1,
         "repository": str(repo),
@@ -115,9 +134,13 @@ def print_section(name: str, section: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=PROJECT_ROOT)
-    parser.add_argument("--base", help="optional base ref; files use merge-base, commits use base..HEAD")
+    parser.add_argument(
+        "--base", help="optional base ref; files use merge-base, commits use base..HEAD"
+    )
     parser.add_argument("--limit", type=int, default=20, help="maximum files per section")
-    parser.add_argument("--commits", type=int, default=8, help="maximum subjects per history section")
+    parser.add_argument(
+        "--commits", type=int, default=8, help="maximum subjects per history section"
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:

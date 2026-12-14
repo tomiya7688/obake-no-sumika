@@ -1,0 +1,42 @@
+[
+  {
+    "weight": 2,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "first",
+        "text": "今日はしずかだね"
+      },
+      {
+        "type": "say",
+        "speaker": "second",
+        "text": "うん"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "second",
+        "text": "おなかすいた"
+      },
+      {
+        "type": "say",
+        "speaker": "first",
+        "text": "もうすこししたらね"
+      }
+    ]
+  },
+  {
+    "weight": 1,
+    "steps": [
+      {
+        "type": "say",
+        "speaker": "first",
+        "text": "..."
+      }
+    ]
+  }
+]

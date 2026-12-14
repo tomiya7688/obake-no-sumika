@@ -4,9 +4,10 @@
 
 | 対象 | 責務 | 関連テスト |
 | --- | --- | --- |
-| `character_editor.py` | キャラクターJSONの編集 | `tests/test_character_repository.py` |
+| `character_editor.py` | キャラクターJSONの編集（物の持ち方を含む） | `tests/test_character_repository.py`、`tests/test_character_editor_carry.py` |
 | `conversation_editor.py` | 会話・イベントJSONの編集。話者・イベントの既定値は読み込んだ定義から選び、特定IDに依存しない | `tests/test_tagged_conversations.py`, `tests/test_conversation_editor_generic_ids.py` |
 | `object_editor.py` | ドット絵作成と住処への配置 | `tests/test_object_editor_tools.py` |
+| `run_manual_check.bat`, `tools/manual_check/` | 本人に頼む実画面確認のキット。確認用データのコピーでエディターを開き、手順と結果を記録 | `tests/test_manual_check.py` |
 | `engine_app.py`, `engine/main_window.py` | 統合GUI、プロジェクト切替、検証・Godot CLIプレイテスト入口 | `tests/test_main_window.py`, `tests/test_engine_manifest.py`, `tests/test_godot_runner.py` |
 | `engine/process_launcher.py` | 非同期のゲーム・エディター起動、終了コードとUTF-8ログの取得 | `tests/test_process_launcher.py`, `tests/test_main_window.py` |
 | `run_*.bat`, `tools/security/script/launch.py` | Windows4入口共通のvenv準備ロック・取得前/起動前検査・固定app起動。強制終了の残存ロックは所有token/明示確認付き復旧。[設計](../venv起動機能説明書.md) / [手順](../../tools/security/README.md) | `tests/test_venv_setup_lock.py`, `tests/test_windows_security_launchers.py`、起動対象の実行確認 |
@@ -22,6 +23,12 @@
 | `docs/context/cli_commands.md`, `engine_app.py --describe` | GUI不要の構成照会と主要コマンドの案内 | `tests/test_engine_manifest.py` |
 
 プロジェクト内の `.venv` を使う。venvの参照先が移動した場合は `.\.venv\Scripts\python.exe --version` と `.\.venv\pyvenv.cfg` を確認する。GUIの見た目や操作を変えた場合は、単体テストに加えて実画面で確認する。
+
+Windowsの起動用 `.bat` は ASCII・CRLF で書く（cmd.exe は LF だけの行や UTF-8 の日本語を正しく読めない）。`.gitattributes` が `*.bat` を CRLF で取り出し、`tests/test_batch_launchers.py` が確認する。`.gitattributes` より前に取り出したチェックアウトで bat が LF のまま残りテストが失敗したら、`git status` で bat に自分の変更がないことを確かめてから `git checkout -- "*.bat" "*.cmd"` で取り出し直す（変更がある場合は先にコミットか退避する）。
+
+Tkの全ウィンドウ（メインウィンドウ・各エディター・確認キット）は、作成直後に `engine/ui_theme.py` の `apply()` を呼び、黒基調の共通テーマを使う。色は `room.json` の部屋（夜空の青黒・漂う粒の青灰・おばけの白・水の青緑・目印の金）から取っている。各ファイルに `foreground="#..."` などの色を直書きせず、`MUTED_LABEL`（補足）・`STATUS_LABEL`（状態表示）・`EXPECTED_LABEL`（期待結果）・`TITLE_LABEL`（見出し）のスタイルを使う。部品を大きくするとオブジェクトエディターが 860px に収まらなくなるので、余白を変えたら `tests/test_object_editor_status_bar.py` で確認する。`tests/test_ui_theme.py` が全ウィンドウの黒基調と文字のコントラスト（4.5:1以上。無効状態の文字は WCAG の対象外なので 3:1 以上）を確認する。確認キットの「使い方」は本人に必ず読んでほしい案内なので、目立つ `STATUS_LABEL`（金）にしている。
+
+オブジェクトエディターの画面は `engine/scroll_frame.py` の `ScrollFrame` に載せ、窓が内容より低いときだけ縦にスクロールできる（スクロールバーが出て、ホイールでも動く。一覧・テキスト・Ctrl+ホイールの拡大縮小は従来どおり）。下の操作部品へ届くことは `tests/test_object_editor_scroll.py` で確認する。
 
 Tkエディターを実際に生成するテストでは、モジュールの `messagebox` を `mock` で置き換える。本物のモーダルダイアログ（保存エラー・確認）が出るとheadless実行が終わらなくなるため、呼び出しを記録して検証する。
 

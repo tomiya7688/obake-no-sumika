@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "characters": [
+    {
+      "id": "player",
+      "display_name": "player",
+      "image": "assets/player.png",
+      "start_position": [
+        480,
+        270
+      ],
+      "display_height": 48,
+      "personality": 1.0,
+      "native_facing": 1,
+      "bubble_y_offset": 0
+    }
+  ]
+}

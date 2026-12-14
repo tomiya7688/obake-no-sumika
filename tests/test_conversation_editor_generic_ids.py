@@ -26,10 +26,17 @@ class ConversationEditorGenericIdTests(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.deck_path = Path(self.temp_dir.name) / "conversations.json"
         self.deck_path.write_text(
-            json.dumps([{"weight": 1, "steps": [
-                {"type": "say", "speaker": "player", "text": "やあ"},
-                {"type": "event", "event": "idle"},
-            ]}]),
+            json.dumps(
+                [
+                    {
+                        "weight": 1,
+                        "steps": [
+                            {"type": "say", "speaker": "player", "text": "やあ"},
+                            {"type": "event", "event": "idle"},
+                        ],
+                    }
+                ]
+            ),
             encoding="utf-8",
         )
         labels = conversation_editor.actor_labels([character("player", "プレイヤー")])
@@ -57,9 +64,12 @@ class ConversationEditorGenericIdTests(unittest.TestCase):
         self.addCleanup(dialogs.stop)
 
     def test_shared_actor_is_offered_only_for_two_or_more_characters(self) -> None:
-        self.assertEqual(conversation_editor.actor_labels([character("player", "P")]), {"player": "P"})
         self.assertEqual(
-            conversation_editor.actor_labels([character("a", "A"), character("b", "B")])["both"], "ふたり"
+            conversation_editor.actor_labels([character("player", "P")]), {"player": "P"}
+        )
+        self.assertEqual(
+            conversation_editor.actor_labels([character("a", "A"), character("b", "B")])["both"],
+            "ふたり",
         )
         three = [character("a", "A"), character("b", "B"), character("c", "C")]
         self.assertEqual(conversation_editor.actor_labels(three)["both"], "全員")
@@ -84,13 +94,17 @@ class ConversationEditorGenericIdTests(unittest.TestCase):
 
         editor.add_step()
         editor.add_conversation()
-        self.assertEqual(editor.data[-1]["steps"], [{"type": "say", "speaker": "player", "text": "新しいセリフ"}])
+        self.assertEqual(
+            editor.data[-1]["steps"], [{"type": "say", "speaker": "player", "text": "新しいセリフ"}]
+        )
         self.assertTrue(editor.save(), self.messagebox.mock_calls)
         self.assertEqual(self.messagebox.mock_calls, [])
 
         saved = json.loads(self.deck_path.read_text(encoding="utf-8"))
         self.assertEqual(len(saved), 2)
-        self.assertEqual(saved[0]["steps"][1], {"type": "say", "speaker": "player", "text": "つづき"})
+        self.assertEqual(
+            saved[0]["steps"][1], {"type": "say", "speaker": "player", "text": "つづき"}
+        )
         self.assertEqual(saved[0]["steps"][-1], {"type": "event", "event": "idle"})
 
 

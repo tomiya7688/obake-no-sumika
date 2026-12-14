@@ -18,8 +18,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
-def inspect(repo: Path, remote: str = "origin", branch: str = "work", *, fetch: bool = False,
-            max_files: int = 20) -> dict[str, object]:
+def inspect(
+    repo: Path,
+    remote: str = "origin",
+    branch: str = "work",
+    *,
+    fetch: bool = False,
+    max_files: int = 20,
+) -> dict[str, object]:
     if not REMOTE_NAME.fullmatch(remote):
         raise ValueError("invalid remote name")
     if not branch or branch.startswith("-"):
@@ -69,20 +75,25 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        report = inspect(args.repo, args.remote, args.branch,
-                         fetch=args.fetch, max_files=args.max_files)
+        report = inspect(
+            args.repo, args.remote, args.branch, fetch=args.fetch, max_files=args.max_files
+        )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.json:
         print(json.dumps(report, ensure_ascii=True, indent=2))
     else:
         print(f"{report['branch']} vs {report['remote']}/{report['branch']}: {report['state']}")
-        print(f"  ahead={report['ahead']} behind={report['behind']} dirty={report['dirty_worktree']}")
+        print(
+            f"  ahead={report['ahead']} behind={report['behind']} dirty={report['dirty_worktree']}"
+        )
         print(f"  fetched={report['fetched']} fast_forward_safe={report['fast_forward_safe']}")
         changes = report["remote_changes"]
         if changes:
             size = changes["summary"]
-            print(f"  remote changes: {changes['file_count']} files (+{size['added_lines']}/-{size['deleted_lines']})")
+            print(
+                f"  remote changes: {changes['file_count']} files (+{size['added_lines']}/-{size['deleted_lines']})"
+            )
             for commit in changes["commits"]:
                 print(f"    commit {commit}")
             for file in changes["files"]:

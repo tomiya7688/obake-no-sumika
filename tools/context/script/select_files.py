@@ -16,8 +16,11 @@ def normalize_path(value: str) -> str:
     while path.startswith("./"):
         path = path[2:]
     parts = path.split("/")
-    if not path or path.startswith("/") or ":" in parts[0] or any(
-        part in ("", "..") for part in parts
+    if (
+        not path
+        or path.startswith("/")
+        or ":" in parts[0]
+        or any(part in ("", "..") for part in parts)
     ):
         raise ValueError(f"expected a repository-relative path: {value}")
     return path
@@ -25,14 +28,22 @@ def normalize_path(value: str) -> str:
 
 def load_mapping(path: Path = MAPPING_PATH) -> list[dict[str, object]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict) or payload.get("schema_version") != 1 or not isinstance(payload.get("rules"), list):
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema_version") != 1
+        or not isinstance(payload.get("rules"), list)
+    ):
         raise ValueError("unsupported responsibility table")
     rules = payload["rules"]
     for rule in rules:
-        if not isinstance(rule, dict) or not isinstance(rule.get("context"), str) or not all(
-            isinstance(rule.get(key), list)
-            and all(isinstance(value, str) for value in rule[key])
-            for key in ("paths", "related", "tests")
+        if (
+            not isinstance(rule, dict)
+            or not isinstance(rule.get("context"), str)
+            or not all(
+                isinstance(rule.get(key), list)
+                and all(isinstance(value, str) for value in rule[key])
+                for key in ("paths", "related", "tests")
+            )
         ):
             raise ValueError("invalid responsibility rule")
     return rules
@@ -46,8 +57,7 @@ def select_files(paths: list[str], rules: list[dict[str, object]]) -> dict[str, 
     unmapped: list[str] = []
     for path in changed:
         matches = [
-            rule for rule in rules
-            if any(fnmatchcase(path, pattern) for pattern in rule["paths"])
+            rule for rule in rules if any(fnmatchcase(path, pattern) for pattern in rule["paths"])
         ]
         if not matches:
             unmapped.append(path)
