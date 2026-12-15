@@ -52,6 +52,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_permissions_default_to_read_and_job_grants_attestation(self):
         top = re.search(r"(?m)^permissions:\n((?:[ \t]+.*\n?)+)", self.text)
         self.assertIsNotNone(top)
+        assert top is not None
         self.assertRegex(top.group(1), r"contents:\s*read")
         self.assertRegex(self.text, r"id-token:\s*write")
         self.assertRegex(self.text, r"attestations:\s*write")

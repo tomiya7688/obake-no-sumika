@@ -14,8 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-artifacts-${{ github.workflow }}-${{ github.ref }}
-  # タグの実行は途中で止めない（公開前の成果物を中途半端に残さない）。
+  # タグの実行は、同じ group の保留実行に置き換えられないよう run_id ごとに分ける。
+  # 公開前の成果物を、後から来た実行で押し出さないため。手動実行は ref ごとに直列化する。
+  group: ${{ startsWith(github.ref, 'refs/tags/') && format('release-artifacts-tag-{0}', github.run_id) || format('release-artifacts-{0}', github.ref) }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
