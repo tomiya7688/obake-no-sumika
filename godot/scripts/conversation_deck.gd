@@ -93,7 +93,7 @@ static func _normalize_step(raw: Variant, catalog: Dictionary, speaker_ids: Arra
 		var text: Variant = raw.get("text")
 		if speaker is String and speaker in speaker_ids and text is String and not _words(text).is_empty():
 			return {"type": "say", "speaker": speaker, "text": _words(text)}
-	elif kind is String and kind in ["move", "take", "put"]:
+	elif kind is String and kind in ["move", "take", "put", "eat"]:
 		var actor: Variant = raw.get("actor", actor_ids[0] if not actor_ids.is_empty() else "")
 		var tag: Variant = raw.get("tag")
 		if actor is String and actor in actor_ids and tag is String and not tag.strip_edges().is_empty():

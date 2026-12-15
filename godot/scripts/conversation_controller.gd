@@ -19,6 +19,7 @@ var objects: Dictionary = {}
 var unavailable_count: int = 0
 var movers: Array = []
 var needs_alignment: bool = false
+var eating: Variant = null
 var meeting_point := Vector2.ZERO
 var catalog: Dictionary
 var events: RefCounted
@@ -35,7 +36,7 @@ func _init(models: Array, cards: Array, conversation_distance: float, placements
 	for card in cards:
 		var available := true
 		for instruction in card.steps:
-			if instruction.type in ["move", "take", "put"] and not objects.has(instruction.tag):
+			if instruction.type in ["move", "take", "put", "eat"] and not objects.has(instruction.tag):
 				available = false
 			if instruction.type == "event":
 				if not catalog.has(instruction.event) or instruction.event not in EventCatalog.IMPLEMENTED:
@@ -123,7 +124,7 @@ func align_pair(center: Variant = null) -> void:
 
 
 # {"責務": "会話カードの次の手順を実行する",
-#  "処理": "必要なら再整列し、台詞・移動・取り出し・収納・イベントのいずれかを始める",
+#  "処理": "必要なら再整列し、台詞・移動・取り出し・収納・食事・イベントのいずれかを始める",
 #  "引数": [], "戻り値": []}
 func advance_sequence() -> void:
 	for ghost in ghosts:
@@ -147,7 +148,7 @@ func advance_sequence() -> void:
 		else:
 			cancel()
 		return
-	if instruction.type in ["move", "take", "put"]:
+	if instruction.type in ["move", "take", "put", "eat"]:
 		var item = objects[instruction.tag]
 		var actors: Array = [seeker, receiver] if instruction.actor == "both" else []
 		if actors.is_empty():
@@ -166,6 +167,12 @@ func advance_sequence() -> void:
 			needs_alignment = true
 			deadline = 25.0
 			phase = "object_move"
+		elif instruction.type == "eat":
+			# takeと同じくbothは開始側が食べる。持っていなければ持ってから食べる。
+			ObjectModel.release_others(objects.values(), actors[0], item)
+			item.start_eating(actors[0])
+			eating = item
+			phase = "eating"
 		else:
 			if instruction.type == "take":
 				# 手も口も1個まで。別の物を持っていれば先に置く。
@@ -250,6 +257,13 @@ func step(delta: float) -> void:
 				meeting_point /= movers.size()
 				movers = []
 				advance_sequence()
+		"eating":
+			# 乱数は使わず経過時間だけで進める。
+			if eating.advance_eating(delta):
+				eating.put_away()
+				eating = null
+				phase = "object_pause"
+				timer = 0.6
 		"settle", "talk", "object_pause", "afterglow":
 			timer -= delta
 			if timer <= 0:
@@ -261,9 +275,13 @@ func step(delta: float) -> void:
 
 
 # {"責務": "会話を終了・中断して2匹を通常行動へ戻す",
-#  "処理": "イベント片付け、持っている物を置く、拘束と進行状態の解除", "引数": [], "戻り値": []}
+#  "処理": "イベント片付け、かじった食べ物の収納、持っている物を置く、拘束と進行状態の解除", "引数": [], "戻り値": []}
 func cancel() -> void:
 	events.cancel()
+	# かじった後の食べ物は床へ置かずに片付ける。まだ口を付けていなければ普通に置く。
+	if eating != null and eating.food_left() < 1.0:
+		eating.put_away()
+	eating = null
 	for item in objects.values():
 		item.release()
 	for ghost in ghosts:

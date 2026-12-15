@@ -29,6 +29,24 @@
       "strict_ok": true
     },
     {
+      "id": "eat_step",
+      "input": [{"steps": [{"type": "eat", "actor": "kadoka", "tag": " mikan "}, {"type": "eat", "tag": "daifuku"}]}],
+      "loaded": [{"weight": 1, "steps": [{"type": "eat", "actor": "kadoka", "tag": "mikan"}, {"type": "eat", "actor": "maru", "tag": "daifuku"}]}],
+      "strict_ok": true
+    },
+    {
+      "id": "eat_without_target_dropped",
+      "input": [{"steps": [{"type": "say", "text": "a"}, {"type": "eat", "actor": "kadoka", "tag": " "}, {"type": "eat", "actor": "rock", "tag": "mikan"}]}],
+      "loaded": [{"weight": 1, "steps": [{"type": "say", "speaker": "maru", "text": "a"}]}],
+      "strict_ok": false
+    },
+    {
+      "id": "tag_inner_whitespace_joined",
+      "input": [{"steps": [{"type": "eat", "actor": "kadoka", "tag": " big   mikan "}, {"type": "take", "tag": "small rock"}]}],
+      "loaded": [{"weight": 1, "steps": [{"type": "eat", "actor": "kadoka", "tag": "big_mikan"}, {"type": "take", "actor": "maru", "tag": "small_rock"}]}],
+      "strict_ok": true
+    },
+    {
       "id": "weight_clamped",
       "input": [
         {"weight": 0, "steps": [{"text": "a"}]},

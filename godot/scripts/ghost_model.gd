@@ -33,6 +33,20 @@ var loop_start := Vector2.ZERO
 var loop_radius := Vector2(70, 88)
 var loop_travel: float = 150.0
 var angle: float = 0.0
+var loop_angle_offset: float = 0.0 # 宙返り開始時の傾き。宙返り開始後LOOP_CARRY_SECONDSで滑らかに消える
+const SWAY_TAU := 0.16 # 傾きが目標へ追従する時定数(秒)
+const LOOP_CARRY_SECONDS := 1.4 # 宙返り開始時の傾きが消えるまでの秒数(最短の宙返りの1/4周より短い)
+const SWAY_SNAP := 0.0005 # これ未満の傾きは目標と同一視して正確に揃える(約0.03度)
+const LIGHT_RADIUS := 80.0 # 光の円の半径(px)。main.gd の描画も同じ値を使う
+const FLEE_SECONDS := 1.2 # 光から逃げる上限の秒数
+const AFTERGLOW_SECONDS := 0.8 # 逃げ終わった後、その場で浮いて待つ秒数
+var light_on: bool = false # 右ボタンのライトが出ているか
+var light_center := Vector2.ZERO # ライトの中心(部屋の座標)
+var light_inside: bool = false # 今の光の円の中にいて、入った瞬間の抽選を済ませたか
+var fleeing: bool = false # 光から逃げている最中か
+var flee_elapsed: float = 0.0 # 逃走を始めてからの秒数
+var flee_velocity := Vector2.ZERO # 逃走の速度。壁に当たると成分を反転する
+var afterglow: float = 0.0 # 逃走後に浮いて待つ残りの秒数
 var target: Variant = null
 var navigation_action: String = "click_move"
 var navigation_speed: float = 75
@@ -102,6 +116,9 @@ func set_velocity(next: Vector2) -> void:
 		velocity = next
 
 
+# {"責務": "宙返りを開始できるか判定して開始する",
+#  "処理": "余白が足りれば宙返りの軌道を乱数で決め、開始時の傾きを引き継ぎ用に保存する",
+#  "引数": [], "戻り値": ["開始できたらtrue"]}
 func begin_loop() -> bool:
 	var room_ahead := (bounds.end.x - position.x) if facing > 0 else (position.x - bounds.position.x)
 	var room_above := position.y - bounds.position.y
@@ -110,6 +127,7 @@ func begin_loop() -> bool:
 	loop_elapsed = 0
 	loop_duration = rng.randf_range(5.8, 8.2)
 	loop_start = position
+	loop_angle_offset = angle
 	loop_travel = minf(rng.randf_range(135, 175), room_ahead - 8)
 	loop_radius = Vector2(rng.randf_range(62, 78), minf(rng.randf_range(78, 98), (room_above - 4) * 0.5))
 	action = "loop"
@@ -171,6 +189,90 @@ func choose_action() -> void:
 	action_timer = rng.randf_range(0.65, 1.7) if action == "dash" else rng.randf_range(1.4, 7.5)
 
 
+# {"責務": "ライトの状態を受け取る",
+#  "処理": "右ボタンのライトが出ているかと中心を保存する。反応の判定は次のstepで行う",
+#  "引数": ["ライトが出ているか", "ライトの中心(部屋の座標)"], "戻り値": []}
+func set_light(active: bool, center: Vector2) -> void:
+	light_on = active
+	light_center = center
+
+
+# {"責務": "光の円へ入った瞬間に反応するかを抽選する",
+#  "処理": "逃走中・余韻中・会話やイベント中は抽選しない。flee の重み(未指定は100)を反応する確率(%)として抽選し、当たれば逃走を始める",
+#  "引数": [], "戻り値": []}
+func react_to_light() -> void:
+	if fleeing or afterglow > 0 or conversation_controlled:
+		return
+	var chance := float(weights.get("flee", 100))
+	if rng.randf() * 100.0 >= chance:
+		return
+	start_flee()
+
+
+# {"責務": "光の中心から離れる向きへ逃走を始める",
+#  "処理": "進行中の行動・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
+#  "引数": [], "戻り値": []}
+func start_flee() -> void:
+	var away := position - light_center
+	if away.length_squared() < 0.0001:
+		away = Vector2(facing, 0)
+	var speed := maxf(rng.randf_range(110, 160) * personality, LIGHT_RADIUS / FLEE_SECONDS)
+	flee_velocity = away.normalized() * speed
+	fleeing = true
+	flee_elapsed = 0.0
+	action = "flee"
+	target = null
+	turning = false
+	turn_scale = 1.0
+	pending_velocity = Vector2.ZERO
+	heading = flee_velocity.normalized()
+	facing = 1 if flee_velocity.x >= 0 else -1
+
+
+# {"責務": "逃走を終えて余韻に入る",
+#  "処理": "逃走を止め、余韻の秒数を設定する。速度を0にして、余韻が終わるまで通常の行動を選ばない",
+#  "引数": [], "戻り値": []}
+func end_flee() -> void:
+	fleeing = false
+	afterglow = AFTERGLOW_SECONDS
+	action = "stop"
+	action_timer = 0.0
+	velocity = Vector2.ZERO
+
+
+# {"責務": "逃走の1フレームを進める",
+#  "処理": "反転前の計算で壁に当たるか判定し、当たった成分の速度を反転する。反転後の速度で次の位置を計算し直して部屋の範囲に収める。円の外に出るか上限秒数に達したら逃走を終える",
+#  "引数": ["経過秒数"], "戻り値": []}
+func step_flee(delta: float) -> void:
+	flee_elapsed += delta
+	# 壁判定は反転前の位置で行う（従来どおり）
+	var next := position + flee_velocity * delta
+	if next.x < bounds.position.x or next.x > bounds.end.x:
+		flee_velocity.x *= -1
+	if next.y < bounds.position.y or next.y > bounds.end.y:
+		flee_velocity.y *= -1
+	# 反転後の速度で位置を進め直し、端で止まらないようにする
+	next = position + flee_velocity * delta
+	position = clamp_position(next)
+	velocity = flee_velocity
+	facing = 1 if flee_velocity.x >= 0 else -1
+	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
+	if flee_elapsed >= FLEE_SECONDS or position.distance_to(light_center) >= LIGHT_RADIUS:
+		end_flee()
+
+
+# {"責務": "光の円に入ったかを調べ、入った瞬間だけ反応を抽選する",
+#  "処理": "円の中にいて、前フレームまで外だった時だけ react_to_light を呼ぶ。円の外へ出たら次の入場に備えてリセットする。円の中に残る間は再抽選しない",
+#  "引数": [], "戻り値": []}
+func update_light_state() -> void:
+	var inside := light_on and position.distance_to(light_center) < LIGHT_RADIUS
+	if inside and not light_inside:
+		light_inside = true
+		react_to_light()
+	elif not inside:
+		light_inside = false
+
+
 func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 75) -> void:
 	# Finish the current loop/turn before responding; never cancel half a revolution.
 	target = clamp_position(point)
@@ -178,25 +280,54 @@ func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 
 	navigation_speed = speed
 
 
+# {"責務": "指定の左右へ向けて静止させる",
+#  "処理": "向きと停止を設定する。傾きは急に0へ戻さず、以後のstepで0へ追従させる",
+#  "引数": ["向き(1で右、-1で左)"], "戻り値": []}
 func face_toward(direction: int) -> void:
 	set_velocity(Vector2(direction, 0))
 	velocity = Vector2.ZERO
 	pending_velocity = Vector2.ZERO
-	angle = 0
 
 
+# {"責務": "傾きを目標の傾きへなめらかに近づける",
+#  "処理": "フレーム時間に依存しない 1-exp(-delta/時定数) の割合で近づけ、目標との差が極小なら目標へ揃える。乱数は使わない",
+#  "引数": ["目標の傾き(ラジアン)", "経過秒数"], "戻り値": []}
+func follow_angle(goal: float, delta: float) -> void:
+	angle = lerpf(angle, goal, 1.0 - exp(-delta / SWAY_TAU))
+	if absf(angle - goal) < SWAY_SNAP:
+		angle = goal
+
+
+# {"責務": "1フレーム分の移動・行動・傾きを進める",
+#  "処理": "宙返り・旋回・会話制御・通常移動を処理し、通常時の傾きは速度から決めた目標へ追従させる",
+#  "引数": ["経過秒数"], "戻り値": []}
 func step(delta: float) -> void:
 	delta = maxf(delta, 0)
 	elapsed += delta
 	talk_cooldown = maxf(0, talk_cooldown - delta)
+	afterglow = maxf(0, afterglow - delta)
+	update_light_state()
+	if fleeing:
+		if conversation_controlled:
+			end_flee() # 会話が始まったら逃走をやめて会話に任せる
+		else:
+			step_flee(delta)
+			return
+	if afterglow > 0 and target == null and not conversation_controlled:
+		# 余韻中はその場で浮いて待つ。目的地や会話の指示があればそちらを優先する。
+		velocity = Vector2.ZERO
+		follow_angle(0.0, delta)
+		return
 	if action == "loop":
 		loop_elapsed += delta
 		var progress := clampf(loop_elapsed / loop_duration, 0, 1)
 		var orbit := TAU * progress
 		position = loop_start + Vector2(facing * (loop_travel * progress + loop_radius.x * sin(orbit)), -loop_radius.y * (1 - cos(orbit)))
-		angle = -facing * orbit # Godot positive rotation is clockwise (pygame is opposite).
+		# 開始時の傾きは急に消さず、宙返りの回転へ余弦で滑らかに引き継ぐ(回転自体の角速度を大きく乱さない)。
+		var carry := 0.5 * (1.0 + cos(PI * minf(loop_elapsed / LOOP_CARRY_SECONDS, 1.0)))
+		angle = -facing * orbit + loop_angle_offset * carry # Godot positive rotation is clockwise (pygame is opposite).
 		if progress >= 1:
-			angle = 0
+			angle = 0 # 宙返り中の回転は2πに達して見た目は0と同じ。以後は0から追従する。
 			action = "forward"
 			action_timer = rng.randf_range(2.5, 5.5)
 			set_velocity(Vector2(facing, 0) * random_speed())
@@ -211,10 +342,11 @@ func step(delta: float) -> void:
 			turning = false
 			turn_scale = 1
 			velocity = pending_velocity
+		follow_angle(0.0, delta)
 		return
 	if conversation_controlled and target == null:
 		velocity = Vector2.ZERO
-		angle = 0
+		follow_angle(0.0, delta)
 		return
 	if target != null:
 		var distance: Vector2 = target - position
@@ -232,6 +364,7 @@ func step(delta: float) -> void:
 		if action_timer <= 0:
 			choose_action()
 	if turning or action == "loop":
+		follow_angle(0.0, delta)
 		return
 	var next := position + velocity * delta
 	var reflected := velocity
@@ -242,7 +375,7 @@ func step(delta: float) -> void:
 	position = clamp_position(next)
 	if reflected != velocity:
 		set_velocity(reflected)
-	angle = deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5))
+	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
 
 
 func draw_position() -> Vector2:
@@ -255,6 +388,31 @@ func draw_position() -> Vector2:
 func carry_offset() -> Vector2:
 	var ratio := Vector2(0.3, 0.4) if carry_style == "mouth" else Vector2(0.85, 0.25)
 	return Vector2(facing * half_size.x * ratio.x, half_size.y * ratio.y)
+
+
+# {"責務": "食べ物1個を食べ終える秒数を返す", "処理": "短い手は口まで届きにくいので、口でくわえる場合より長い",
+#  "引数": [], "戻り値": ["秒数"]}
+func eat_seconds() -> float:
+	return 1.8 if carry_style == "mouth" else 3.4
+
+
+# {"責務": "食事の進み具合から食べ物の位置と残りを返す",
+#  "処理": "口でくわえる場合は口元で3回かじる。短い手は2回口へ運び損ねてから、届いて3回かじる",
+#  "引数": ["0から1の進み具合"], "戻り値": ["offset（体の中心からのずれ）とleft（残りの割合）"]}
+func eat_pose(progress: float) -> Dictionary:
+	var done := clampf(progress, 0.0, 1.0)
+	var mouth := Vector2(facing * half_size.x * 0.3, half_size.y * 0.4)
+	var offset := mouth
+	var eaten := done
+	if carry_style != "mouth":
+		# 前半は手を持ち上げても口まで6割しか届かず、手元へ戻る。
+		var fumble := 0.55
+		var reach := 1.0
+		if done < fumble:
+			reach = 0.6 * absf(sin(PI * 2.0 * done / fumble))
+		offset = carry_offset().lerp(mouth, reach)
+		eaten = clampf((done - fumble) / (1.0 - fumble), 0.0, 1.0)
+	return {"offset": offset, "left": 1.0 - floorf(eaten * 3.0 + 0.0001) / 3.0}
 
 
 func snapshot() -> Dictionary:

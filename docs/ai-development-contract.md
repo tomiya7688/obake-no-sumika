@@ -80,7 +80,7 @@
 
 - `weight`: 1〜999。値に比例して選ばれやすい。
 - `say`: `speaker` は `kadoka|maru`。
-- `move|take|put`: `actor` は `kadoka|maru|both`、`tag` は配置物のタグ。
+- `move|take|put|eat`: `actor` は `kadoka|maru|both`、`tag` は配置物のタグ。
 - `event`: `event` は `water_bath|game_device`。終了イベントなので原則最後に置く。
 - 不透明な中間形式を作らず、エディタとゲームは同じJSONを直接使う。
 

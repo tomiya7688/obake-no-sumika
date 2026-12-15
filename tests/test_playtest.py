@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import tkinter as tk
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -42,6 +45,28 @@ def record(calls: list[str], name: str) -> bool:
     return True
 
 
+# {
+#   "責務": "試遊の子プロセスがログを掴んでいる間は待ち、一時フォルダを確実に片付ける",
+#   "処理": "TemporaryDirectory.cleanup を呼び、OSError なら0.25秒間隔で最大10秒再試行する。それでも消せなければ無視して終える",
+#   "引数": {"temp": "片付ける tempfile.TemporaryDirectory"},
+#   "戻り値": []
+# }
+def remove_temp_dir(temp: tempfile.TemporaryDirectory) -> None:
+    """一時フォルダを片付ける。掴まれている間は短く待ち、最後は無視する。"""
+    deadline = time.monotonic() + 10.0
+    while True:
+        try:
+            temp.cleanup()
+            return
+        except OSError:
+            # tempfile の onerror が掴まれたファイルを再度削除しようとして NotADirectoryError
+            # (WinError 267) を出すことがあるため、PermissionError に限らず OSError で再試行する
+            if time.monotonic() >= deadline:
+                shutil.rmtree(temp.name, ignore_errors=True)
+                return
+            time.sleep(0.25)
+
+
 def launched_of(result: PlaytestResult) -> LaunchedProcess:
     """起動済みの結果から子プロセスを取り出す（起動していなければ失敗にする）。"""
     assert result.launched is not None, result.message
@@ -51,7 +76,7 @@ def launched_of(result: PlaytestResult) -> LaunchedProcess:
 class PlaytestServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(remove_temp_dir, self.temp)
         self.manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
         self.service = PlaytestService(self.manifest)
         env = mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"})
@@ -138,7 +163,7 @@ class SaveAndPlaytestTests(unittest.TestCase):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
-        self.addCleanup(self.temp.cleanup)
+        self.addCleanup(remove_temp_dir, self.temp)
         manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
         self.project = manifest.parent
         self.status = tk.StringVar(master=self.root)
@@ -185,6 +210,42 @@ class SaveAndPlaytestTests(unittest.TestCase):
         ):
             editor.save_and_playtest()
         self.assertEqual(calls, ["save", "run"])
+
+
+# {
+#   "責務": "Windowsのtasklist出力をUTF-8モードで読んでも落ちないことを確かめる",
+#   "フィールド": {"なし": "テストケースだけを持つ"}
+# }
+class ProcessAliveTests(unittest.TestCase):
+    """tasklistのCP932出力（日本語の案内文）を含んでも判定が壊れないことを確認する。"""
+
+    # 日本語Windowsのtasklistが「該当するタスクはありません」を出すときのCP932バイト列
+    CP932_NOTICE = "情報: 指定された条件に一致するタスクは実行されていません。\r\n".encode("cp932")
+
+    def run_tasklist(self, raw: bytes, pid: int) -> bool:
+        """tasklistの出力rawをUTF-8で復号するsubprocess.runを差し替え、_process_aliveを実行する。"""
+
+        # PYTHONUTF8=1のsubprocessは既定でUTF-8復号する。errors指定が無ければ失敗させる
+        def fake_run(args, **kwargs):
+            stdout = raw.decode("utf-8", errors=kwargs.get("errors") or "strict")
+            return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr="")
+
+        # Windows分岐を通すため、engine.playtestのosだけをnt扱いにする
+        fake_os = types.SimpleNamespace(name="nt")
+        with mock.patch("engine.playtest.os", fake_os):
+            with mock.patch("engine.playtest.subprocess.run", side_effect=fake_run) as run:
+                alive = _process_alive(pid)
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+        return alive
+
+    def test_undecodable_tasklist_output_does_not_crash(self) -> None:
+        """CP932の案内文しか無いとき、例外にならず動いていないと判定する。"""
+        self.assertFalse(self.run_tasklist(self.CP932_NOTICE, 1234))
+
+    def test_pid_is_found_even_when_cp932_text_is_present(self) -> None:
+        """CP932の案内文が混ざっていても、PIDを含む行があれば動いていると判定する。"""
+        line = b"python.exe                  1234 Console                    1    10,000 K\r\n"
+        self.assertTrue(self.run_tasklist(line + self.CP932_NOTICE, 1234))
 
 
 if __name__ == "__main__":

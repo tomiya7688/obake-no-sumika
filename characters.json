@@ -20,7 +20,8 @@
         "loop": 1,
         "dash": 2,
         "seek_talk": 2,
-        "water_stop": 3
+        "water_stop": 3,
+        "flee": 100
       },
       "carry_style": "hands"
     },
@@ -43,7 +44,8 @@
         "loop": 2,
         "dash": 4,
         "seek_talk": 3,
-        "water_stop": 2
+        "water_stop": 2,
+        "flee": 60
       },
       "carry_style": "mouth"
     }

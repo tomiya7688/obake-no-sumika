@@ -110,7 +110,7 @@ class ContextPolicyTests(unittest.TestCase):
             "未確認を明記",
             "無関係の変更を保持",
             "失敗した必須チェック",
-            "main反映・タグ・リリースは本人の承認後",
+            "タグ・リリース公開は本人の承認後に行う",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, entry)

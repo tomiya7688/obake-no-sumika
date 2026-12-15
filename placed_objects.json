@@ -49,6 +49,28 @@
       "y": 390,
       "width": 32,
       "visible": false
+    },
+    {
+      "id": "builtin_mikan",
+      "name": "みかん",
+      "image": "objects/mikan.png",
+      "source": "objects/mikan.source.json",
+      "tag": "mikan",
+      "x": 430,
+      "y": 400,
+      "width": 24,
+      "visible": false
+    },
+    {
+      "id": "builtin_daifuku",
+      "name": "大福",
+      "image": "objects/daifuku.png",
+      "source": "objects/daifuku.source.json",
+      "tag": "daifuku",
+      "x": 540,
+      "y": 400,
+      "width": 24,
+      "visible": false
     }
   ]
 }

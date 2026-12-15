@@ -22,6 +22,7 @@ var shadow_layer := Node2D.new()
 var objects: Array = []
 var object_views: Array[Sprite2D] = []
 var object_sizes: Array = []
+var object_base_scales: Array[Vector2] = []
 var event_view := EventView.new()
 var world := Node2D.new()
 var frame_count: int = 0
@@ -32,6 +33,8 @@ var conversations: Variant = null
 var bubbles: Array = []
 var name_view := NameView.new()
 var hovered_id: String = ""
+var light_active: bool = false # 右ボタンを押している間だけ true
+var light_layer := Node2D.new() # 光の円を生き物より上に描く
 var pointer_inside_window: bool = true
 var pointer_window_position := Vector2.ZERO
 
@@ -103,12 +106,16 @@ func _ready() -> void:
 		world.add_child(sprite)
 		objects.append(model)
 		object_views.append(sprite)
+		object_base_scales.append(sprite.scale)
 		object_sizes.append(sprite.texture.get_size() * sprite.scale)
 	var base_seed := int(option("seed", str(Time.get_ticks_usec() ^ int(Time.get_unix_time_from_system()))))
 	motes = MoteField.new(room.motes, base_seed)
 	mote_view = MoteView.new(motes)
 	# Above the floor/water, below z=1 rocks/ghosts and all dialogue/UI.
 	add_child(mote_view)
+	light_layer.z_index = 70 # 生き物の上、会話や名前の表示の下
+	light_layer.draw.connect(draw_light)
+	add_child(light_layer)
 	for item in data.characters:
 		var image: Image = item.image
 		var height := int(item.definition.display_height)
@@ -150,6 +157,8 @@ func refresh_views() -> void:
 	event_view.set_objects(objects, object_sizes)
 	for index in objects.size():
 		object_views[index].position = objects[index].draw_position()
+		# かじった食べ物は小さく描く。
+		object_views[index].scale = object_base_scales[index] * objects[index].draw_scale()
 		object_views[index].visible = objects[index].visible
 	for index in ghosts.size():
 		var model = ghosts[index]
@@ -164,6 +173,15 @@ func refresh_views() -> void:
 		var point: Vector2 = model.draw_position() + Vector2(-bubble.extent.x * 0.5, -model.half_size.y - bubble.extent.y - 10 + model.bubble_y_offset)
 		bubble.position = Vector2(clampf(point.x, 12, 948 - bubble.extent.x), clampf(point.y, 12, 528 - bubble.extent.y))
 	update_hover(pointer_world_position(), pointer_inside_window)
+	light_layer.queue_redraw()
+
+
+# {"責務": "右ボタンのライトの円を描く",
+#  "処理": "ライトが出ている時だけ、ポインターの位置に GhostModel.LIGHT_RADIUS の半径で薄い黄白の円を描く",
+#  "引数": [], "戻り値": []}
+func draw_light() -> void:
+	if light_active:
+		light_layer.draw_circle(pointer_world_position(), GhostModel.LIGHT_RADIUS, Color(1.0, 0.97, 0.78, 0.28))
 
 
 func _input(event: InputEvent) -> void:
@@ -172,6 +190,9 @@ func _input(event: InputEvent) -> void:
 		# Unlike polling the OS pointer, this also supports viewport-forwarded input.
 		pointer_window_position = get_viewport().get_final_transform() * event.position
 		pointer_inside_window = true
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		# 右ボタンは光だけに使う。左クリックの send_click() は変えない。
+		light_active = event.pressed and pointer_inside_window
 
 
 func pointer_world_position() -> Vector2:
@@ -180,6 +201,8 @@ func pointer_world_position() -> Vector2:
 
 func set_pointer_inside(inside: bool) -> void:
 	pointer_inside_window = inside
+	if not inside:
+		light_active = false # 窓の外では離したボタンを受け取れないことがあるため、ライトを消す
 	if inside:
 		pointer_window_position = get_viewport().get_final_transform() * get_viewport().get_mouse_position()
 	update_hover(pointer_world_position(), inside)
@@ -215,7 +238,9 @@ func _process(delta: float) -> void:
 		return
 	var fixed_delta := 1.0 / 60.0 if test_frames > 0 else minf(delta, 0.05)
 	motes.step(fixed_delta)
+	var light_point := pointer_world_position()
 	for model in ghosts:
+		model.set_light(light_active, light_point)
 		model.step(fixed_delta)
 	conversations.step(fixed_delta)
 	refresh_views()

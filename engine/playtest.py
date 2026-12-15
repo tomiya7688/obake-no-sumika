@@ -48,13 +48,25 @@ class PlaytestResult:
     restarted: bool = False
 
 
+# {
+#   "責務": "プロセスが今も動いているかを判定する（Windows/POSIX共通）",
+#   "処理": [
+#     "Windowsではtasklistの出力にPIDが含まれるかを見る",
+#     "POSIXではos.kill(pid, 0)で存在を確認し、ゾンビは動いていないとみなす"
+#   ],
+#   "引数": {"pid": "確認するプロセスID（int）"},
+#   "戻り値": "動いていればTrue、終了済みならFalse（bool）"
+# }
 def _process_alive(pid: int) -> bool:
     """プロセスが今も動いているかを返す（Windows/POSIX共通）。"""
     if os.name == "nt":
+        # 日本語Windowsのtasklistは既定でCP932で出力する。UTF-8モードでも落ちないよう
+        # 復号できないバイトは置換する（判定に使うのはPIDの数字とASCIIのプロセス名だけ）
         probe = subprocess.run(
             ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             creationflags=NO_WINDOW,
         )
