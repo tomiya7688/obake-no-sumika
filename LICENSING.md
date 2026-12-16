@@ -19,7 +19,8 @@
 
 - ゲームの実装: `godot/`、`game.py`、`run_game.bat`、`run_godot.bat`
 - ゲームの素材と内容: `assets/`、`objects/`、`projects/`、`preview.png`
-  - ゲームデータ: `characters.json`、`conversations.json`、`events.json`、`game_content.json`、`room.json`、`placed_objects.json`、`engine_project.json`
+  - ゲームデータ: `characters.json`、`conversations.json`、`events.json`、`game_content.json`、`room.json`、
+    `placed_objects.json`、`engine_project.json`
 - ゲームの文書: `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`VERSION`、`key_info.md`、`docs/`
 
 ## 注意
