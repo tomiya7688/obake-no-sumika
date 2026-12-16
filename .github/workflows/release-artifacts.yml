@@ -1,7 +1,9 @@
-name: Release artifacts
+name: Release Artifacts
 
 # 配布 zip を作り、SHA-256 と Artifact Attestation（OIDC keyless）を付ける。
-# GitHub Release への添付・公開はしない。成果物は Actions の Artifact にだけ置く。
+# GitHub Release への添付・タグ作成・公開はしない。成果物は Actions の Artifact にだけ置く。
+# 秘密鍵・証明書はリポジトリに置かない（keyless のため不要）。exe は対象外。
+
 on:
   push:
     tags:
@@ -11,63 +13,74 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # 同じ ref かつ同じコミットの実行は直列化する（実行中 1 件、保留 1 件）。
+  # 保留が置き換えられるのは同じ内容の重複だけで、別コミットの実行は互いに置き換えない。
+  group: release-artifacts-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build, attest and verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
       attestations: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: チェックアウト
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.12"
+          persist-credentials: false
 
-      - name: Check tag matches VERSION
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Python をセットアップ
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+
+      - name: タグと VERSION が一致するか確認
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: test "${GITHUB_REF_NAME}" = "v$(tr -d '[:space:]' < VERSION)"
 
-      - name: Run release build tests
+      - name: 配布 zip の生成テストを実行
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
         run: python -m unittest tests.test_release_build -v
 
-      - name: Build archives
+      - name: 配布 zip と SHA256SUMS を生成
         run: python tools/release/build_release.py --output-dir dist
 
-      - name: Rebuild and compare (reproducibility)
+      - name: 同じ入力で再生成し、バイト単位で一致するか確認
         run: |
           python tools/release/build_release.py --output-dir dist-again
           diff -r dist dist-again
 
-      - name: Verify SHA256SUMS
+      - name: SHA256SUMS で zip を検査
         working-directory: dist
-        run: sha256sum --check SHA256SUMS
+        run: sha256sum -c SHA256SUMS
 
-      - name: Attest archives and SHA256SUMS
-        uses: actions/attest-build-provenance@v3
+      - name: Artifact Attestation を付与
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: |
             dist/*.zip
             dist/SHA256SUMS
 
-      - name: Verify attestations in the same job
+      - name: Artifact Attestation を検証
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -eu
           for file in dist/*.zip dist/SHA256SUMS; do
             gh attestation verify "$file" \
-              --repo "${GITHUB_REPOSITORY}" \
-              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release-artifacts.yml"
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifacts.yml"
           done
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - name: 成果物を Actions の Artifact に保存
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-artifacts
           path: dist/
