@@ -9,7 +9,7 @@
 
 ## Apache License 2.0 の対象
 
-- `engine/`、`engine_app.py`（`engine_project.json` の扱いは下の注を参照）
+- `engine/`、`engine_app.py`
 - エディター: `character_editor.py`、`conversation_editor.py`、`object_editor.py`
 - 起動スクリプト: `run_engine.bat`、`run_editor.bat`、`run_object_editor.bat`、`run_manual_check.bat`
 - `tools/`、`spec/`、`templates/`、`scripts/`、`tests/`
@@ -19,14 +19,13 @@
 
 - ゲームの実装: `godot/`、`game.py`、`run_game.bat`、`run_godot.bat`
 - ゲームの素材と内容: `assets/`、`objects/`、`projects/`、`preview.png`
-  - ゲームデータ: `characters.json`、`conversations.json`、`events.json`、`game_content.json`、`room.json`、`placed_objects.json`
+  - ゲームデータ: `characters.json`、`conversations.json`、`events.json`、`game_content.json`、`room.json`、`placed_objects.json`、`engine_project.json`
 - ゲームの文書: `README.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`VERSION`、`key_info.md`、`docs/`
 
 ## 注意
 
-- 上に書いていないファイルは、ゲーム本体の利用条件の対象とします。
-- `engine_project.json` は、エンジンが読むプロジェクトの定義です。
-  おばけの住処のプロジェクト内容を含むため、上の一覧ではエンジンの形式定義として扱います。
-  内容部分の扱いは所有者が確認してください。
+- 上の一覧に書いていないファイルは、ゲーム本体の利用条件の対象とします。
+- この文書の本体（`LICENSE`、`LICENSE.md`、`LICENSING.md`）は、ライセンスの説明文書であり、どちらの対象にも含めません。
+- 1つのファイルは、1つの条件だけに属します。ツールがゲーム素材を読み込んで使う場合も、素材は、ゲーム本体の利用条件に従います。
 - 著作権表示は、新しく書く文書から Tomiya に統一します。
 - この文書は権利の整理であり、法的な助言ではありません。製品版の公開前に、専門家の確認を受けることを推奨します。
