@@ -81,7 +81,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertRegex(self.text, r"sha256sum\s+-c\s+SHA256SUMS")
 
     def test_runs_are_serialized_per_ref_and_never_cancelled(self):
-        self.assertRegex(self.text, r"group:\s*release-artifacts-\$\{\{\s*github\.ref\s*\}\}")
+        self.assertRegex(
+            self.text,
+            r"group:\s*release-artifacts-\$\{\{\s*github\.ref\s*\}\}-\$\{\{\s*github\.sha\s*\}\}",
+        )
         self.assertRegex(self.text, r"cancel-in-progress:\s*false")
 
     def test_every_step_has_a_japanese_name(self):

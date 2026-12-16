@@ -14,9 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  # 同じ ref の実行は直列化する（実行中 1 件、保留 1 件）。保留が後続に置き換えられるのは
-  # 同じ ref・同じコミットの重複実行だけで、成果物は同一になるため許容する。
-  group: release-artifacts-${{ github.ref }}
+  # 同じ ref かつ同じコミットの実行は直列化する（実行中 1 件、保留 1 件）。
+  # 保留が置き換えられるのは同じ内容の重複だけで、別コミットの実行は互いに置き換えない。
+  group: release-artifacts-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
