@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  # タグの実行は、同じ group の保留実行に置き換えられないよう run_id ごとに分ける。
-  # 公開前の成果物を、後から来た実行で押し出さないため。手動実行は ref ごとに直列化する。
-  group: ${{ startsWith(github.ref, 'refs/tags/') && format('release-artifacts-tag-{0}', github.run_id) || format('release-artifacts-{0}', github.ref) }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # 同じ ref の実行は直列化する（実行中 1 件、保留 1 件）。保留が後続に置き換えられるのは
+  # 同じ ref・同じコミットの重複実行だけで、成果物は同一になるため許容する。
+  group: release-artifacts-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:

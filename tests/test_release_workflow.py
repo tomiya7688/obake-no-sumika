@@ -51,7 +51,6 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_permissions_default_to_read_and_job_grants_attestation(self):
         top = re.search(r"(?m)^permissions:\n((?:[ \t]+.*\n?)+)", self.text)
-        self.assertIsNotNone(top)
         assert top is not None
         self.assertRegex(top.group(1), r"contents:\s*read")
         self.assertRegex(self.text, r"id-token:\s*write")
@@ -81,11 +80,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_sha256sums_are_checked_by_exit_code(self):
         self.assertRegex(self.text, r"sha256sum\s+-c\s+SHA256SUMS")
 
-    def test_tag_run_cannot_be_cancelled(self):
-        self.assertRegex(
-            self.text,
-            r"cancel-in-progress:\s*\$\{\{\s*!startsWith\(github\.ref, 'refs/tags/'\)\s*\}\}",
-        )
+    def test_runs_are_serialized_per_ref_and_never_cancelled(self):
+        self.assertRegex(self.text, r"group:\s*release-artifacts-\$\{\{\s*github\.ref\s*\}\}")
+        self.assertRegex(self.text, r"cancel-in-progress:\s*false")
 
     def test_every_step_has_a_japanese_name(self):
         names = [line for line in self.lines if re.match(r"\s*- name:", line)]
