@@ -128,6 +128,9 @@ func run_tests() -> void:
 	check(stable_pose, "Speaking models remain stopped, aligned and facing each other")
 	check(seen_lines == ["みかん、たべる？", "食べるのだ！", "柿もあるよ"], "Speaker/text order matches the shared JSON")
 	check(controller.phase == "idle" and not pair[0].conversation_controlled and pair[0].talk_cooldown > 0, "Completion clears speech and restores AI with cooldown")
+	# The loop stops right after the completion frame's cancel(), so both ghosts are in the afterglow stop now (ADR 0003: 2.0 seconds).
+	for ghost in pair:
+		check(ghost.action == "stop" and is_equal_approx(ghost.action_timer, 2.0), "Both ghosts stop for 2.0 seconds after a conversation completes")
 	pair = make_pair()
 	controller = Controller.new(pair, filtered.cards, 145)
 	pair[0].position = Vector2(120, 130)

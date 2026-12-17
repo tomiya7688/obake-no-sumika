@@ -4,6 +4,8 @@ extends RefCounted
 const ScriptedEvents = preload("res://scripts/scripted_events.gd")
 const ObjectModel = preload("res://scripts/object_model.gd")
 const EventCatalog = preload("res://scripts/event_catalog.gd")
+# {"責務": "会話の後に2匹を停止させておく秒数を定める", "処理": "cancel() が各ゴーストの action_timer に渡し、通常の自由行動へ戻るまでの停止時間にする", "値": "2.0秒", "補足": "判断の記録 docs/decisions/0003-conversation-afterglow.md。afterglow の1.2秒は変えない"}
+const AFTERGLOW_STOP_SECONDS: float = 2.0
 var ghosts: Array
 var deck: Array
 var distance: float
@@ -295,7 +297,7 @@ func cancel() -> void:
 			ghost.action = "stop"
 			ghost.velocity = Vector2.ZERO
 			ghost.pending_velocity = Vector2.ZERO
-			ghost.action_timer = 1.2
+			ghost.action_timer = AFTERGLOW_STOP_SECONDS
 	phase = "idle"
 	steps = []
 	movers = []
