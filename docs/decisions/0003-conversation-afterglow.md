@@ -6,7 +6,7 @@
 
 Issue #2 は「会話終了直後に即自由行動へ戻さず、短い見つめ合い・待機・ゆっくり離れる等の余韻を入れる」ことを求めています。
 
-現状の `godot/scripts/conversation_controller.gd` では、会話の最後のステップが終わると次の流れになります。
+この文書では、時間の起点を「会話の最後のステップが終わった時点」とします。現状の `godot/scripts/conversation_controller.gd` では、その時点から次の流れになります。
 
 1. `phase = "afterglow"` へ入り、1.2秒待つ。この間は、会話の最後の行動が続く（停止はしていない）。
 2. `cancel()` を呼び、各キャラクターの `action` を `"stop"` にして、`action_timer` を1.2秒にする。この間は停止している。
