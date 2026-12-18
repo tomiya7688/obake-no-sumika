@@ -256,7 +256,7 @@ def _no_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
 
 # {
 #   "責務": {"parse_block": "#58 のブロック記法（# { 責務: [ ... ] }）を辞書にする"},
-#   "処理": ["先頭と末尾の波括弧を確認する", "キー行と項目行を読む", "同じ項目名の重複を拒否する"],
+#   "処理": ["空入力を形式エラーにする", "先頭と末尾の波括弧を確認する", "キー行と項目行を読む", "同じ項目名の重複を拒否する"],
 #   "引数": {"text": "コメント本文（# を外したもの）"},
 #   "戻り値": {"values": "キーごとの項目辞書", "error": "形式エラーの説明（正常なら空）"}
 # }
@@ -264,9 +264,10 @@ def parse_block(text: str) -> tuple[dict, str]:
     """#58 のブロック記法を辞書へ変換する。
 
     処理:
-        1. 先頭と末尾の波括弧を確認する
-        2. 「キー: [」行で項目の並びを開始し、「]」で閉じる
-        3. 「名前: 説明」の項目を名前ごとに辞書へ入れる（名前の重複は拒否）
+        1. 空入力は波括弧が閉じていない形式エラーにする（例外にしない）
+        2. 先頭と末尾の波括弧を確認する
+        3. 「キー: [」行で項目の並びを開始し、「]」で閉じる
+        4. 「名前: 説明」の項目を名前ごとに辞書へ入れる（名前の重複は拒否）
     引数:
         text: コメント本文（# を外したもの）
     戻り値:
@@ -274,6 +275,9 @@ def parse_block(text: str) -> tuple[dict, str]:
         error: 形式エラーの説明（正常なら空）
     """
     lines = text.splitlines()
+    # 空入力は lines が空になるため、先頭要素を読む前に形式エラーで返す
+    if not lines:
+        return {}, "ブロック記法の波括弧が閉じていない"
     if lines[0].strip() != "{" or lines[-1].strip() != "}":
         return {}, "ブロック記法の波括弧が閉じていない"
     values: dict = {}
@@ -602,7 +606,8 @@ def scan_file(text: str) -> tuple[list[Declaration], set[str]]:
 #   },
 #   "処理": [
 #     "連結文字列の最後の行を取る",
-#     "# 以降を外し右の空白を除く"
+#     "_code_before_comment で文字列リテラルの外の # から後を外す",
+#     "右の空白を除く"
 #   ],
 #   "引数": {
 #     "signature": "シグネチャの連結文字列"
@@ -614,13 +619,51 @@ def scan_file(text: str) -> tuple[list[Declaration], set[str]]:
 def _header_code(signature: str) -> str:
     """シグネチャ末尾行のコードを、行末コメントを除いて返す。
 
-    処理: 連結文字列の最後の行から # 以降を外し、右の空白を除く。
+    処理: 連結文字列の最後の行から、文字列リテラルの外にある # 以降を外し、右の空白を除く。
     引数:
         signature: シグネチャの連結文字列
     戻り値:
         code: 末尾行のコード部分
     """
-    return signature.splitlines()[-1].split("#", 1)[0].rstrip()
+    return _code_before_comment(signature.splitlines()[-1]).rstrip()
+
+
+# {
+#   "責務": {"_code_before_comment": "1行から行末コメントの開始位置より前のコードを取り出す"},
+#   "処理": ["一重引用符か二重引用符で始まる文字列リテラルの内側では # を無視する", "エスケープ記号の次の1文字は読み飛ばす", "文字列の外の最初の # で切る"],
+#   "引数": {"line": "1行分のGDScriptコード"},
+#   "戻り値": {"code": "# より前の部分（# が無ければ行全体）"}
+# }
+def _code_before_comment(line: str) -> str:
+    """文字列リテラルを考慮し、行末コメントの # より前のコードを返す。
+
+    処理:
+        1. 文字列の外で ' か " が現れたら、その文字を閉じ記号として覚える
+        2. 文字列の中では \\ の次の1文字を読み飛ばし、閉じ記号で文字列を終える
+        3. 文字列の外で最初に現れた # より前を返す
+    引数:
+        line: 1行分のGDScriptコード
+    戻り値:
+        code: # より前の部分（# が無ければ行全体）
+    """
+    # quote は今いる文字列の閉じ記号（文字列の外では空）
+    quote = ""
+    escaped = False
+    for index, char in enumerate(line):
+        if quote:
+            # エスケープ直後の1文字は文字列の内容として扱う
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = ""
+            continue
+        if char in ("'", '"'):
+            quote = char
+        elif char == "#":
+            return line[:index]
+    return line
 
 
 def _scan_func(lines: list[str], index: int, match: re.Match[str]) -> Declaration:

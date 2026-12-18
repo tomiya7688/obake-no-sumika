@@ -8,8 +8,10 @@ import unittest
 from pathlib import Path
 
 from tools.quality.script.check_gdscript_comments import (
+    _header_code,
     check_declaration,
     main,
+    parse_block,
     parse_changed_lines,
     run_check,
     scan_file,
@@ -130,6 +132,43 @@ func step(delta: float) -> void:
         declarations, variables = scan_file(text)
         findings = check_declaration(declarations[1], variables)
         self.assertEqual([category for category, _ in findings], ["incomplete"])
+
+    # {"責務": {"test_parse_block_empty_input_is_error": "空入力を例外にせず形式エラーで返す"}, "処理": ["空文字を parse_block に渡す", "値が空でエラーが入ることを確認する"], "引数": {}, "戻り値": []}
+    def test_parse_block_empty_input_is_error(self) -> None:
+        values, error = parse_block("")
+        self.assertEqual(values, {})
+        self.assertNotEqual(error, "")
+
+    # {"責務": {"test_parse_block_reads_valid_block": "正しいブロック記法は値と空のエラーを返す"}, "処理": ["キーと項目を1つずつ書く", "辞書とエラーの空文字を確認する"], "引数": {}, "戻り値": []}
+    def test_parse_block_reads_valid_block(self) -> None:
+        values, error = parse_block("{\nstep: [\nmove: 位置を進める\n]\n}")
+        self.assertEqual(values, {"step": {"move": "位置を進める"}})
+        self.assertEqual(error, "")
+
+    # {"責務": {"test_header_code_keeps_hash_inside_string": "文字列リテラル内の # で後続のコードを切らない"}, "処理": ["既定値に # を含むシグネチャを渡す", "コードが切れていないことを確認する"], "引数": {}, "戻り値": []}
+    def test_header_code_keeps_hash_inside_string(self) -> None:
+        self.assertEqual(
+            _header_code('func f(a: String = "a#b") -> void:'),
+            'func f(a: String = "a#b") -> void:',
+        )
+        self.assertEqual(
+            _header_code("func f(a := 'x#y') -> void:"),
+            "func f(a := 'x#y') -> void:",
+        )
+
+    # {"責務": {"test_header_code_handles_escaped_quote": "エスケープされた引用符の後の # を文字列の外として扱う"}, "処理": ["エスケープされた引用符を含む文字列の後に実コメントを書く", "コメントだけが切られることを確認する"], "引数": {}, "戻り値": []}
+    def test_header_code_handles_escaped_quote(self) -> None:
+        self.assertEqual(
+            _header_code('func f(a := "q\\"#") -> void:  # 注 #2'),
+            'func f(a := "q\\"#") -> void:',
+        )
+
+    # {"責務": {"test_header_code_cuts_real_comment": "文字列の外の # は従来どおり行末コメントとして切る"}, "処理": ["行末コメント付きのシグネチャを渡す", "コメントを除いたコードを確認する"], "引数": {}, "戻り値": []}
+    def test_header_code_cuts_real_comment(self) -> None:
+        self.assertEqual(
+            _header_code("func f() -> void:  # 注釈 #1"),
+            "func f() -> void:",
+        )
 
     # {"責務": {"test_field_name_missing_in_code_is_error": "実装にないフィールド名を検出する"}, "処理": ["存在しない変数名を書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_field_name_missing_in_code_is_error(self) -> None:
