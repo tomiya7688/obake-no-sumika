@@ -90,14 +90,31 @@ BLOCK_ENTRY = re.compile(r"^([^:]+):\s*(.*)$")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
+# {
+#   "責務": "検査を実行できない時の失敗を表す（終了コード2）",
+#   "フィールド": {}
+# }
 class CheckError(Exception):
     """検査を実行できない（設定・入出力・git の失敗）。終了コード2になる。"""
 
 
+# {
+#   "責務": "JSON オブジェクト内の重複キーを表す",
+#   "フィールド": {}
+# }
 class DuplicateKeyError(ValueError):
     """JSON オブジェクト内の同じキーを表す。"""
 
 
+# {
+#   "責務": "JSON-like コメントの読み取り結果を保持する",
+#   "フィールド": {
+#     "start": "コメントの先頭行（1始まり）",
+#     "values": "キーと値の辞書（エラー時は空）",
+#     "error": "形式エラーの説明（正常なら空）",
+#     "block": "#58 のブロック記法なら真"
+#   }
+# }
 @dataclass
 class Comment:
     """宣言の直前にある JSON-like コメントの読み取り結果。
@@ -116,6 +133,18 @@ class Comment:
     block: bool
 
 
+# {
+#   "責務": "検査対象の class_name・内部 class・func の1件を保持する",
+#   "フィールド": {
+#     "kind": "class または func",
+#     "name": "宣言名",
+#     "line": "宣言行（1始まり）",
+#     "span_end": "差分判定に使う終端行",
+#     "params": "関数の引数名",
+#     "excluded": "除外理由（対象なら空）",
+#     "comment": "直前の JSON-like コメント（無ければ None）"
+#   }
+# }
 @dataclass
 class Declaration:
     """検査対象の class_name・内部 class・func の1件。
@@ -140,6 +169,18 @@ class Declaration:
     comment: Comment | None
 
 
+# {
+#   "責務": "1件の違反または注意の場所・分類・説明を保持する",
+#   "フィールド": {
+#     "path": "リポジトリ相対パス",
+#     "line": "宣言行",
+#     "kind": "class または func",
+#     "name": "宣言名",
+#     "category": "違反の分類",
+#     "message": "日本語の説明",
+#     "gated": "差分が触れた宣言の違反なら真"
+#   }
+# }
 @dataclass
 class Finding:
     """1件の違反または注意。
@@ -163,6 +204,18 @@ class Finding:
     message: str
     gated: bool = False
 
+    # {
+    #   "責務": {
+    #     "is_error": "分類が失敗候補（error）かを返す"
+    #   },
+    #   "処理": [
+    #     "ERROR_CATEGORIES に分類が含まれるかを見る"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": {
+    #     "is_error": "error なら真"
+    #   }
+    # }
     @property
     def is_error(self) -> bool:
         """error 分類かを返す。
@@ -342,6 +395,21 @@ def read_comment(lines: list[str], index: int) -> Comment | None:
     return Comment(start=begin + 1, values=values, error=error, block=block)
 
 
+# {
+#   "責務": {
+#     "_is_comment_line": "1行が通常の # コメント（## ではない）か判定する"
+#   },
+#   "処理": [
+#     "先頭の空白を外す",
+#     "# で始まり ## で始まらないかを見る"
+#   ],
+#   "引数": {
+#     "line": "1行"
+#   },
+#   "戻り値": {
+#     "result": "通常コメントなら真"
+#   }
+# }
 def _is_comment_line(line: str) -> bool:
     """1行が通常の # コメント（## ではない）かを返す。
 
@@ -355,6 +423,20 @@ def _is_comment_line(line: str) -> bool:
     return stripped.startswith("#") and not stripped.startswith("##")
 
 
+# {
+#   "責務": {
+#     "indent_of": "行頭の空白の数を返す"
+#   },
+#   "処理": [
+#     "先頭の空白文字を数える"
+#   ],
+#   "引数": {
+#     "line": "1行"
+#   },
+#   "戻り値": {
+#     "width": "先頭の空白文字数"
+#   }
+# }
 def indent_of(line: str) -> int:
     """行頭の空白（タブ・空白）の数を返す。
 
@@ -496,6 +578,24 @@ def scan_file(text: str) -> tuple[list[Declaration], set[str]]:
     return declarations, variables
 
 
+# {
+#   "責務": {
+#     "_scan_func": "1つの func 宣言を読み Declaration にする"
+#   },
+#   "処理": [
+#     "シグネチャの終端と引数名を求める",
+#     "本体の最終行を求める",
+#     "本体の文の数と形から除外理由を決める"
+#   ],
+#   "引数": {
+#     "lines": "ファイルの行一覧",
+#     "index": "func 行の位置（0始まり）",
+#     "match": "FUNC の一致結果"
+#   },
+#   "戻り値": {
+#     "declaration": "func の宣言"
+#   }
+# }
 def _scan_func(lines: list[str], index: int, match: re.Match[str]) -> Declaration:
     """1つの func 宣言を読み、Declaration にする。
 
@@ -543,6 +643,22 @@ def _scan_func(lines: list[str], index: int, match: re.Match[str]) -> Declaratio
     )
 
 
+# {
+#   "責務": {
+#     "entries": "コメントの値を (名前, 説明) の一覧にする"
+#   },
+#   "処理": [
+#     "辞書は組にする",
+#     "配列は名前なしの項目にする",
+#     "文字列は1項目、空なら0項目にする"
+#   ],
+#   "引数": {
+#     "value": "コメントの値"
+#   },
+#   "戻り値": {
+#     "items": "(名前, 説明) の一覧"
+#   }
+# }
 def entries(value: object) -> list[tuple[str, str]]:
     """キーの値を (名前, 説明) の一覧にする。
 
@@ -633,6 +749,21 @@ def check_declaration(decl: Declaration, variables: set[str]) -> list[tuple[str,
     return findings
 
 
+# {
+#   "責務": {
+#     "_dict_names": "辞書の値なら名前の集合を返す"
+#   },
+#   "処理": [
+#     "辞書ならキーを集める",
+#     "それ以外は空集合にする"
+#   ],
+#   "引数": {
+#     "value": "コメントの値"
+#   },
+#   "戻り値": {
+#     "names": "名前の集合"
+#   }
+# }
 def _dict_names(value: object) -> set[str]:
     """辞書の値なら名前の集合を返し、それ以外は空集合を返す。
 
@@ -645,6 +776,22 @@ def _dict_names(value: object) -> set[str]:
     return set(value.keys()) if isinstance(value, dict) else set()
 
 
+# {
+#   "責務": {
+#     "parse_changed_lines": "git diff の出力から変更された新ファイルの行番号を集める"
+#   },
+#   "処理": [
+#     "+++ 行で対象ファイルを決める",
+#     "@@ 行の新側の範囲を集める",
+#     "件数0の削除位置は前後2行を変更扱いにする"
+#   ],
+#   "引数": {
+#     "diff_text": "git diff の出力"
+#   },
+#   "戻り値": {
+#     "changed": "相対パスから行番号集合への辞書"
+#   }
+# }
 def parse_changed_lines(diff_text: str) -> dict[str, set[int]]:
     """git diff --unified=0 の出力から、変更された新ファイルの行番号を集める。
 
@@ -678,6 +825,23 @@ def parse_changed_lines(diff_text: str) -> dict[str, set[int]]:
     return changed
 
 
+# {
+#   "責務": {
+#     "changed_lines": ".gd の差分から変更行を集める"
+#   },
+#   "処理": [
+#     "git diff を base と SOURCE_DIR に限定して実行する",
+#     "失敗なら CheckError にする",
+#     "parse_changed_lines で行番号にする"
+#   ],
+#   "引数": {
+#     "repo": "リポジトリのルート",
+#     "base": "比較の基準"
+#   },
+#   "戻り値": {
+#     "changed": "相対パスから行番号集合への辞書"
+#   }
+# }
 def changed_lines(repo: Path, base: str) -> dict[str, set[int]]:
     """base と作業ツリーの差分から、.gd の変更行を集める。
 
@@ -714,6 +878,24 @@ def changed_lines(repo: Path, base: str) -> dict[str, set[int]]:
     return parse_changed_lines(result.stdout)
 
 
+# {
+#   "責務": {
+#     "source_files": "検査対象の .gd を集める"
+#   },
+#   "処理": [
+#     "SOURCE_DIR の .gd を並べる",
+#     "除外ディレクトリを外す",
+#     "tests を含めるかを決める",
+#     "0件は CheckError にする"
+#   ],
+#   "引数": {
+#     "repo": "リポジトリのルート",
+#     "include_tests": "godot/tests を含めるなら真"
+#   },
+#   "戻り値": {
+#     "files": "検査対象の .gd の一覧"
+#   }
+# }
 def source_files(repo: Path, include_tests: bool) -> list[Path]:
     """検査対象の .gd を集める。
 
@@ -744,6 +926,18 @@ def source_files(repo: Path, include_tests: bool) -> list[Path]:
     return files
 
 
+# {
+#   "責務": "検査全体の集計と違反一覧を保持する",
+#   "フィールド": {
+#     "classes": "class の対象数",
+#     "classes_commented": "形式が正しいコメントを持つ class の数",
+#     "funcs": "除外を除いた関数の対象数",
+#     "funcs_commented": "形式が正しいコメントを持つ関数の数",
+#     "excluded": "除外した関数の数",
+#     "files": "検査した .gd の数",
+#     "findings": "違反と注意の一覧"
+#   }
+# }
 @dataclass
 class Report:
     """検査全体の集計と違反一覧。
@@ -768,6 +962,24 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
 
 
+# {
+#   "責務": {
+#     "run_check": "全 .gd を検査し集計と違反一覧を返す"
+#   },
+#   "処理": [
+#     "base があれば変更行を集める",
+#     "宣言ごとに集計と違反を作る",
+#     "宣言の範囲が変更行に触れたら gated を立てる"
+#   ],
+#   "引数": {
+#     "repo": "リポジトリのルート",
+#     "base": "差分の基準（無ければ None）",
+#     "include_tests": "godot/tests を含めるなら真"
+#   },
+#   "戻り値": {
+#     "report": "集計と違反一覧"
+#   }
+# }
 def run_check(repo: Path, base: str | None, include_tests: bool) -> Report:
     """全 .gd を検査し、集計と違反一覧を返す。
 
@@ -824,6 +1036,22 @@ def run_check(repo: Path, base: str | None, include_tests: bool) -> Report:
     return report
 
 
+# {
+#   "責務": {
+#     "print_report": "集計と違反を標準出力へ簡潔に表示する"
+#   },
+#   "処理": [
+#     "集計を出す",
+#     "失敗候補を先に、既存の違反を後に出す",
+#     "limit 件を超えた分は件数だけ出す"
+#   ],
+#   "引数": {
+#     "report": "検査結果",
+#     "base": "差分の基準",
+#     "limit": "一覧の最大件数"
+#   },
+#   "戻り値": []
+# }
 def print_report(report: Report, base: str | None, limit: int) -> None:
     """集計と違反を標準出力へ簡潔に表示する。
 
@@ -867,6 +1095,21 @@ def print_report(report: Report, base: str | None, limit: int) -> None:
         print(f"... 他 {len(ordered) - limit} 件（--limit で増やせる）")
 
 
+# {
+#   "責務": {
+#     "parse_args": "コマンドライン引数を読む"
+#   },
+#   "処理": [
+#     "検査元・基準・テスト同梱・strict・件数を定義する",
+#     "解析して返す"
+#   ],
+#   "引数": {
+#     "argv": "引数の一覧（None なら sys.argv）"
+#   },
+#   "戻り値": {
+#     "args": "解析結果"
+#   }
+# }
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     """コマンドライン引数を読む。
 
@@ -889,6 +1132,23 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+# {
+#   "責務": {
+#     "main": "検査を実行し終了コードを返す"
+#   },
+#   "処理": [
+#     "検査を実行する",
+#     "実行不能なら2にする",
+#     "strict・差分の error で失敗を決める",
+#     "それ以外は0にする"
+#   ],
+#   "引数": {
+#     "argv": "引数の一覧（None なら sys.argv）"
+#   },
+#   "戻り値": {
+#     "exit_code": "0 合格、1 違反、2 実行不能"
+#   }
+# }
 def main(argv: list[str] | None = None) -> int:
     """検査を実行し、終了コードを返す。
 

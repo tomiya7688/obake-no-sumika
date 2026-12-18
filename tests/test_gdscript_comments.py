@@ -190,6 +190,20 @@ func step(delta: float) -> void:
                 self.assertEqual(main(["--repo", tmp]), 2)
 
 
+# {
+#   "責務": {
+#     "git": "一時リポジトリで git コマンドを実行する"
+#   },
+#   "処理": [
+#     "指定リポジトリで git を実行する",
+#     "失敗なら例外にする"
+#   ],
+#   "引数": {
+#     "repo": "一時リポジトリのルート",
+#     "args": "git に渡す引数"
+#   },
+#   "戻り値": []
+# }
 def git(repo: Path, *args: str) -> None:
     """一時リポジトリで git コマンドを実行する。
 
