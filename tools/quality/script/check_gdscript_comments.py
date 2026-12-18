@@ -91,7 +91,7 @@ HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
 # {
-#   "責務": "検査を実行できない時の失敗を表す（終了コード2）",
+#   "責務": {"CheckError": "検査を実行できない時の失敗を表す（終了コード2）"},
 #   "フィールド": {}
 # }
 class CheckError(Exception):
@@ -99,7 +99,7 @@ class CheckError(Exception):
 
 
 # {
-#   "責務": "JSON オブジェクト内の重複キーを表す",
+#   "責務": {"DuplicateKeyError": "JSON オブジェクト内の重複キーを表す"},
 #   "フィールド": {}
 # }
 class DuplicateKeyError(ValueError):
@@ -107,7 +107,7 @@ class DuplicateKeyError(ValueError):
 
 
 # {
-#   "責務": "JSON-like コメントの読み取り結果を保持する",
+#   "責務": {"Comment": "JSON-like コメントの読み取り結果を保持する"},
 #   "フィールド": {
 #     "start": "コメントの先頭行（1始まり）",
 #     "values": "キーと値の辞書（エラー時は空）",
@@ -134,7 +134,7 @@ class Comment:
 
 
 # {
-#   "責務": "検査対象の class_name・内部 class・func の1件を保持する",
+#   "責務": {"Declaration": "検査対象の class_name・内部 class・func の1件を保持する"},
 #   "フィールド": {
 #     "kind": "class または func",
 #     "name": "宣言名",
@@ -170,7 +170,7 @@ class Declaration:
 
 
 # {
-#   "責務": "1件の違反または注意の場所・分類・説明を保持する",
+#   "責務": {"Finding": "1件の違反または注意の場所・分類・説明を保持する"},
 #   "フィールド": {
 #     "path": "リポジトリ相対パス",
 #     "line": "宣言行",
@@ -596,6 +596,33 @@ def scan_file(text: str) -> tuple[list[Declaration], set[str]]:
 #     "declaration": "func の宣言"
 #   }
 # }
+# {
+#   "責務": {
+#     "_header_code": "シグネチャ末尾行のコードを行末コメントを除いて返す"
+#   },
+#   "処理": [
+#     "連結文字列の最後の行を取る",
+#     "# 以降を外し右の空白を除く"
+#   ],
+#   "引数": {
+#     "signature": "シグネチャの連結文字列"
+#   },
+#   "戻り値": {
+#     "code": "末尾行のコード部分"
+#   }
+# }
+def _header_code(signature: str) -> str:
+    """シグネチャ末尾行のコードを、行末コメントを除いて返す。
+
+    処理: 連結文字列の最後の行から # 以降を外し、右の空白を除く。
+    引数:
+        signature: シグネチャの連結文字列
+    戻り値:
+        code: 末尾行のコード部分
+    """
+    return signature.splitlines()[-1].split("#", 1)[0].rstrip()
+
+
 def _scan_func(lines: list[str], index: int, match: re.Match[str]) -> Declaration:
     """1つの func 宣言を読み、Declaration にする。
 
@@ -627,7 +654,7 @@ def _scan_func(lines: list[str], index: int, match: re.Match[str]) -> Declaratio
     excluded = ""
     if name in CALLBACK_NAMES:
         excluded = "Godot定型コールバック（暫定除外）"
-    elif not signature.rstrip().endswith(":"):
+    elif not _header_code(signature).endswith(":"):
         excluded = "1行本体（暫定除外）"
     elif statements <= 1:
         excluded = "1文の薄いwrapper（暫定除外）"
@@ -842,13 +869,59 @@ def parse_changed_lines(diff_text: str) -> dict[str, set[int]]:
 #     "changed": "相対パスから行番号集合への辞書"
 #   }
 # }
-def changed_lines(repo: Path, base: str) -> dict[str, set[int]]:
-    """base と作業ツリーの差分から、.gd の変更行を集める。
+# {
+#   "責務": {
+#     "merge_base": "base と HEAD の共通祖先の commit を返す"
+#   },
+#   "処理": [
+#     "git merge-base base HEAD を実行する",
+#     "失敗や空出力なら CheckError にする"
+#   ],
+#   "引数": {
+#     "repo": "リポジトリのルート",
+#     "base": "比較の基準"
+#   },
+#   "戻り値": {
+#     "commit": "共通祖先の commit 名"
+#   }
+# }
+def merge_base(repo: Path, base: str) -> str:
+    """base と HEAD の共通祖先の commit を返す。
 
     処理:
-        1. git diff --unified=0 を base と SOURCE_DIR に限定して実行する
-        2. 失敗したら CheckError にする（違反0として扱わない）
-        3. parse_changed_lines で行番号にする
+        1. git merge-base base HEAD を実行する
+        2. 失敗や空出力なら CheckError にする（他者の変更を差分に混ぜない）
+    引数:
+        repo: リポジトリのルート
+        base: 比較の基準（ブランチ名または commit）
+    戻り値:
+        commit: 共通祖先の commit 名
+    """
+    try:
+        result = subprocess.run(
+            ["git", "merge-base", base, "HEAD"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+    except OSError as exc:
+        raise CheckError(f"git を実行できない: {exc}") from None
+    commit = result.stdout.strip()
+    if result.returncode != 0 or not commit:
+        raise CheckError(f"merge-base が取れない: {base}: {result.stderr.strip()}")
+    return commit
+
+
+def changed_lines(repo: Path, base: str) -> dict[str, set[int]]:
+    """base と HEAD の共通祖先から作業ツリーまでの差分で、.gd の変更行を集める。
+
+    処理:
+        1. merge_base で共通祖先を求め、その commit と作業ツリーの差分を取る（base が進んだ分は含めない）
+        2. git diff --unified=0 を SOURCE_DIR に限定して実行する
+        3. 失敗したら CheckError にする（違反0として扱わない）
+        4. parse_changed_lines で行番号にする
     引数:
         repo: リポジトリのルート
         base: 比較の基準（ブランチ名または commit）
@@ -863,7 +936,7 @@ def changed_lines(repo: Path, base: str) -> dict[str, set[int]]:
         "--unified=0",
         "--no-color",
         "--no-ext-diff",
-        base,
+        merge_base(repo, base),
         "--",
         SOURCE_DIR,
     ]
@@ -927,7 +1000,7 @@ def source_files(repo: Path, include_tests: bool) -> list[Path]:
 
 
 # {
-#   "責務": "検査全体の集計と違反一覧を保持する",
+#   "責務": {"Report": "検査全体の集計と違反一覧を保持する"},
 #   "フィールド": {
 #     "classes": "class の対象数",
 #     "classes_commented": "形式が正しいコメントを持つ class の数",
@@ -1082,9 +1155,17 @@ def print_report(report: Report, base: str | None, limit: int) -> None:
     )
     mode = f"gate on changes vs {base}" if base else "report only"
     print(f"mode: {mode}")
-    ordered = sorted(errors, key=lambda f: (not f.gated, f.path, f.line)) + sorted(
-        warnings, key=lambda f: (f.path, f.line)
-    )
+    if base:
+        # 差分ゲートでは、失敗候補だけを一覧にし、既存の違反と警告は件数で示す。
+        ordered = sorted(gated, key=lambda f: (f.path, f.line))
+        if len(ordered) < len(errors) + len(warnings):
+            print(
+                f"(差分に触れていない違反 {len(errors) - len(gated)} 件、警告 {len(warnings)} 件は件数のみ)"
+            )
+    else:
+        ordered = sorted(errors, key=lambda f: (f.path, f.line)) + sorted(
+            warnings, key=lambda f: (f.path, f.line)
+        )
     for finding in ordered[:limit]:
         marker = "FAIL" if finding.gated else ("error" if finding.is_error else "warn")
         print(

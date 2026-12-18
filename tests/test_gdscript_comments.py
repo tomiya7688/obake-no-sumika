@@ -16,7 +16,7 @@ from tools.quality.script.check_gdscript_comments import (
 )
 
 
-# {"責務": "GDScript本文の違反分類を返す", "処理": ["宣言を読む", "各宣言を検査する", "分類を集める"], "引数": {"text": "GDScript本文"}, "戻り値": {"result": "違反の分類一覧"}}
+# {"責務": {"categories": "GDScript本文の違反分類を返す"}, "処理": ["宣言を読む", "各宣言を検査する", "分類を集める"], "引数": {"text": "GDScript本文"}, "戻り値": {"result": "違反の分類一覧"}}
 def categories(text: str) -> list[str]:
     """GDScript 本文を検査し、違反の分類一覧を返す。
 
@@ -40,64 +40,69 @@ VALID_CLASS = """# {"責務": "キャラクターの状態を持つ", "フィー
 class_name Sample
 var position := 0.0
 
-# {"責務": "位置を進める", "処理": ["移動量を作る", "位置へ足す"], "引数": {"delta": "経過秒"}, "戻り値": []}
+# {"責務": {"step": "位置を進める"}, "処理": ["移動量を作る", "位置へ足す"], "引数": {"delta": "経過秒"}, "戻り値": []}
 func step(delta: float) -> void:
 \tvar move := delta
 \tposition += move
 """
 
 
-# {"責務": "検査器の合格・違反・差分判定を単体テストで確かめる", "フィールド": {}}
+# {"責務": {"GdscriptCommentTests": "検査器の合格・違反・差分判定を単体テストで確かめる"}, "フィールド": {}}
+OLD_A = "func old() -> void:\n\tprint(1)\n\tprint(2)\n"
+KEEP_B = "func keep(x: int) -> void:\n\tprint(x)\n\tprint(x)\n"
+
+
 class GdscriptCommentTests(unittest.TestCase):
-    # {"責務": "正しいJSON-likeコメントを合格にする", "処理": ["正しい宣言を検査する", "違反が0件か確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_valid_json_comments_pass": "正しいJSON-likeコメントを合格にする"}, "処理": ["正しい宣言を検査する", "違反が0件か確認する"], "引数": {}, "戻り値": []}
     def test_valid_json_comments_pass(self) -> None:
         self.assertEqual(categories(VALID_CLASS), [])
 
-    # {"責務": "処理キーの欠落を必須キー不足にする", "処理": ["処理キーを省く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_missing_required_key_is_error": "処理キーの欠落を必須キー不足にする"}, "処理": ["処理キーを省く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_missing_required_key_is_error(self) -> None:
         text = VALID_CLASS.replace('"処理": ["移動量を作る", "位置へ足す"], ', "")
         self.assertEqual(categories(text), ["missing_key"])
 
-    # {"責務": "引数名の食い違いを検出する", "処理": ["別名の引数をコメントに書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_argument_name_mismatch_is_error": "引数名の食い違いを検出する"}, "処理": ["別名の引数をコメントに書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_argument_name_mismatch_is_error(self) -> None:
         text = VALID_CLASS.replace('"引数": {"delta"', '"引数": {"other"')
         self.assertEqual(categories(text), ["arg_mismatch"])
 
-    # {"責務": "引数が名前なしの配列なら検出する", "処理": ["配列の引数を書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_unnamed_argument_list_is_error": "引数が名前なしの配列なら検出する"}, "処理": ["配列の引数を書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_unnamed_argument_list_is_error(self) -> None:
         text = VALID_CLASS.replace('"引数": {"delta": "経過秒"}', '"引数": ["経過秒"]')
         self.assertEqual(categories(text), ["arg_mismatch"])
 
-    # {"責務": "別名と日本語キーの重複を検出する", "処理": ["Responsibility を併記する", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_alias_duplicate_is_error": "別名と日本語キーの重複を検出する"}, "処理": ["Responsibility を併記する", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_alias_duplicate_is_error(self) -> None:
         text = VALID_CLASS.replace(
-            '"責務": "位置を進める"', '"責務": "位置を進める", "Responsibility": "重複"'
+            '"責務": {"step": "位置を進める"}',
+            '"責務": {"step": "位置を進める"}, "Responsibility": {"step": "重複"}',
         )
         self.assertEqual(categories(text), ["duplicate_key"])
 
-    # {"責務": "コメントが無い宣言を検出する", "処理": ["コメントなしの func を書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_missing_comment_is_error": "コメントが無い宣言を検出する"}, "処理": ["コメントなしの func を書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_missing_comment_is_error(self) -> None:
         text = "func step(delta: float) -> void:\n\tvar move := delta\n\tprint(move)\n"
         self.assertEqual(categories(text), ["missing_comment"])
 
-    # {"責務": "通常の注釈だけの宣言を未コメントとして扱う", "処理": ["{ で始まらない注釈を書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_plain_comment_is_not_json_like": "通常の注釈だけの宣言を未コメントとして扱う"}, "処理": ["{ で始まらない注釈を書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_plain_comment_is_not_json_like(self) -> None:
         text = (
             "# 普通の注釈\nfunc step(delta: float) -> void:\n\tvar move := delta\n\tprint(move)\n"
         )
         self.assertEqual(categories(text), ["missing_comment"])
 
-    # {"責務": "JSONとして読めない形式を形式エラーにする", "処理": ["末尾カンマを書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_invalid_json_is_format_error": "JSONとして読めない形式を形式エラーにする"}, "処理": ["末尾カンマを書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_invalid_json_is_format_error(self) -> None:
         text = VALID_CLASS.replace('"戻り値": []}', '"戻り値": [],}')
         self.assertEqual(categories(text), ["format"])
 
-    # {"責務": "JSONの同じキーの重複を形式エラーにする", "処理": ["同じキーを2回書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_duplicate_json_key_is_format_error": "JSONの同じキーの重複を形式エラーにする"}, "処理": ["同じキーを2回書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_duplicate_json_key_is_format_error(self) -> None:
         text = VALID_CLASS.replace('"戻り値": []}', '"戻り値": [], "戻り値": []}')
         self.assertEqual(categories(text), ["format"])
 
-    # {"責務": "ブロック記法を合格にし、JSONでないことを警告する", "処理": ["#58形式で書く", "警告の分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_block_form_passes_with_warning_only": "ブロック記法を合格にし、JSONでないことを警告する"}, "処理": ["#58形式で書く", "警告の分類を確認する"], "引数": {}, "戻り値": []}
     def test_block_form_passes_with_warning_only(self) -> None:
         text = """# {
 #   責務: [
@@ -119,31 +124,31 @@ func step(delta: float) -> void:
         findings = check_declaration(declarations[0], variables)
         self.assertEqual([category for category, _ in findings], ["block_format"])
 
-    # {"責務": "空の処理を未完成の警告にする", "処理": ["処理を空の配列にする", "警告の分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_empty_template_is_incomplete_warning": "空の処理を未完成の警告にする"}, "処理": ["処理を空の配列にする", "警告の分類を確認する"], "引数": {}, "戻り値": []}
     def test_empty_template_is_incomplete_warning(self) -> None:
         text = VALID_CLASS.replace('"処理": ["移動量を作る", "位置へ足す"]', '"処理": []')
         declarations, variables = scan_file(text)
         findings = check_declaration(declarations[1], variables)
         self.assertEqual([category for category, _ in findings], ["incomplete"])
 
-    # {"責務": "実装にないフィールド名を検出する", "処理": ["存在しない変数名を書く", "分類を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_field_name_missing_in_code_is_error": "実装にないフィールド名を検出する"}, "処理": ["存在しない変数名を書く", "分類を確認する"], "引数": {}, "戻り値": []}
     def test_field_name_missing_in_code_is_error(self) -> None:
         text = VALID_CLASS.replace('"position": "現在位置"', '"speed": "現在位置"')
         self.assertEqual(categories(text), ["field_mismatch"])
 
-    # {"責務": "薄いwrapperと定型コールバックを検査対象から外す", "処理": ["1文の関数と_readyを書く", "対象外の件数を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_thin_wrapper_and_callback_are_excluded": "薄いwrapperと定型コールバックを検査対象から外す"}, "処理": ["1文の関数と_readyを書く", "対象外の件数を確認する"], "引数": {}, "戻り値": []}
     def test_thin_wrapper_and_callback_are_excluded(self) -> None:
         text = "func value() -> int:\n\treturn 1\n\n\nfunc _ready():\n\tvar a := 1\n\tprint(a)\n"
         declarations, _ = scan_file(text)
         self.assertEqual([decl.excluded != "" for decl in declarations], [True, True])
         self.assertEqual(categories(text), [])
 
-    # {"責務": "属性行の挟まったコメントを正しく対応させる", "処理": ["@warning_ignore を挟む", "違反が0件か確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_annotation_between_comment_and_func_is_allowed": "属性行の挟まったコメントを正しく対応させる"}, "処理": ["@warning_ignore を挟む", "違反が0件か確認する"], "引数": {}, "戻り値": []}
     def test_annotation_between_comment_and_func_is_allowed(self) -> None:
         text = VALID_CLASS.replace("func step", '@warning_ignore("unused_parameter")\nfunc step')
         self.assertEqual(categories(text), [])
 
-    # {"責務": "差分の行番号の集め方を確かめる", "処理": ["追加と削除の行を含む diff を読む", "行の集合を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_parse_changed_lines_reads_new_side": "差分の行番号の集め方を確かめる"}, "処理": ["追加と削除の行を含む diff を読む", "行の集合を確認する"], "引数": {}, "戻り値": []}
     def test_parse_changed_lines_reads_new_side(self) -> None:
         diff = (
             "diff --git a/godot/a.gd b/godot/a.gd\n"
@@ -155,7 +160,7 @@ func step(delta: float) -> void:
         )
         self.assertEqual(parse_changed_lines(diff), {"godot/a.gd": {11, 12, 30}})
 
-    # {"責務": "差分が触れた宣言の違反だけを失敗候補にする", "処理": ["既存の違反と新規の違反を作る", "gated の付き方を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_gate_marks_only_changed_declarations": "差分が触れた宣言の違反だけを失敗候補にする"}, "処理": ["既存の違反と新規の違反を作る", "gated の付き方を確認する"], "引数": {}, "戻り値": []}
     def test_gate_marks_only_changed_declarations(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -172,7 +177,7 @@ func step(delta: float) -> void:
             gated = {f.name: f.gated for f in report.findings if f.category == "missing_comment"}
             self.assertEqual(gated, {"old": False, "added": True})
 
-    # {"責務": "終了コードを報告のみと厳格モードで分ける", "処理": ["違反のある一時リポジトリを作る", "既定と strict の終了コードを比べる"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_exit_codes_for_report_and_strict_modes": "終了コードを報告のみと厳格モードで分ける"}, "処理": ["違反のある一時リポジトリを作る", "既定と strict の終了コードを比べる"], "引数": {}, "戻り値": []}
     def test_exit_codes_for_report_and_strict_modes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -183,11 +188,41 @@ func step(delta: float) -> void:
                 self.assertEqual(main(["--repo", str(repo)]), 0)
                 self.assertEqual(main(["--repo", str(repo), "--strict"]), 1)
 
-    # {"責務": "検査対象が無い時に合格扱いしないことを確かめる", "処理": ["godot の無いリポジトリを指定する", "終了コード2を確認する"], "引数": {}, "戻り値": {}}
+    # {"責務": {"test_missing_source_dir_is_configuration_error": "検査対象が無い時に合格扱いしないことを確かめる"}, "処理": ["godot の無いリポジトリを指定する", "終了コード2を確認する"], "引数": {}, "戻り値": []}
     def test_missing_source_dir_is_configuration_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(["--repo", tmp]), 2)
+
+    # {"責務": {"test_trailing_comment_after_colon_is_not_inline_body": "行末注釈つきのコロンを1行本体と誤判定しない"}, "処理": ["行末注釈つきの関数を書く", "除外されていないことを確認する"], "引数": {}, "戻り値": []}
+    def test_trailing_comment_after_colon_is_not_inline_body(self) -> None:
+        declarations, _ = scan_file("func value() -> void:  # 注釈\n\tprint(1)\n\tprint(2)\n")
+        self.assertEqual(declarations[0].excluded, "")
+
+    # {"責務": {"test_gate_uses_merge_base_not_moved_base": "base が進んでも差分は分岐点からだけ数える"}, "処理": ["分岐後に base だけを進める", "作業枝の変更だけが失敗候補になることを確認する"], "引数": {}, "戻り値": []}
+    def test_gate_uses_merge_base_not_moved_base(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            scripts = repo / "godot" / "scripts"
+            scripts.mkdir(parents=True)
+            (scripts / "a.gd").write_text(OLD_A, encoding="utf-8")
+            (scripts / "b.gd").write_text(KEEP_B, encoding="utf-8")
+            git(repo, "init", "-q")
+            git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", "base")
+            git(repo, "checkout", "-q", "-b", "feature")
+            with (scripts / "a.gd").open("a", encoding="utf-8") as handle:
+                handle.write("\nfunc mine() -> void:\n\tprint(3)\n\tprint(4)\n")
+            git(repo, "commit", "-q", "-am", "feature")
+            git(repo, "checkout", "-q", "main")
+            with (scripts / "b.gd").open("a", encoding="utf-8") as handle:
+                handle.write("\nfunc theirs() -> void:\n\tprint(5)\n\tprint(6)\n")
+            git(repo, "commit", "-q", "-am", "main moves")
+            git(repo, "checkout", "-q", "feature")
+            report = run_check(repo, "main", include_tests=False)
+            gated = {f.name: f.gated for f in report.findings if f.category == "missing_comment"}
+            self.assertEqual(gated, {"old": False, "mine": True, "keep": False})
 
 
 # {
