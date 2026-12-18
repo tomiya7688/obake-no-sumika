@@ -73,7 +73,29 @@ def unsatisfied(text: str, versions: dict[str, str] | None = None) -> list[str]:
     return problems
 
 
+# {
+#   責務: [
+#     main: requirements.txt を読み、版条件の不足を標準出力へ出して終了コードで返す
+#   ]
+#   処理: [
+#     1: 標準出力をUTF-8へ固定する（-I では PYTHONIOENCODING が効かず、パイプ時は cp932 になるため）
+#     2: 引数のファイル（省略時は requirements.txt）を unsatisfied で確かめる
+#     3: 不足・版違いを1行ずつ出す
+#   ]
+#   引数: [
+#     argv: コマンドライン引数（省略時は sys.argv[1:]）
+#   ]
+#   戻り値: [
+#     exit_code: 0 は全て満たす、1 は不足あり、2 は読めない
+#   ]
+#   エラー: [
+#     OSError / ValueError: 読めない・解釈できない場合は 2 を返し、理由を標準出力へ出す
+#   ]
+# }
 def main(argv: list[str] | None = None) -> int:
+    # 日本語の出力がパイプ先で文字化け・デコード失敗しないよう、UTF-8を明示する
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:] if argv is None else argv
     path = Path(args[0]) if args else Path("requirements.txt")
     try:
