@@ -73,6 +73,31 @@ Work CI の `Ruff lint baseline (Python 3.10)` ジョブは、変更されたPyt
 
 GDScript（`godot/`）にはformatterを導入していない（Godot 4.7.2 標準のCLI整形はなく、gdtoolkit等は未採用）。JSONは各repositoryの保存処理が `indent=2` で書き出す形式を正とし、手編集時もその形式に合わせる。
 
+## GDScript の JSON-like コメント検査（Issue #64）
+
+上流 Validator（Json-like-comment-outs の `tools/comment-validator`）は設計中で未実装のため、標準ライブラリだけの最小検査を `tools/quality/script/check_gdscript_comments.py` に置く。対象は `godot/` の `.gd`（`godot/tests` と `.godot`・`addons` は既定で除外）。
+
+```powershell
+python tools/quality/script/check_gdscript_comments.py                          # 報告のみ（終了コード0）
+python tools/quality/script/check_gdscript_comments.py --base origin/work       # 差分が触れた宣言の error だけ失敗
+python tools/quality/script/check_gdscript_comments.py --strict                 # error が1件でもあれば失敗
+python -m unittest tests.test_gdscript_comments -v
+```
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 合格（報告のみ、または差分の error なし） |
+| 1 | 差分が触れた宣言に error がある（`--strict` では error が1件でもあれば） |
+| 2 | 実行不能（git 失敗、`godot/` が無い、対象0件、読めない） |
+
+- 対象宣言: `class_name` と内部 `class`（class）、`func`（func）。直前の JSON-like コメント（属性行は飛ばす。`##` と `{` で始まらない通常の `#` は対象外）を読む。JSON 形式（`{"責務": ...}`）を正とし、#58 のブロック記法（`# {` / `#   責務: [`）は受け入れるが warning にする。
+- error（失敗候補）: コメント欠落、JSON の形式不正（重複キー含む）、必須キー欠落（class は責務・フィールド、func は責務・処理・引数・戻り値）、同じ意味のキーの重複（日本語と英語別名）、引数名の不一致（名前付きでない配列も含む）、フィールド名が実装にない。
+- warning（報告のみ）: 空の項目（未完成テンプレート）、ブロック記法、未知のキー。
+- 除外（暫定、#58 の除外基準が確定するまで）: Godot 定型コールバック（`_ready` など）、1文だけの本体、1行本体。除外は件数だけ表示する。判定は機械的なものだけで、宣言名による一律除外はしない。
+- 差分ゲート: `--base` のとき、宣言の直前コメントの先頭行から本体の最終行（class はヘッダ行）までに差分が触れた宣言の error だけを失敗にする。既存の違反は一括修正せず報告に残す（触った宣言だけ直す規約）。既存違反を baseline で許可する方式は使わない（[品質チェッカー方針](POLICY.md) の段階的な0化とは別に、新規の悪化だけを止める）。0件化は残件として別に追う。
+- CI: `Ruff lint baseline (Python 3.10)` ジョブ内の「Check JSON-like comments on changed GDScript declarations」ステップで実行する（チェック名は変えない）。PR は `origin/<ベース>`、push は push 前の先頭を比較元にする。比較元がない手動実行だけは報告のみ。
+- 単体テストは `tests/test_gdscript_comments.py`（`unittest discover` で Work validation に含まれる）。
+
 ## Mypy の上限付き基準（Issue #39）
 
 mainにあった型チェックを `Mypy baseline (Python 3.10)` ジョブとして Work CI に接続した。`python tools/quality/check_mypy.py` が `mypy.ini` で検査し、エラー数を `mypy_baseline.json` の `max_errors` と比べる。上限を超えると失敗し、下回っても「基準を下げてください」と失敗する（改善した分を取り戻せなくするため）。
