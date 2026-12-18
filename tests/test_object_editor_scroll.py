@@ -82,6 +82,17 @@ class ObjectEditorScrollTests(unittest.TestCase):
                 with self.subTest(size=f"{width}x{height}", button=str(button.cget("text"))):
                     self.assertTrue(self.reachable(button))
 
+    # {"責務": "右パネルの2つの一覧が最小サイズで届くことを確認する", "処理": "最小サイズと短い高さで各一覧をスクロールして表示できるか調べる", "引数": [], "戻り値": []}
+    def test_every_list_is_reachable_at_the_minimum_size(self) -> None:
+        # 右パネルの「置かれているもの」「保存済み」の一覧にも届くことを確認する（Issue #131）。
+        min_width, min_height = self.root.minsize()
+        lists = (self.editor.placement_list, self.editor.library_list)
+        for width, height in ((min_width, min_height), (min_width, 400)):
+            self.resize(width, height)
+            for widget in lists:
+                with self.subTest(size=f"{width}x{height}", widget=str(widget)):
+                    self.assertTrue(self.reachable(widget))
+
     def roomy_size(self) -> tuple[int, int]:
         """A window bigger than the content needs (it depends on the platform font)."""
         self.root.update()
