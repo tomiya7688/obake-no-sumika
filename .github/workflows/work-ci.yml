@@ -45,6 +45,25 @@ jobs:
         run: python -I -B tools/security/script/bootstrap.py
       - name: Reject new and stale lint baseline entries
         run: python tools/quality/script/check_ruff.py
+      - name: Check JSON-like comments on changed GDScript declarations
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Pull requests compare with their base branch, pushes with the previous tip.
+          # Without a base (manual run or a new branch) the check only reports and never fails
+          # on existing violations; an exit code 2 (cannot run) still fails the job.
+          base=""
+          if [ -n "$BASE_REF" ]; then
+            base="origin/$BASE_REF"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            base="$BEFORE"
+          fi
+          if [ -n "$base" ]; then
+            python tools/quality/script/check_gdscript_comments.py --base "$base"
+          else
+            python tools/quality/script/check_gdscript_comments.py
+          fi
       - name: Check formatting of changed Python files
         env:
           BASE_REF: ${{ github.base_ref }}
