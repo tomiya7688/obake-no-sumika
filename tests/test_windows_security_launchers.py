@@ -27,7 +27,13 @@ FIXTURE = """import json, os, sys, time
 from pathlib import Path
 root = Path.cwd()
 options = json.loads((root / "scenario.json").read_text())
-phase = "pip" if Path(__file__).parent.name == "pip" else ("apply" if "--apply" in sys.argv else "check")
+script = Path(__file__)
+if script.parent.name == "pip":
+    phase = "pip"
+elif script.name == "requirements_check.py":
+    phase = "requirements"
+else:
+    phase = "apply" if "--apply" in sys.argv else "check"
 guard = root / "mutation-active"
 if options.get("guard") and phase in ("apply", "pip"):
     try:
@@ -47,9 +53,17 @@ if options.get("guard") and phase in ("apply", "pip"):
     os.close(fd)
     guard.unlink()
 code = options.get(phase, 0)
+if phase == "requirements":
+    if len(sys.argv) != 2 or Path(sys.argv[1]) != root / "requirements.txt":
+        raise SystemExit(98)
+    site = root / ".venv/Lib/site-packages"
+    missing = any(not (site / (name + ".py")).is_file() for name in ("pygame", "PIL"))
+    outdated = options.get("outdated") and not (root / "requirements-current").exists()
+    code = int(missing or bool(outdated))
 if phase == "pip" and code == 0:
     for name in ("pygame", "PIL"):
-        (Path(__file__).parent.parent / (name + ".py")).write_text("")
+        (script.parent.parent / (name + ".py")).write_text("")
+    (root / "requirements-current").write_text("current")
 raise SystemExit(code)
 """
 
@@ -175,6 +189,7 @@ class WindowsLauncherTests(unittest.TestCase):
                 ROOT / "tools/security/script/launch.py", bootstrap.with_name("launch.py")
             )
             bootstrap.write_text(FIXTURE, encoding="utf-8")
+            bootstrap.with_name("requirements_check.py").write_text(FIXTURE, encoding="utf-8")
             (project / "scenario.json").write_text(json.dumps(options), encoding="utf-8")
             (project / "requirements.txt").write_text("# fixture: no network\n")
             (project / app).write_text(
@@ -214,22 +229,32 @@ class WindowsLauncherTests(unittest.TestCase):
 
     def test_real_cmd_success_and_fail_closed_paths(self) -> None:
         for name, app in LAUNCHERS.items():
-            installed = (
-                ["apply", "check"] if name == "run_editor.bat" else ["apply", "pip", "check"]
-            )
+            checked = ["apply"]
+            if name != "run_editor.bat":
+                checked.append("requirements")
+            ready = [*checked, "check"]
+            installed = ready if name == "run_editor.bat" else [*checked, "pip", "check"]
             cases = [
-                ({}, ["apply", "check"], True),
+                ({}, ready, True),
                 ({"deps": False}, installed, True),
                 ({"apply": 2, "deps": False}, ["apply"], False),
-                ({"check": 2}, ["apply", "check"], False),
+                ({"check": 2}, ready, False),
                 ({"apply": 1, "deps": False}, ["apply"], False),
-                ({"check": 1}, ["apply", "check"], False),
+                ({"check": 1}, ready, False),
                 ({"deps": False, "check": 1}, installed, False),
             ]
             if name != "run_editor.bat":
-                cases.append(({"pip": 42, "deps": False}, ["apply", "pip"], False))
+                cases.extend(
+                    [
+                        ({"pip": 42, "deps": False}, [*checked, "pip"], False),
+                        ({"outdated": True}, installed, True),
+                        ({"outdated": True, "pip": 42}, [*checked, "pip"], False),
+                    ]
+                )
+            else:
+                cases.append(({"outdated": True, "pip": 42}, ready, True))
             if name != "run_game.bat":
-                cases.append(({"missing_pythonw": True}, ["apply", "check"], False))
+                cases.append(({"missing_pythonw": True}, ready, False))
             for options, expected, success in cases:
                 with self.subTest(launcher=name, options=options):
                     self.run_case(name, app, options, expected, success)
@@ -242,6 +267,7 @@ class WindowsLauncherTests(unittest.TestCase):
                 bootstrap = project / "tools/security/script/bootstrap.py"
                 bootstrap.parent.mkdir(parents=True)
                 bootstrap.write_text(FIXTURE, encoding="utf-8")
+                bootstrap.with_name("requirements_check.py").write_text(FIXTURE, encoding="utf-8")
                 shutil.copyfile(
                     ROOT / "tools/security/script/launch.py", bootstrap.with_name("launch.py")
                 )
@@ -314,6 +340,7 @@ class WindowsLauncherTests(unittest.TestCase):
                         for line in (project / "calls.jsonl").read_text().splitlines()
                     ]
                     self.assertEqual(phases.count("apply"), 2)
+                    self.assertEqual(phases.count("requirements"), 2)
                     self.assertEqual(phases.count("pip"), 2 if fail else 1)
                     self.assertEqual(phases.count("check"), 0 if fail else 2)
                 finally:

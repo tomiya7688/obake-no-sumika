@@ -47,7 +47,7 @@ base Pythonは暗黙に変更しない。CIの管理済みruntimeだけは明示
 
 会話エディタも同じvenvを使う。従来のglobal `pyw` / `py` へのフォールバックは行わず、global Pythonのパッケージは更新しない。エラー時はコンソールに原因を表示し、キー入力後に非0で終了する。pip欠落時は `.\.venv\Scripts\python.exe -m ensurepip` を実行し、**ほかの依存を取得する前に**冒頭のbootstrapを実行する。ゲーム/GUIの実行中監視やOS/全チェーンの検証を追加したものではない。
 
-回帰テスト: `python -m unittest tests.test_windows_security_launchers -v`。静的な契約/責務選択は全OSで実行し、実Windows CMDの34ケースはWindowsだけで実行する。空白・日本語パスと別cwd、既存依存/不足依存、初回検査/取得/再検査の失敗（終了1と2、依存導入成功後の再検査失敗も含む）、GUI用pythonw欠落、会話エディタでpygame/Pillow不要をfixtureで検証する（外部取得・実GUI操作の証拠ではない）。
+回帰テスト: `python -m unittest tests.test_windows_security_launchers -v`。静的な契約/責務選択は全OSで実行し、実Windows CMDの41ケースはWindowsだけで実行する。空白・日本語パスと別cwd、既存依存/不足依存/版条件不足、初回検査/取得/再検査の失敗（終了1と2、依存導入成功後の再検査失敗も含む）、GUI用pythonw欠落、会話エディタでpygame/Pillowの版確認・導入が不要であることをfixtureで検証する（外部取得・実GUI操作の証拠ではない）。
 
 安全な版を満たす環境はbootstrapで再取得しない。旧版/不足の修復が必要な時は、オフラインなら失敗して起動しない。pip欠落や部分的に作られたvenvは上記ensurepipで手動復旧する。既存venvを自動削除することはない。
 
