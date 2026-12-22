@@ -244,19 +244,23 @@ class SetupLockTests(unittest.TestCase):
             mock.patch.object(launch, "run") as run,
             mock.patch.object(
                 launch.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
-            ),
+            ) as probe,
         ):
             launch.prepare(self.root, "conversation-editor")
+        probe.assert_called_once()
+        self.assertEqual(probe.call_args.args[0][-2:], ["-c", "import tkinter"])
         self.assertEqual(run.call_count, 1)
         self.assertEqual(run.call_args.args[0][-1], "--apply")
         with (
             mock.patch.object(launch, "run") as run,
             mock.patch.object(
                 launch.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)
-            ),
+            ) as probe,
         ):
             with self.assertRaisesRegex(RuntimeError, "Tkinter"):
                 launch.prepare(self.root, "conversation-editor")
+        probe.assert_called_once()
+        self.assertEqual(probe.call_args.args[0][-2:], ["-c", "import tkinter"])
         self.assertEqual(run.call_count, 1)
 
     def test_postlock_check_and_application_do_not_hold_setup_lock(self) -> None:
