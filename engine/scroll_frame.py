@@ -60,7 +60,14 @@ class ScrollFrame(ttk.Frame):
         self.canvas.itemconfigure(self._window, width=width, height=height)
         self.canvas.configure(scrollregion=(0, 0, width, height))
 
-    def _toggle(self, key: str, bar: ttk.Scrollbar, first: str, last: str, **grid) -> None:
+    # {"責務": "スクロール範囲から必要な時だけスクロールバーを表示・非表示にする",
+    #  "処理": "バーに範囲を渡し、全体が見えるなら隠し、見えないなら grid で表示する",
+    #  "引数": ["key: 'v' または 'h'", "bar: 対象のバー", "first: 表示範囲の先頭(Tkは文字列で渡す)",
+    #    "last: 表示範囲の末尾", "grid: 表示時の grid 指定"],
+    #  "戻り値": []}
+    def _toggle(
+        self, key: str, bar: ttk.Scrollbar, first: float | str, last: float | str, **grid
+    ) -> None:
         bar.set(first, last)
         needed = not (float(first) <= 0 and float(last) >= 1)
         if needed == self._shown[key]:
@@ -71,27 +78,42 @@ class ScrollFrame(ttk.Frame):
         else:
             bar.grid_remove()
 
-    def _set_yscroll(self, first: str, last: str) -> None:
+    # {"責務": "縦のスクロール範囲の変化を受けて縦バーを更新する",
+    #  "処理": "_toggle に縦用の設定を渡す",
+    #  "引数": ["first: 表示範囲の先頭", "last: 表示範囲の末尾"],
+    #  "戻り値": []}
+    def _set_yscroll(self, first: float | str, last: float | str) -> None:
         self._toggle("v", self.scrollbar, first, last, row=0, column=1, sticky="ns")
 
-    def _set_xscroll(self, first: str, last: str) -> None:
+    # {"責務": "横のスクロール範囲の変化を受けて横バーを更新する",
+    #  "処理": "_toggle に横用の設定を渡す",
+    #  "引数": ["first: 表示範囲の先頭", "last: 表示範囲の末尾"],
+    #  "戻り値": []}
+    def _set_xscroll(self, first: float | str, last: float | str) -> None:
         self._toggle("h", self.hscrollbar, first, last, row=1, column=0, sticky="ew")
 
+    # {"責務": "ウィンドウ上のマウスホイールで、このフレームを縦または横にスクロールする",
+    #  "処理": "リストなど自前で回すウィジェットとCtrl+ホイールは除外し、Shiftで横、通常で縦に動かす",
+    #  "引数": ["event: ホイールまたはボタン4/5のイベント"],
+    #  "戻り値": []}
     def _on_wheel(self, event: tk.Event) -> None:
-        widget = event.widget
+        # Tk は widget を名前で返す場合があるため、型を広げてから確認する。
+        widget: object = event.widget
         if not isinstance(widget, tk.Misc):
             return
         try:
             if not self.winfo_exists():
                 return  # the frame is gone but the window's binding is still there
-            if widget.winfo_class() in WHEEL_OWNERS or event.state & CONTROL_MASK:
+            # Tk はボタンやキーの状態を整数で渡す。整数にできない値は従来どおり例外になる。
+            state = int(event.state)
+            if widget.winfo_class() in WHEEL_OWNERS or state & CONTROL_MASK:
                 return  # a list, text box or Ctrl+wheel zoom keeps its own wheel
         except tk.TclError:
             return
         number = getattr(event, "num", 0)
         up = number == 4 if number in (4, 5) else event.delta > 0
         step = -1 if up else 1
-        if event.state & SHIFT_MASK and self.hscrollbar_visible:
+        if state & SHIFT_MASK and self.hscrollbar_visible:
             self.canvas.xview_scroll(step, "units")
         elif self.scrollbar_visible:
             self.canvas.yview_scroll(step, "units")
