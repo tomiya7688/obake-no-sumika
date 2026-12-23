@@ -123,6 +123,17 @@ class ContextPolicyTests(unittest.TestCase):
         self.assertIn("Godot/GDScript", router)
         self.assertIn("tools/context/script/snapshot.py", router)
 
+    # {
+    #   "責務": {
+    #     "test_collaboration_rules_are_reachable_from_every_agent_entrypoint": "各エージェントの入口から共同作業ルールに到達できることを検証する"
+    #   },
+    #   "処理": [
+    #     "各エージェント文書の役割見出しを探す",
+    #     "見出しと共同作業ルールへのリンクを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_collaboration_rules_are_reachable_from_every_agent_entrypoint(self) -> None:
         entry = self.read("AGENTS.md")
         for doc in ("共同作業ルール.md", "役割別ワークフロー.md", "レビュー基準.md"):
@@ -137,6 +148,8 @@ class ContextPolicyTests(unittest.TestCase):
             role = re.search(r"\*\*(.+?)\*\* 役", text)
             with self.subTest(agent=agent.name):
                 self.assertIsNotNone(role)
+                if role is None:
+                    self.fail("role heading must exist")
                 self.assertIn(f"## {role.group(1)}", roles)
                 self.assertIn("docs/ワークフロー/共同作業ルール.md", text)
         for skill in sorted((ROOT / ".claude" / "skills").glob("*/SKILL.md")):

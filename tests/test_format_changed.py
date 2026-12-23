@@ -144,13 +144,26 @@ class FormatChangedTests(unittest.TestCase):
         self.assertEqual(changed_python_files(self.repo, base="base"), ["types.pyi"])
         self.assertEqual(self.run_main("--base", "base", "--check"), 1)
 
+    # {
+    #   "責務": {
+    #     "test_symlinks_and_control_characters_are_refused": "シンボリックリンクと制御文字を含むファイル名が拒否されることを検証する"
+    #   },
+    #   "処理": [
+    #     "リンクを作れる場合だけ、それを対象に実行する",
+    #     "拒否されることを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_symlinks_and_control_characters_are_refused(self) -> None:
         link = self.repo / "alias.py"
         try:
             link.symlink_to("old.py")
         except OSError:
-            link = None
-        if link is not None:
+            link_created = False
+        else:
+            link_created = True
+        if link_created:
             self.assertEqual(self.run_main("alias.py"), 2)
             self.assertEqual(self.read("old.py"), UGLY)
         with self.assertRaisesRegex(SelectionError, "control characters"):

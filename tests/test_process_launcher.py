@@ -1,4 +1,3 @@
-import os
 import subprocess
 import sys
 import tempfile
@@ -10,6 +9,13 @@ from unittest.mock import patch
 
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
+
+# Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
+if sys.platform == "win32":
+    CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    CREATE_NO_WINDOW = 0
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,6 +82,17 @@ class ProcessLauncherTests(unittest.TestCase):
             self.assertEqual(child.process.wait(timeout=10), 0)
             self.assertIn("done", child.log_tail())
 
+    # {
+    #   "責務": {
+    #     "test_pythonw_uses_console_sibling_and_hidden_output_capture": "pythonw がコンソール版の兄弟を使い、出力を隠して取得することを検証する"
+    #   },
+    #   "処理": [
+    #     "Popen の引数を記録する",
+    #     "creationflags と出力の取得方法を確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_pythonw_uses_console_sibling_and_hidden_output_capture(self):
         console_python = Path(sys.executable).with_name("python.exe")
         pythonw = console_python.with_name("pythonw.exe")
@@ -92,9 +109,7 @@ class ProcessLauncherTests(unittest.TestCase):
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(kwargs["env"]["PYTHONIOENCODING"], "utf-8")
         self.assertEqual(kwargs["env"]["PYTHONUNBUFFERED"], "1")
-        self.assertEqual(
-            kwargs["creationflags"], subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        )
+        self.assertEqual(kwargs["creationflags"], CREATE_NO_WINDOW)
         self.assertTrue(kwargs["stdout"].closed)
         self.assertTrue(child.log_path.is_file())
 

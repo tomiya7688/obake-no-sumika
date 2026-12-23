@@ -188,6 +188,18 @@ class GodotPreparationTests(unittest.TestCase):
                 popen.assert_not_called()
                 self.assertFalse(launcher.log_dir.exists())
 
+    # {
+    #   "責務": {
+    #     "test_explicit_launch_uses_completed_invocation_without_reprobing": "完了済みの invocation で明示的に起動し、再検査しないことを検証する"
+    #   },
+    #   "処理": [
+    #     "不正な入力で TypeError を確かめる",
+    #     "別の manifest の launcher で ValueError を確かめる",
+    #     "Popen が呼ばれないことを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_explicit_launch_uses_completed_invocation_without_reprobing(self):
         invocation = self.invocation()
         with (
@@ -205,8 +217,10 @@ class GodotPreparationTests(unittest.TestCase):
         with patch("engine.process_launcher.subprocess.Popen") as popen:
             with self.assertRaises(ValueError):
                 other.launch_prepared_godot(invocation)
+            # 型に合わない入力で TypeError を確かめるため、意図的に Any で受ける。
+            wrong_input: Any = {"command": invocation.command}
             with self.assertRaises(TypeError):
-                self.launcher.launch_prepared_godot({"command": invocation.command})
+                self.launcher.launch_prepared_godot(wrong_input)
             popen.assert_not_called()
 
 

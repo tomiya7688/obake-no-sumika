@@ -19,7 +19,7 @@ from tools.security.script import bootstrap
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = {"pip": "26.2.1", "certifi": None}
-SAFE = {"pip": "26.2.2", "certifi": "2026.10.19"}
+SAFE: dict[str, str | None] = {"pip": "26.2.2", "certifi": "2026.10.19"}
 FIXTURES = ROOT / "tests/fixtures/security"
 
 
@@ -47,6 +47,16 @@ class PythonSecurityTests(unittest.TestCase):
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
+    # {
+    #   "責務": {
+    #     "test_version_boundaries_and_unknown_formats": "版の境界値と未知の形式の扱いを検証する"
+    #   },
+    #   "処理": [
+    #     "pip と certifi の版を境界値で変えて pending_updates を確かめる"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_version_boundaries_and_unknown_formats(self) -> None:
         for pip in ("26.2", "26.2.1", None):
             self.assertEqual(bootstrap.pending_updates({**SAFE, "pip": pip}), ["pip"])
@@ -56,7 +66,7 @@ class PythonSecurityTests(unittest.TestCase):
         self.assertEqual(bootstrap.pending_updates({"pip": "27.0", "certifi": "2027.1.1"}), [])
         for name in SAFE:
             for suffix in ("rc1", ".dev0", "+vendor", ".post1", "unknown"):
-                value = SAFE[name] + suffix
+                value = str(SAFE[name]) + suffix
                 with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                     bootstrap.pending_updates({**SAFE, name: value})
             with self.assertRaises(ValueError):
@@ -171,6 +181,17 @@ class PythonSecurityTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "remains"):
                 bootstrap.ensure_tooling(True, True)
 
+    # {
+    #   "責務": {
+    #     "test_inspection_hashes_the_actual_where_files": "CA検査結果のハッシュ・証明書数が where の指す実ファイルと一致することを検証する"
+    #   },
+    #   "処理": [
+    #     "一時ファイルを用意して inspect_bundles を呼ぶ",
+    #     "パス・SHA-256・証明書数などを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_inspection_hashes_the_actual_where_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             paths = {}
@@ -193,14 +214,18 @@ class PythonSecurityTests(unittest.TestCase):
                 ["pip._vendor.certifi", "certifi"],
             )
             for name, path in paths.items():
-                self.assertEqual(result[name]["path"], str(path.resolve()))
-                self.assertEqual(
-                    result[name]["sha256"], hashlib.sha256(path.read_bytes()).hexdigest()
-                )
-                self.assertEqual(result[name]["certificate_count"], 1)
-                self.assertEqual(result[name]["known_roots_checked"], 1)
-                self.assertEqual(result[name]["distrusted_roots"], [])
-            self.assertNotEqual(result["pip"]["sha256"], result["certifi"]["sha256"])
+                bundle = result[name]
+                if bundle is None:
+                    self.fail(f"{name} bundle must be inspected")
+                self.assertEqual(bundle["path"], str(path.resolve()))
+                self.assertEqual(bundle["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertEqual(bundle["certificate_count"], 1)
+                self.assertEqual(bundle["known_roots_checked"], 1)
+                self.assertEqual(bundle["distrusted_roots"], [])
+            pip_bundle, certifi_bundle = result["pip"], result["certifi"]
+            if pip_bundle is None or certifi_bundle is None:
+                self.fail("pip and certifi bundles must be inspected")
+            self.assertNotEqual(pip_bundle["sha256"], certifi_bundle["sha256"])
 
     def test_public_fixtures_match_pinned_der_and_blocklist(self) -> None:
         expected = {
@@ -265,6 +290,17 @@ class PythonSecurityTests(unittest.TestCase):
                     self.assertEqual(len(report["bundles"][name]["distrusted_roots"]), 1)
                     run.assert_not_called()
 
+    # {
+    #   "責務": {
+    #     "test_trailing_der_data_cannot_disguise_a_loaded_distrusted_root": "末尾に余分な DER データがあっても、読み込んだ不信ルートを隠せないことを検証する"
+    #   },
+    #   "処理": [
+    #     "末尾に余分なデータを付けた PEM を書く",
+    #     "inspect_ca_bundle の結果の不信ルート数を確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_trailing_der_data_cannot_disguise_a_loaded_distrusted_root(self) -> None:
         der = ssl.PEM_cert_to_DER_cert((FIXTURES / "emsign-ecc-g3.pem").read_text())
         with tempfile.TemporaryDirectory() as directory:
@@ -522,13 +558,27 @@ class PythonSecurityTests(unittest.TestCase):
             self.assertNotIn("private-value", err.getvalue())
             ensure.assert_not_called()
 
+    # {
+    #   "責務": {
+    #     "test_ci_bootstraps_each_job_before_dependency_downloads": "CI の各ジョブが依存取得の前に bootstrap を実行することを検証する"
+    #   },
+    #   "処理": [
+    #     "ワークフローの各ジョブ本文を切り出す",
+    #     "bootstrap の文言があり、別ジョブの文言が混ざらないことを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_ci_bootstraps_each_job_before_dependency_downloads(self) -> None:
         workflow = (ROOT / ".github/workflows/work-ci.yml").read_text(encoding="utf-8")
         # A following job must never satisfy another job's bootstrap assertion.
         workflow += "\n  later_job:\n    sentinel: not-this-job\n"
         command = "python -I -B tools/security/script/bootstrap.py --apply --managed-runtime"
         for name in ("ruff_lint", "validate"):
-            job = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [\w-]+:[ \t]*$|\Z)", workflow)[1]
+            match = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [\w-]+:[ \t]*$|\Z)", workflow)
+            if match is None:
+                self.fail(f"job {name} must exist")
+            job = match[1]
             self.assertNotIn("sentinel", job)
             self.assertLess(job.index(command), job.index("python -m pip install"))
             check = "run: python -I -B tools/security/script/bootstrap.py\n"

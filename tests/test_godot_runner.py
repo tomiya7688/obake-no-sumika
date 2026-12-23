@@ -16,6 +16,13 @@ import engine_app
 from engine import godot_runner
 from engine.project_creator import ProjectCreator
 
+# Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
+if sys.platform == "win32":
+    CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    CREATE_NO_WINDOW = 0
+
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "engine_project.json"
 
@@ -65,6 +72,17 @@ class GodotRunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(FileNotFoundError, "--godot-bin"):
                     godot_runner.resolve_godot()
 
+    # {
+    #   "責務": {
+    #     "test_version_probe_is_bounded_and_accepts_godot4": "Godot のバージョン確認が上限付きで、Godot 4 を受け入れることを検証する"
+    #   },
+    #   "処理": [
+    #     "バージョン確認を実行する",
+    #     "上限の時間と受け入れる版を確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_version_probe_is_bounded_and_accepts_godot4(self) -> None:
         result = subprocess.CompletedProcess([], 0, "4.7.2.stable.official.hash\n", "")
         with patch.object(godot_runner.subprocess, "run", return_value=result) as run:
@@ -77,7 +95,7 @@ class GodotRunnerTests(unittest.TestCase):
             errors="replace",
             timeout=10,
             check=False,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=CREATE_NO_WINDOW,
         )
 
     def test_failed_or_unsupported_probe_never_starts_game(self) -> None:

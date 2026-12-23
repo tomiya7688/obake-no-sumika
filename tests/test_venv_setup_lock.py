@@ -32,11 +32,18 @@ class SetupLockTests(unittest.TestCase):
         self.addCleanup(self.workspace.cleanup)
         self.root = Path(self.workspace.name)
 
+    # {
+    #   "責務": { "worker": "ロックを保持する子プロセスを起動し、準備完了を示すファイルを返す" },
+    #   "処理": ["ロックを取得するスクリプトを子プロセスとして起動する", "準備完了ファイルのパスを返す"],
+    #   "引数": { "timeout": "子プロセスのロック待ち秒数" },
+    #   "戻り値": { "process": "子プロセス", "ready": "準備完了を示すファイルのパス" }
+    # }
     def worker(self, timeout: float = 2) -> tuple[subprocess.Popen, Path]:
         ready = self.root / "worker-ready"
         process = subprocess.Popen(
             [
-                sys._base_executable,
+                # 通常のPythonでは実行ファイルのパスを、venv経由でも元のPythonを使うための既定値。
+                getattr(sys, "_base_executable", sys.executable),
                 "-I",
                 "-B",
                 "-c",
@@ -88,12 +95,21 @@ class SetupLockTests(unittest.TestCase):
             self.assertFalse(ready.exists())
             self.assertEqual(launch.read_owner(holder.path), holder.owner)
 
+    # {
+    #   "責務": { "test_crashed_owner_is_not_auto_reaped_and_manual_recovery_is_guarded": "異常終了した所有者のロックが自動回収されず、手動回復が確認を要することを検証する" },
+    #   "処理": ["所有者プロセスを起動して所有者情報を読む", "終了後も自動回収されないことを確認する", "不正なトークンでは回復されないことを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_crashed_owner_is_not_auto_reaped_and_manual_recovery_is_guarded(self) -> None:
         process, ready = self.worker()
         self.wait_for(ready, process)
         path = self.root / launch.LOCK_NAME
         owner = launch.read_owner(path)
         self.assertIsNotNone(owner)
+        if owner is None:
+            # assertIsNotNone は型を絞り込まないため、ここで明示的に失敗させる。
+            self.fail("owner metadata must exist")
         self.assertEqual(owner["pid"], process.pid)
         with self.assertRaisesRegex(RuntimeError, "active or unknown"):
             launch.recover_lock(self.root, owner["token"], True)
@@ -192,11 +208,23 @@ class SetupLockTests(unittest.TestCase):
                 self.assertEqual(launch.read_owner(holder.path), holder.owner)
                 self.assertFalse(list(holder.path.glob("*.tmp")))
 
+    # {
+    #   "責務": { "test_real_setup_timeout_retains_lock_without_application_launch": "セットアップがタイムアウトしてもロックを残し、アプリを起動しないことを検証する" },
+    #   "処理": ["ロックを保持する子プロセスを起動する", "別プロセスのセットアップがタイムアウトすることを確認する", "アプリが起動していないことを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_real_setup_timeout_retains_lock_without_application_launch(self) -> None:
         with self.assertRaises(subprocess.TimeoutExpired):
             with launch.SetupLock(self.root):
                 launch.run(
-                    [sys._base_executable, "-I", "-B", "-c", "import time; time.sleep(10)"],
+                    [
+                        getattr(sys, "_base_executable", sys.executable),
+                        "-I",
+                        "-B",
+                        "-c",
+                        "import time; time.sleep(10)",
+                    ],
                     self.root,
                     timeout=0.1,
                 )

@@ -6,6 +6,7 @@ import argparse
 import json
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 MAPPING_PATH = PROJECT_ROOT / "tools" / "context" / "responsibilities.json"
@@ -26,7 +27,14 @@ def normalize_path(value: str) -> str:
     return path
 
 
-def load_mapping(path: Path = MAPPING_PATH) -> list[dict[str, object]]:
+# {
+#   "責務": { "load_mapping": "責任分担マップ（responsibilities.json）を読み、規則の一覧を返す" },
+#   "処理": ["JSONを読む", "schema_version と rules の形を検証する", "各規則の形を検証する"],
+#   "引数": { "path": "責任分担マップのJSONファイル" },
+#   "戻り値": { "rules": "検証済みの規則（dict）の一覧" },
+#   "エラー": { "ValueError": "形式が不正、または規則が不正" }
+# }
+def load_mapping(path: Path = MAPPING_PATH) -> list[dict[str, Any]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(payload, dict)
@@ -49,7 +57,16 @@ def load_mapping(path: Path = MAPPING_PATH) -> list[dict[str, object]]:
     return rules
 
 
-def select_files(paths: list[str], rules: list[dict[str, object]]) -> dict[str, list[str]]:
+# {
+#   "責務": { "select_files": "変更ファイルに対応する文脈・関連ファイル・テストを選ぶ" },
+#   "処理": ["パスを正規化し重複を除く", "パターンに一致する規則を集める", "一致しないパスを未対応として記録する"],
+#   "引数": {
+#     "paths": "変更されたファイルのパス一覧",
+#     "rules": "load_mappingの戻り値（規則の一覧）"
+#   },
+#   "戻り値": { "selection": "changed_files・contexts・related_files・tests・unmapped_filesを持つdict" }
+# }
+def select_files(paths: list[str], rules: list[dict[str, Any]]) -> dict[str, list[str]]:
     changed = list(dict.fromkeys(normalize_path(path) for path in paths))
     contexts = ["docs/context/project.md"]
     related: list[str] = []

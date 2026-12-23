@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 # Resolve from this file, not the caller's working directory, before local imports.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -67,7 +68,19 @@ def changed_definitions(repo: Path, base: str, head: str, path: str) -> list[str
     return list(dict.fromkeys(definitions))[:8]
 
 
-def summarize(repo: Path, base_ref: str, head_ref: str, max_files: int = 50) -> dict[str, object]:
+# {
+#   "責務": { "summarize": "基準と先端のコミット間の差分を、件数上限付きで要約する" },
+#   "処理": ["max_filesを検証する", "リビジョンを解決する", "差分のステータスと行数を集める", "上限で切って要約dictを組み立てる"],
+#   "引数": {
+#     "repo": "対象リポジトリ",
+#     "base_ref": "基準のリビジョン",
+#     "head_ref": "比較先のリビジョン",
+#     "max_files": "返すファイル数の上限（1以上）"
+#   },
+#   "戻り値": { "summary": "base・head・file_count・summary・filesなどを持つdict" },
+#   "エラー": { "ValueError": "max_filesが1未満、またはリビジョンが不正" }
+# }
+def summarize(repo: Path, base_ref: str, head_ref: str, max_files: int = 50) -> dict[str, Any]:
     if max_files < 1:
         raise ValueError("max_files must be positive")
     repo = Path(text(git(repo, "rev-parse", "--show-toplevel")).strip())
