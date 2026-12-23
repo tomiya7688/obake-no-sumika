@@ -2,6 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 from PIL import Image
@@ -74,8 +75,19 @@ class ObjectEditorToolTests(unittest.TestCase):
             ],
         )
 
+    # {
+    #   "責務": {
+    #     "test_flipped_vertical_reverses_row_order": "上下反転が行の順序だけを入れ替えることを検証する"
+    #   },
+    #   "処理": [
+    #     "2次元の画素配列を用意する",
+    #     "flipped_vertical の結果を期待値と比べる"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_flipped_vertical_reverses_row_order(self):
-        pixels = [
+        pixels: list[list[str | None]] = [
             ["#111111", None],
             ["#222222", "#333333"],
             [None, "#444444"],
@@ -90,8 +102,19 @@ class ObjectEditorToolTests(unittest.TestCase):
             ],
         )
 
+    # {
+    #   "責務": {
+    #     "test_rotated_clockwise_turns_square_canvas_right": "正方形のキャンバスを右へ90度回転することを検証する"
+    #   },
+    #   "処理": [
+    #     "画素配列を用意する",
+    #     "rotated_clockwise の結果を期待値と比べる"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_rotated_clockwise_turns_square_canvas_right(self):
-        pixels = [
+        pixels: list[list[str | None]] = [
             ["a", "b", "c"],
             ["d", "e", "f"],
             ["g", "h", "i"],
@@ -106,8 +129,19 @@ class ObjectEditorToolTests(unittest.TestCase):
             ],
         )
 
+    # {
+    #   "責務": {
+    #     "test_rotated_counterclockwise_turns_square_canvas_left": "正方形のキャンバスを左へ90度回転することを検証する"
+    #   },
+    #   "処理": [
+    #     "画素配列を用意する",
+    #     "rotated_counterclockwise の結果を期待値と比べる"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_rotated_counterclockwise_turns_square_canvas_left(self):
-        pixels = [
+        pixels: list[list[str | None]] = [
             ["a", "b", "c"],
             ["d", "e", "f"],
             ["g", "h", "i"],
@@ -176,8 +210,24 @@ class ObjectEditorToolTests(unittest.TestCase):
         def set(self, value):
             self.value = value
 
+    # {
+    #   "責務": {
+    #     "make_preview_editor": "プレビュー操作の検証用に、Tk を使わないエディタの偽物を作る"
+    #   },
+    #   "処理": [
+    #     "ObjectEditor を __new__ で作る",
+    #     "Var と Mock で必要な属性を置く"
+    #   ],
+    #   "引数": {
+    #     "placements": "配置の一覧"
+    #   },
+    #   "戻り値": {
+    #     "editor": "検証用のObjectEditor（偽の属性を持つ）"
+    #   }
+    # }
     def make_preview_editor(self, placements):
-        editor = ObjectEditor.__new__(ObjectEditor)
+        # テスト用の偽の Var を代入するため、tk の型に縛られない Any で受ける。
+        editor: Any = ObjectEditor.__new__(ObjectEditor)
         editor.placements = placements
         editor.selected_placement = None
         editor.dragging_placement = False
@@ -271,6 +321,17 @@ class ObjectEditorToolTests(unittest.TestCase):
                 self.assertEqual(inside.selected_placement, 0)
                 self.assertIsNone(outside.selected_placement)
 
+    # {
+    #   "責務": {
+    #     "test_tiny_sprite_edge_pixel_is_selectable": "小さいスプライトの端の画素が選択できることを検証する"
+    #   },
+    #   "処理": [
+    #     "小さい画像を配置する",
+    #     "端の画素をクリックして選択されることを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_tiny_sprite_edge_pixel_is_selectable(self):
         # 1280x720, width 8, center x=800 is drawn from preview x=298 (min 2 px wide);
         # its first drawn pixel must select it (CodeRabbit on PR #109).
@@ -280,7 +341,7 @@ class ObjectEditorToolTests(unittest.TestCase):
             mock.patch.object(object_editor, "GAME_SIZE", room),
             mock.patch.object(object_editor, "PREVIEW_SIZE", (480, 270)),
         ):
-            with Image.open(object_editor.PROJECT_DIR / item["image"]) as source:
+            with Image.open(object_editor.PROJECT_DIR / str(item["image"])) as source:
                 left, top, width, height = object_editor.preview_rect(800, 360, 8, source.size)
             self.assertEqual((left, width), (298, 3))
             for x in (left, left + width - 1):

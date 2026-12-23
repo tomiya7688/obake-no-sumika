@@ -7,6 +7,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 # Resolve from this file, not the caller's working directory, before local imports.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -18,6 +19,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
+# {
+#   "責務": { "inspect": "ローカルブランチとリモート追跡ブランチのずれを、作業ツリーに触れずに報告する" },
+#   "処理": ["名前を検証する", "必要ならfetchする", "両ブランチのコミットとずれを求める", "リモート側の変更を上限付きで要約する"],
+#   "引数": {
+#     "repo": "対象リポジトリ",
+#     "remote": "リモート名",
+#     "branch": "ブランチ名",
+#     "fetch": "Trueならgit fetchで追跡参照を更新する",
+#     "max_files": "リモート変更の一覧に残す最大件数"
+#   },
+#   "戻り値": { "report": "ahead・behind・state・remote_changesなどを持つdict" },
+#   "エラー": { "ValueError": "リモート名またはブランチ名が不正" }
+# }
 def inspect(
     repo: Path,
     remote: str = "origin",
@@ -25,7 +39,7 @@ def inspect(
     *,
     fetch: bool = False,
     max_files: int = 20,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     if not REMOTE_NAME.fullmatch(remote):
         raise ValueError("invalid remote name")
     if not branch or branch.startswith("-"):

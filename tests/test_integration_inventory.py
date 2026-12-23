@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and not __package__:
@@ -66,6 +67,17 @@ class InventorySchemaTests(unittest.TestCase):
 
 
 class IntegrationInventoryTests(unittest.TestCase):
+    # {
+    #   "責務": {
+    #     "setUp": "統合インベントリの検査用の計画とリポジトリを用意する"
+    #   },
+    #   "処理": [
+    #     "一時リポジトリを作る",
+    #     "検査用の計画（plan）を作る"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -80,7 +92,7 @@ class IntegrationInventoryTests(unittest.TestCase):
         run_git(self.repo, "switch", "-qc", "work", self.common)
         self.work = self.commit("work.txt", "work one")
         run_git(self.repo, "update-ref", "refs/remotes/origin/work", self.work)
-        self.plan = {
+        self.plan: dict[str, Any] = {
             "schema_version": 1,
             "status": "proposal",
             "snapshots": {"main": self.second, "work": self.work, "merge_base": self.common},
@@ -146,6 +158,17 @@ class IntegrationInventoryTests(unittest.TestCase):
         self.assertEqual(report["no_longer_main_only"], [self.first])
         self.assertIn("live merge base changed", report["issues"])
 
+    # {
+    #   "責務": {
+    #     "test_omitted_and_excess_pinned_commits_are_both_detected": "固定コミットの欠落と余分な固定コミットを両方検出することを検証する"
+    #   },
+    #   "処理": [
+    #     "計画から1件を消し、別のコミットを足す",
+    #     "検査結果が両方を報告することを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_omitted_and_excess_pinned_commits_are_both_detected(self):
         del self.plan["commits"][self.first]
         self.plan["commits"][self.common] = ["fixture"]
@@ -154,6 +177,17 @@ class IntegrationInventoryTests(unittest.TestCase):
         self.assertEqual(report["baseline_excess"], [self.common])
         self.assertEqual(report["status"], "needs_refresh")
 
+    # {
+    #   "責務": {
+    #     "test_rewound_work_and_wrong_pinned_base_are_detected": "巻き戻された作業と誤った固定基点を検出することを検証する"
+    #   },
+    #   "処理": [
+    #     "作業ブランチを巻き戻す",
+    #     "検査結果が検出を報告することを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_rewound_work_and_wrong_pinned_base_are_detected(self):
         run_git(self.repo, "update-ref", "refs/remotes/origin/work", self.common)
         self.plan["snapshots"]["merge_base"] = self.first
@@ -161,6 +195,18 @@ class IntegrationInventoryTests(unittest.TestCase):
         self.assertIn("work no longer descends from snapshot", report["issues"])
         self.assertIn("pinned merge base mismatch", report["issues"])
 
+    # {
+    #   "責務": {
+    #     "test_missing_pinned_object_and_option_like_ref_are_errors": "存在しない固定オブジェクトと、オプションに見える参照をエラーにすることを検証する"
+    #   },
+    #   "処理": [
+    #     "存在しないオブジェクトを固定する",
+    #     "オプションに見える参照を渡す",
+    #     "どちらもエラーになることを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_missing_pinned_object_and_option_like_ref_are_errors(self):
         with self.assertRaises(ValueError):
             inspect_inventory(self.repo, self.plan, main_ref="--all")
@@ -168,6 +214,17 @@ class IntegrationInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect_inventory(self.repo, self.plan)
 
+    # {
+    #   "責務": {
+    #     "test_cli_json_from_other_cwd_and_stale_exit_code": "別の作業フォルダからのCLIのJSON出力と、古い終了コードを検証する"
+    #   },
+    #   "処理": [
+    #     "別の作業フォルダから CLI を実行する",
+    #     "JSON の status と終了コードを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_cli_json_from_other_cwd_and_stale_exit_code(self):
         path = self.repo / "plan.json"
         path.write_text(json.dumps(self.plan), encoding="utf-8")

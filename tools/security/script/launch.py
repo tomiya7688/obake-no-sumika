@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from itertools import islice
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 LOCK_NAME = ".venv-setup.lock"
@@ -26,9 +27,15 @@ ENTRIES = {
 }
 
 
+# {
+#   "責務": { "process_alive": "PIDが生きているかを問い合わせる（回復の判断はしない）" },
+#   "処理": ["Windowsでは OpenProcess と WaitForSingleObject で状態を調べる", "他OSでは None を返す"],
+#   "引数": { "pid": "調べるプロセスID" },
+#   "戻り値": { "alive": "生存中はTrue、終了済みはFalse、不明はNone" }
+# }
 def process_alive(pid: int) -> bool | None:
     """Query only; missing permissions and PID reuse never authorize recovery."""
-    if os.name == "nt":
+    if sys.platform == "win32":
         from ctypes import wintypes
 
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -44,13 +51,14 @@ def process_alive(pid: int) -> bool | None:
             return {0: False, 258: True}.get(state)
         finally:
             kernel.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)  # POSIX query only; never use os.kill for Windows ownership checks.
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return None
+    else:
+        try:
+            os.kill(pid, 0)  # POSIX query only; never use os.kill for Windows ownership checks.
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return None
 
 
 def lock_path(root: Path) -> Path:
@@ -111,12 +119,23 @@ def release_lock(path: Path, owner: dict) -> None:
 class SetupLock:
     """Persistent project lock: crashes never silently unlock a surviving pip child."""
 
+    # {
+    #   "責務": { "__init__": "プロジェクトのセットアップロックを準備する（まだ取得しない）" },
+    #   "処理": ["タイムアウトを検証する", "ロックのパスを決める", "このプロセスの所有者情報を作る"],
+    #   "引数": {
+    #     "root": "プロジェクトのルート",
+    #     "timeout": "取得を待つ秒数（0以上3600以下）"
+    #   },
+    #   "戻り値": [],
+    #   "エラー": { "ValueError": "タイムアウトが有限でない、または範囲外" }
+    # }
     def __init__(self, root: Path, timeout: float = 300) -> None:
         if not math.isfinite(timeout) or not 0 <= timeout <= 3600:
             raise ValueError("lock timeout must be finite and between 0 and 3600 seconds")
         self.path = lock_path(root)
         self.timeout = timeout
-        self.owner = {"token": uuid.uuid4().hex, "pid": os.getpid()}
+        # 所有者の識別子とPID（後でJSONとして書き出す）
+        self.owner: dict[str, Any] = {"token": uuid.uuid4().hex, "pid": os.getpid()}
 
     def __enter__(self) -> SetupLock:
         deadline = time.monotonic() + self.timeout

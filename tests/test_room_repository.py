@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -71,6 +72,17 @@ class RoomRepositoryTests(unittest.TestCase):
         (("motes", "drift_amount"), None),
     )
 
+    # {
+    #   "責務": {
+    #     "test_every_float_field_rejects_non_finite_numbers": "浮動小数点の各フィールドが NaN・Infinity を拒否することを検証する"
+    #   },
+    #   "処理": [
+    #     "各フィールドに非有限値を入れる",
+    #     "読み込みが失敗することを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_every_float_field_rejects_non_finite_numbers(self):
         # NaN fails both `< minimum` and `> maximum`, so a range check alone lets it
         # through; 1e999 is read by the JSON decoder as infinity (Issue #31).
@@ -100,8 +112,21 @@ class RoomRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             self.load_temporary(raw)
 
+    # {
+    #   "責務": {
+    #     "current_payload": "room.json を読み、JSON の値をそのまま返す"
+    #   },
+    #   "処理": [
+    #     "room.json を読む",
+    #     "JSON として解析して返す"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": {
+    #     "payload": "room.json の内容（任意の JSON 値）"
+    #   }
+    # }
     @staticmethod
-    def current_payload() -> dict[str, object]:
+    def current_payload() -> Any:
         return json.loads((PROJECT_DIR / "room.json").read_text(encoding="utf-8"))
 
     @staticmethod
