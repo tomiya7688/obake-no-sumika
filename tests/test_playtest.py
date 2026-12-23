@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tkinter as tk
 import types
 import unittest
 from pathlib import Path
@@ -19,8 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
-import conversation_editor
-from engine import playtest_ui
+from tests.tk_support import HAS_TK, TK_SKIP_REASON
+
+if HAS_TK:
+    import tkinter as tk
+
+    import conversation_editor
+    from engine import playtest_ui
 from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
 from engine.process_launcher import LaunchedProcess
 from engine.project_creator import ProjectCreator
@@ -154,6 +158,7 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertIn("GODOT_SMOKE_OK", launched_of(result).log_tail())
 
 
+@unittest.skipUnless(HAS_TK, TK_SKIP_REASON)
 class SaveAndPlaytestTests(unittest.TestCase):
     def setUp(self) -> None:
         try:

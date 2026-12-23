@@ -10,6 +10,10 @@ from PIL import Image
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
+from tests.tk_support import require_tk
+
+require_tk()
+
 import object_editor
 from object_editor import ObjectEditor
 
