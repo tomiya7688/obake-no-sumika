@@ -65,6 +65,10 @@ def unimplemented_events(definition: ConversationDefinition) -> list[str]:
     ]
 
 
+# {"責務": "会話の一覧を読み込み、壊れている場合は安全な既定の会話を返す",
+#  "処理": "読み込めた会話だけを集め、1件もなければ既定の会話を返す",
+#  "引数": [],
+#  "戻り値": ["読み込んだ会話定義の不変なタプル"]}
 def load_conversation_deck() -> tuple[ConversationDefinition, ...]:
     """Load the shared deck, with a small safe fallback for broken data."""
     deck = []
@@ -79,7 +83,6 @@ def load_conversation_deck() -> tuple[ConversationDefinition, ...]:
         deck.append(definition)
     if deck:
         return tuple(deck)
-        return deck
     return (
         ConversationDefinition(
             1.0,
@@ -672,9 +675,14 @@ class Ghost:
             self.desired_velocity = target.copy()
             self.pending_velocity = target.copy()
 
+    # {"責務": "現在の行動を中断し、固定の点へ向かう移動を開始する",
+    #  "処理": "回転中の動きを終えたうえで、点を部屋の範囲内に収めて目標に設定する",
+    #  "引数": ["point: 目標の座標(小数可)", "bounds: 部屋の範囲",
+    #    "travel_action: 移動中の行動名", "arrival_action: 到着後の行動名"],
+    #  "戻り値": []}
     def go_to(
         self,
-        point: tuple[int, int],
+        point: tuple[float, float],
         bounds: pygame.Rect,
         travel_action: str = "approach",
         arrival_action: str = "stop",
@@ -704,6 +712,10 @@ class Ghost:
             self.steering_speed = 2.4
             self.set_motion_target(direction.normalize() * 46.0 * self.personality)
 
+    # {"責務": "逃げる相手から離れる方向の目標点へ移動を開始する",
+    #  "処理": "相手の左右に応じて目標のXを決め、Yは乱数でずらして go_to で移動を開始する",
+    #  "引数": ["source: 逃げる相手", "bounds: 部屋の範囲"],
+    #  "戻り値": []}
     def flee_from(self, source: "Ghost", bounds: pygame.Rect) -> None:
         direction_sign = 1 if self.position.x >= source.position.x else -1
         target_x = (
@@ -720,6 +732,8 @@ class Ghost:
             travel_action="flee",
             arrival_action="stop",
         )
+        # go_to() は click_target を必ず設定するため None ではない。
+        assert self.click_target is not None
         direction = self.click_target - self.position
         if direction.length_squared() > 1.0:
             self.steering_speed = 7.0
@@ -776,6 +790,10 @@ class Ghost:
         )
         self.finish_conversation_sequence(partner, bounds)
 
+    # {"責務": "会話相手がいる時の台詞と移動の段階を時間経過で進める",
+    #  "処理": "速度を減衰させ、待ち時間が切れたら段階を進める。段階によっては2体を壁際へ go_to で移動させる",
+    #  "引数": ["dt: 経過秒", "bounds: 部屋の範囲", "partner: 会話相手。なければNone"],
+    #  "戻り値": []}
     def update_script(
         self,
         dt: float,
@@ -821,6 +839,8 @@ class Ghost:
                 arrival_action="stop",
             )
             for ghost in (left_ghost, right_ghost):
+                # go_to() は click_target を必ず設定するため None ではない。
+                assert ghost.click_target is not None
                 direction = ghost.click_target - ghost.position
                 if direction.length_squared() > 1.0:
                     ghost.steering_speed = 7.0
