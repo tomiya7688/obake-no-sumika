@@ -8,17 +8,20 @@
     {
       "id": "character",
       "label": "キャラクターエディター",
-      "script": "character_editor.py"
+      "script": "character_editor.py",
+      "edits": ["characters"]
     },
     {
       "id": "conversation_event",
       "label": "会話・イベントエディター",
-      "script": "conversation_editor.py"
+      "script": "conversation_editor.py",
+      "edits": ["conversations", "events"]
     },
     {
       "id": "object_room",
       "label": "オブジェクト・部屋エディター",
-      "script": "object_editor.py"
+      "script": "object_editor.py",
+      "edits": ["room", "placements"]
     }
   ]
 }
