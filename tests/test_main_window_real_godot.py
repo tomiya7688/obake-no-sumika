@@ -9,7 +9,6 @@ from __future__ import annotations
 import sys
 import tempfile
 import time
-import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +16,12 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
 
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest

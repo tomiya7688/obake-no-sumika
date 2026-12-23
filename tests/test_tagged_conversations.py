@@ -9,6 +9,10 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
+from tests.tk_support import require_tk
+
+require_tk()
+
 import pygame
 
 import game

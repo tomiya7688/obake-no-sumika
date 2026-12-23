@@ -1,13 +1,18 @@
 """The object editor's status line must stay inside the window (Issue #128)."""
 
 import sys
-import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
 
 import object_editor
 

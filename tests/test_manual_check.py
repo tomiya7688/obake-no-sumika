@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.tk_support import HAS_TK, TK_SKIP_REASON
 from tools.manual_check.script import manual_check as kit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,6 +129,7 @@ class ManualCheckTests(unittest.TestCase):
         self.assertEqual(deck[: len(original)], original)
         self.assertEqual(len(deck), len(original) + 2)
 
+    @unittest.skipUnless(HAS_TK, TK_SKIP_REASON)  # 各 editor を子プロセスで Tk 起動するため
     def test_each_scenario_shows_what_its_steps_describe(self) -> None:
         for scenario in kit.SCENARIOS:
             with self.subTest(scenario=scenario.id):
@@ -170,6 +172,7 @@ class ManualCheckTests(unittest.TestCase):
             any("「まる」" in s.action for s in self.scenario("character-editor-look").steps)
         )
 
+    @unittest.skipUnless(HAS_TK, TK_SKIP_REASON)  # editor を子プロセスで Tk 起動するため
     def test_saving_in_the_copy_writes_the_copy_not_the_project(self) -> None:
         folder = kit.prepare_check(self.scenario("conversation-generic-ids"), ROOT, self.base)
         before = (folder / "conversations.json").read_bytes()

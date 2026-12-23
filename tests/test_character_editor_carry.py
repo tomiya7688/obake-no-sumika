@@ -1,13 +1,18 @@
 """キャラクターエディターが物の持ち方を保持・変更できることを確認する。"""
 
 import sys
-import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
 
 import character_editor
 

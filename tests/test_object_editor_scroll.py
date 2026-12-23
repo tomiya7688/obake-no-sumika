@@ -1,15 +1,20 @@
 """The object editor stays usable when its window is shorter than its panels (Issue #131)."""
 
 import sys
-import tkinter as tk
 import unittest
 from pathlib import Path
-from tkinter import ttk
 from types import SimpleNamespace
 from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
+from tkinter import ttk
 
 import object_editor
 from engine.scroll_frame import ScrollFrame
