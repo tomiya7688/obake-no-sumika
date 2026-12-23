@@ -15,7 +15,7 @@ require_tk()
 import tkinter as tk
 
 from engine import ui_theme
-from engine.diagnostics_dialog import show_diagnostics, summary_text
+from engine.diagnostics_dialog import OPEN_EDITOR_LABEL, show_diagnostics, summary_text
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
@@ -201,3 +201,68 @@ class RealButtonDiagnosisTests(unittest.TestCase):
         self.assertEqual([row[0] for row in seen["rows"]], ["エラー", "警告"])
         self.assertEqual([row[3] for row in seen["rows"]], ["events.json", "conversations.json"])
         self.assertIn("起動前に直してください", window.status.get())
+
+
+class DiagnosticsOpenEditorButtonTests(unittest.TestCase):
+    """「対応するエディターを開く」ボタンの有効・無効と、押したときの起動を確かめる。"""
+
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk を開けません: {error}")
+        self.root.withdraw()
+        ui_theme.apply(self.root)
+        self.manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def open_dialog(self, diagnostics, manifest, open_editor):
+        """ダイアログを開き、ボタンの状態を読み、行を選び直してから閉じる。"""
+        seen: dict[str, list[tuple[str, bool]]] = {"states": []}
+
+        def inspect():
+            window = next(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))
+            table = find(window, "Treeview")[0]
+            rows = table.get_children()
+            button = next(b for b in find(window, "TButton") if b.cget("text") == OPEN_EDITOR_LABEL)
+
+            def select(row):
+                table.selection_set(rows[row])
+                table.event_generate("<<TreeviewSelect>>")
+                window.update()
+
+            seen["states"].append(("first", button.instate(["disabled"])))
+            select(1)
+            seen["states"].append(("second", button.instate(["disabled"])))
+            select(0)
+            if not button.instate(["disabled"]):
+                button.invoke()
+            next(b for b in find(window, "TButton") if b.cget("text") == "閉じる").invoke()
+
+        self.root.after(80, inspect)
+        show_diagnostics(
+            self.root, "テスト", diagnostics, manifest=manifest, open_editor=open_editor
+        )
+        return seen
+
+    def test_button_is_enabled_only_for_rows_with_an_editor_and_opens_it(self):
+        items = [
+            Diagnostic(ERROR, "event_tag_missing", "タグがありません", "events.json"),
+            Diagnostic(ERROR, "manifest_invalid", "読めません", "engine_project.json"),
+        ]
+        opened: list[str] = []
+        seen = self.open_dialog(items, self.manifest, opened.append)
+        self.assertEqual(seen["states"], [("first", False), ("second", True)])
+        self.assertEqual(opened, ["conversation_event"])
+
+    def test_button_is_disabled_without_a_manifest(self):
+        items = [
+            Diagnostic(ERROR, "event_tag_missing", "タグがありません", "events.json"),
+            Diagnostic(ERROR, "manifest_invalid", "読めません", "engine_project.json"),
+        ]
+        opened: list[str] = []
+        seen = self.open_dialog(items, None, opened.append)
+        self.assertEqual(seen["states"], [("first", True), ("second", True)])
+        self.assertEqual(opened, [])

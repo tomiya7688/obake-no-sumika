@@ -104,7 +104,13 @@ class MainWindow:
         diagnostics = diagnose_project(self.manifest.root / "engine_project.json")
         has_error = any(item.severity == ERROR for item in diagnostics)
         self.status.set(f"診断: {summary_text(diagnostics)}")
-        show_diagnostics(self.root, self.manifest.name, diagnostics)
+        show_diagnostics(
+            self.root,
+            self.manifest.name,
+            diagnostics,
+            manifest=self.manifest,
+            open_editor=self._launch_editor,
+        )
         if has_error:
             self.status.set(f"診断: {summary_text(diagnostics)}（起動前に直してください）")
 
