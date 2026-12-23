@@ -141,11 +141,17 @@ BUILTIN_LIBRARY = {
 
 
 class ObjectEditor:
+    # {"責務": "オブジェクトエディターの窓・状態・画面部品を組み立てる",
+    #  "処理": "窓の大きさと最小サイズを設定し、状態変数を作ってからUIと一覧を描画する",
+    #  "引数": ["root: 編集窓にするTk root"],
+    #  "戻り値": []}
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("おばけの住処　オブジェクトエディター")
         self.root.geometry("1380x860")
-        self.root.minsize(1160, 720)
+        # 最小高さは768pxの画面の作業領域（約728px）に、タイトルバー約31pxを足した分へ収まる値にする（Issue #131）。
+        # 幅は変えない。高さが足りないぶんは ScrollFrame のスクロールで全ボタンへ届く。
+        self.root.minsize(1160, 680)
         ui_theme.apply(self.root)
 
         self.canvas_size = 32

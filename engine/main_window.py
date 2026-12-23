@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import tkinter as tk
 from concurrent.futures import Future
 from pathlib import Path
@@ -39,6 +40,13 @@ class MainWindow:
         self.root.bind("<Destroy>", self._cancel_launch_polls, add="+")
         self._build()
 
+    # {
+    #   "責務": "プロジェクト画面の部品（実行・編集・検証のボタン群）を組み立てる",
+    #   "処理": "マニフェストの種類と編集対象に応じてボタンを作り、編集ボタンは functools.partial で editor.id を束縛する",
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "エラー": "なし（部品の生成で例外が出た場合はそのまま送出する）"
+    # }
     def _build(self) -> None:
         self.root.title(f"{self.manifest.name} - エンジン")
         self.root.minsize(460, 300)
@@ -63,7 +71,7 @@ class MainWindow:
             ttk.Button(
                 frame,
                 text=editor.label,
-                command=lambda editor_id=editor.id: self._launch_editor(editor_id),
+                command=functools.partial(self._launch_editor, editor.id),
             ).pack(fill="x", pady=4)
         ttk.Separator(frame).pack(fill="x", pady=16)
         ttk.Button(frame, text="プロジェクトを検証", command=self._diagnose_project).pack(

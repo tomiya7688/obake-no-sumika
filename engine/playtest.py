@@ -6,6 +6,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,28 +86,36 @@ def _process_alive(pid: int) -> bool:
     return status != "Z"
 
 
+# {
+#   "責務": "指定PIDのプロセスを止める",
+#   "処理": "Windowsはtaskkillで木ごと強制終了する。他OSはSIGTERMを送り、止まらなければSIGKILLで強制終了する",
+#   "引数": {"pid": "止めるプロセスのID"},
+#   "戻り値": [],
+#   "エラー": "既に終了していたPIDは無視する"
+# }
 def _terminate(pid: int) -> None:
     """プロセスを止める。まず穏やかに終了を求め、止まらなければ強制終了する。"""
-    if os.name == "nt":
+    # SIGKILLはWindowsに存在しないため、POSIX側を else 分岐に入れて Windows の型検査から外す。
+    if sys.platform == "win32":
         subprocess.run(
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True,
             check=False,
             creationflags=NO_WINDOW,
         )
-        return
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return
-    deadline = time.monotonic() + TERMINATE_WAIT_SECONDS
-    while time.monotonic() < deadline and _process_alive(pid):
-        time.sleep(0.05)
-    if _process_alive(pid):
+    else:
         try:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             return
+        deadline = time.monotonic() + TERMINATE_WAIT_SECONDS
+        while time.monotonic() < deadline and _process_alive(pid):
+            time.sleep(0.05)
+        if _process_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                return
 
 
 class PlaytestService:
