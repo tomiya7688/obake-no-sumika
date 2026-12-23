@@ -47,6 +47,7 @@ def summary_text(diagnostics: Sequence[Diagnostic]) -> str:
 #     diagnostics: 診断の一覧
 #     manifest: 診断の対応先を調べるためのプロジェクト定義。省略時は対応なし
 #     open_editor: エディターIDを受け取って起動する関数（統合画面の既存の起動を渡す）。省略時は押せない
+#     launchable_ids: 起動できるエディターIDの集合。対応がこの集合に無い行は押せない。省略時は制限なし
 #   ]
 #   戻り値: []
 #   副作用: [
@@ -59,6 +60,7 @@ def show_diagnostics(
     diagnostics: Sequence[Diagnostic],
     manifest: ProjectManifest | None = None,
     open_editor: Callable[[str], None] | None = None,
+    launchable_ids: frozenset[str] | None = None,
 ) -> None:
     window = tk.Toplevel(parent)
     window.title(f"プロジェクトの診断 - {title}")
@@ -94,9 +96,15 @@ def show_diagnostics(
                     item.file,
                 ),
             )
-            editor_by_row[row] = (
-                editor_id_for_diagnostic(manifest, item) if manifest is not None else None
-            )
+            editor_id = editor_id_for_diagnostic(manifest, item) if manifest is not None else None
+            # 起動できないIDは対応なしとして扱い、ボタンを押せないようにする
+            if (
+                editor_id is not None
+                and launchable_ids is not None
+                and editor_id not in launchable_ids
+            ):
+                editor_id = None
+            editor_by_row[row] = editor_id
         table.pack(fill="both", expand=True)
         ttk.Label(
             frame,

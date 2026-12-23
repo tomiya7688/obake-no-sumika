@@ -218,7 +218,7 @@ class DiagnosticsOpenEditorButtonTests(unittest.TestCase):
     def tearDown(self):
         self.root.destroy()
 
-    def open_dialog(self, diagnostics, manifest, open_editor):
+    def open_dialog(self, diagnostics, manifest, open_editor, launchable_ids=None):
         """ダイアログを開き、ボタンの状態を読み、行を選び直してから閉じる。"""
         seen: dict[str, list[tuple[str, bool]]] = {"states": []}
 
@@ -243,7 +243,12 @@ class DiagnosticsOpenEditorButtonTests(unittest.TestCase):
 
         self.root.after(80, inspect)
         show_diagnostics(
-            self.root, "テスト", diagnostics, manifest=manifest, open_editor=open_editor
+            self.root,
+            "テスト",
+            diagnostics,
+            manifest=manifest,
+            open_editor=open_editor,
+            launchable_ids=launchable_ids,
         )
         return seen
 
@@ -264,5 +269,18 @@ class DiagnosticsOpenEditorButtonTests(unittest.TestCase):
         ]
         opened: list[str] = []
         seen = self.open_dialog(items, None, opened.append)
+        self.assertEqual(seen["states"], [("first", True), ("second", True)])
+        self.assertEqual(opened, [])
+
+    def test_button_is_disabled_for_an_editor_that_cannot_be_launched(self):
+        items = [
+            Diagnostic(ERROR, "event_tag_missing", "タグがありません", "events.json"),
+            Diagnostic(ERROR, "manifest_invalid", "読めません", "engine_project.json"),
+        ]
+        opened: list[str] = []
+        # 対応するエディターの ID（conversation_event）が起動できない集合にあるので、押せない
+        seen = self.open_dialog(
+            items, self.manifest, opened.append, launchable_ids=frozenset({"character"})
+        )
         self.assertEqual(seen["states"], [("first", True), ("second", True)])
         self.assertEqual(opened, [])

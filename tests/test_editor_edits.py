@@ -93,6 +93,10 @@ class DiagnosticEditorMatchTests(unittest.TestCase):
         self.assertIsNone(self.match("", code="x"))
         self.assertIsNone(self.match("assets/missing.png", code="x"))
 
+    def test_manifest_invalid_has_no_editor_even_when_its_file_is_edited(self):
+        # 読めないマニフェストは、エディターで直せる内容ではないので、編集対象のファイルでも対応なし
+        self.assertIsNone(self.match("events.json", code="manifest_invalid"))
+
     def test_the_match_uses_the_manifest_content_not_the_file_name_alone(self):
         # 同じ名前でも、プロジェクトルートの外にある場合は一致させない
         self.assertIsNone(self.match("../events.json", code="x"))

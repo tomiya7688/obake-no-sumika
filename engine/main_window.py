@@ -92,7 +92,9 @@ class MainWindow:
     #   ]
     #   処理: [
     #     1: 診断を実行する（ファイルは書き換えない）
-    #     2: 状態表示に件数を出し、診断の一覧を開く
+    #     2: 対応するエディターを今の engine_project.json で調べるため、定義を読み直す（失敗時は起動時の定義）
+    #     3: 起動時の定義に含まれるIDだけを起動できるものとして、診断のウィンドウへ渡す
+    #     4: 状態表示に件数を出し、診断の一覧を開く
     #   ]
     #   引数: []
     #   戻り値: []
@@ -104,15 +106,45 @@ class MainWindow:
         diagnostics = diagnose_project(self.manifest.root / "engine_project.json")
         has_error = any(item.severity == ERROR for item in diagnostics)
         self.status.set(f"診断: {summary_text(diagnostics)}")
+        diagnosis_manifest = self._reload_manifest_for_diagnosis()
+        # ランチャーは起動時の定義でエディターを起動するため、起動できるのは起動時にもあるIDだけ
+        startup_ids = {editor.id for editor in self.manifest.editors}
+        launchable_ids = frozenset(
+            editor.id for editor in diagnosis_manifest.editors if editor.id in startup_ids
+        )
         show_diagnostics(
             self.root,
             self.manifest.name,
             diagnostics,
-            manifest=self.manifest,
+            manifest=diagnosis_manifest,
             open_editor=self._launch_editor,
+            launchable_ids=launchable_ids,
         )
         if has_error:
             self.status.set(f"診断: {summary_text(diagnostics)}（起動前に直してください）")
+
+    # {
+    #   責務: [
+    #     _reload_manifest_for_diagnosis: 診断の対応付けに使う、今の engine_project.json の定義を返す
+    #   ]
+    #   処理: [
+    #     1: engine_project.json を読み直す
+    #     2: 読めない・不正な場合は、画面を落とさず起動時の定義を返す
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     manifest: 読み直した定義、または読み直せなかった時は起動時の定義
+    #   ]
+    #   副作用: [
+    #     なし（ファイルは書き換えない）
+    #   ]
+    # }
+    def _reload_manifest_for_diagnosis(self) -> ProjectManifest:
+        try:
+            return load_project_manifest(self.manifest.root / "engine_project.json")
+        except Exception:
+            # 壊れた定義で画面を落とさない。対応は起動時の定義で調べる
+            return self.manifest
 
     def _launch_game(self) -> None:
         self._run("ゲーム", self.launcher.launch_game)
