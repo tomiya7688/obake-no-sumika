@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
@@ -20,6 +21,14 @@ import object_editor
 from engine.scroll_frame import ScrollFrame
 
 LIBRARY_BUTTON = "選択した画像を住処に挿入"
+# 768pxの画面の作業領域（約728px）とタイトルバー（約31px）。
+WORK_AREA_HEIGHT_PX = 728
+TITLE_BAR_PX = 31
+
+
+# {"責務": "テスト用の擬似マウスホイールイベントを作る", "処理": "与えた属性を持つ SimpleNamespace を tk.Event として扱う型に変換する", "引数": ["fields: widget・delta・state・num などのイベント属性"], "戻り値": ["ScrollFrame._on_wheel に渡せる擬似イベント"]}
+def wheel_event(**fields: object) -> "tk.Event[tk.Misc]":
+    return cast("tk.Event[tk.Misc]", SimpleNamespace(**fields))
 
 
 def find_button(widget: tk.Misc, text: str):
@@ -79,6 +88,12 @@ class ObjectEditorScrollTests(unittest.TestCase):
                     return True
         return False
 
+    # {"責務": "最小高さが768px画面の作業領域に収まることを確認する", "処理": "最小高さにタイトルバー分を足し、作業領域の高さ以下か調べる", "引数": [], "戻り値": []}
+    def test_minimum_height_fits_a_768_pixel_screen(self) -> None:
+        _, min_height = self.root.minsize()
+        self.assertLessEqual(min_height + TITLE_BAR_PX, WORK_AREA_HEIGHT_PX)
+
+    # {"責務": "全操作ボタンが最小サイズで届くことを確認する", "処理": "最小サイズなどの複数の大きさでボタンをスクロールして表示できるか調べる", "引数": [], "戻り値": []}
     def test_every_button_is_reachable_at_the_minimum_size(self) -> None:
         min_width, min_height = self.root.minsize()
         for width, height in ((1380, 860), (min_width, min_height), (min_width, 400)):
@@ -113,11 +128,12 @@ class ObjectEditorScrollTests(unittest.TestCase):
         self.resize(width, height)
         self.assertFalse(self.area.hscrollbar_visible)
 
+    # {"責務": "Shift+ホイールで横へ送れることを確認する", "処理": "横に余白がある窓で横方向のホイールイベントを流し、横だけ動くか調べる", "引数": [], "戻り値": []}
     def test_shift_wheel_scrolls_sideways(self) -> None:
         width, height = self.roomy_size()
         self.resize(width - 300, height)
         canvas = self.area.canvas
-        event = SimpleNamespace(widget=self.area.body, delta=-120, state=0x1, num=0)
+        event = wheel_event(widget=self.area.body, delta=-120, state=0x1, num=0)
         self.area._on_wheel(event)
         self.root.update()
         self.assertGreater(canvas.xview()[0], 0)
@@ -139,12 +155,14 @@ class ObjectEditorScrollTests(unittest.TestCase):
         self.resize(width, height)
         self.assertFalse(self.area.scrollbar_visible)
 
+    # {"責務": "ホイールがパネルだけを動かし、一覧やCtrl+ホイールは動かさないことを確認する", "処理": "対象別にホイールイベントを流して縦スクロール位置の変化を比べる", "引数": [], "戻り値": []}
     def test_wheel_scrolls_the_panels_but_not_lists_or_ctrl_zoom(self) -> None:
         self.resize(1160, 400)
         canvas = self.area.canvas
 
+        # {"責務": "テスト用の1回分のホイール操作を行う", "処理": "擬似イベントを作って _on_wheel に渡し、描画を更新する", "引数": ["widget: 発生元", "delta: 回転量", "state: 修飾キー", "num: X11のボタン番号"], "戻り値": []}
         def wheel(widget, delta=0, state=0, num=0):
-            self.area._on_wheel(SimpleNamespace(widget=widget, delta=delta, state=state, num=num))
+            self.area._on_wheel(wheel_event(widget=widget, delta=delta, state=state, num=num))
             self.root.update()
 
         body = self.editor.scroll_area.body
@@ -162,6 +180,7 @@ class ObjectEditorScrollTests(unittest.TestCase):
         wheel(body, num=4)  # X11: button 4 is wheel up
         self.assertEqual(canvas.yview()[0], 0.0)
 
+    # {"責務": "ホイールの束縛が自分の窓だけに限られ、破棄後は無視されることを確認する", "処理": "別窓の束縛を調べ、破棄済みの窓へイベントを流して例外が出ないか確かめる", "引数": [], "戻り値": []}
     def test_the_wheel_is_bound_to_its_own_window_only(self) -> None:
         # Not bind_all: a second window must not have our handler, and a frame
         # that has been destroyed must ignore wheel events that still arrive.
@@ -171,7 +190,7 @@ class ObjectEditorScrollTests(unittest.TestCase):
         self.assertNotEqual(self.root.bind("<MouseWheel>"), "")
         self.resize(1160, 400)
         gone = self.editor.scroll_area
-        event = SimpleNamespace(widget=gone.body, delta=-120, state=0, num=0)
+        event = wheel_event(widget=gone.body, delta=-120, state=0, num=0)
         gone.destroy()
         gone._on_wheel(event)  # must not raise
 
