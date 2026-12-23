@@ -29,6 +29,26 @@ PREVIEW_SIZE = (480, round(480 * ROOM.height / ROOM.width))
 Size = tuple[int, int]
 
 
+# {"責務": "JSONから読んだ値を整数として取り出す",
+#  "処理": "int・float・str だけを int に変換し、それ以外は TypeError にする",
+#  "引数": ["value: 読み取る値"],
+#  "戻り値": ["変換した整数"]}
+def _as_int(value: object) -> int:
+    if isinstance(value, (int, float, str)):
+        return int(value)
+    raise TypeError(f"expected a number, got {type(value).__name__}")
+
+
+# {"責務": "JSONから読んだ値を画像パスの文字列として取り出す",
+#  "処理": "文字列だけを通し、それ以外は TypeError にする",
+#  "引数": ["value: 読み取る値"],
+#  "戻り値": ["文字列"]}
+def _as_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    raise TypeError(f"expected text, got {type(value).__name__}")
+
+
 def preview_scale(
     game_size: Size | None = None, preview_size: Size | None = None
 ) -> tuple[float, float]:
@@ -214,6 +234,10 @@ class ObjectEditor:
         draw.rectangle((226, 211, 282, 218), fill="#1d5664")
         return image
 
+    # {"責務": "編集画面の部品を作って配置する",
+    #  "処理": "キャンバスサイズ・表示倍率・ブラシサイズの選択肢を文字列にしてコンボボックスへ渡す",
+    #  "引数": [],
+    #  "戻り値": []}
     def build_ui(self) -> None:
         # Pack the status bar before the panels so it keeps its row when the
         # window is shorter than the panels (Issue #128).
@@ -279,7 +303,7 @@ class ObjectEditor:
         ttk.Combobox(
             tools,
             textvariable=self.size_var,
-            values=CANVAS_SIZES,
+            values=tuple(str(size) for size in CANVAS_SIZES),
             width=8,
             state="readonly",
         ).grid(row=1, column=0, sticky="ew", pady=(2, 4))
@@ -291,7 +315,7 @@ class ObjectEditor:
         zoom_box = ttk.Combobox(
             tools,
             textvariable=self.zoom_var,
-            values=(50, 100, 150, 200, 300, 400),
+            values=("50", "100", "150", "200", "300", "400"),
             width=8,
             state="readonly",
         )
@@ -309,7 +333,11 @@ class ObjectEditor:
 
         ttk.Label(tools, text="Brush size (cells)").grid(row=7, column=1, sticky="w", padx=(12, 0))
         ttk.Combobox(
-            tools, textvariable=self.brush_size_var, values=(1, 3, 5), width=5, state="readonly"
+            tools,
+            textvariable=self.brush_size_var,
+            values=("1", "3", "5"),
+            width=5,
+            state="readonly",
         ).grid(row=7, column=2, sticky="w")
 
         self.color_button = tk.Button(
@@ -738,15 +766,19 @@ class ObjectEditor:
             return None
         return self.source_image().resize((EXPORT_SIZE, EXPORT_SIZE), Image.Resampling.NEAREST)
 
+    # {"責務": "配置物を重ねたプレビュー画像を描き直す",
+    #  "処理": "配置物を1件ずつ描き、読めないものは飛ばし、下書きがあれば最後に重ねる",
+    #  "引数": ["_args: Tkが渡す未使用の引数"],
+    #  "戻り値": []}
     def redraw_preview(self, *_args) -> None:
         composite = self.preview_base.copy()
         selected = self.selected_placement
         for index, item in enumerate(self.placements):
             try:
-                image_path = PROJECT_DIR / item["image"]
+                image_path = PROJECT_DIR / _as_text(item["image"])
                 source = Image.open(image_path).convert("RGBA")
                 x, y, width, height = preview_rect(
-                    int(item["x"]), int(item["y"]), int(item["width"]), source.size
+                    _as_int(item["x"]), _as_int(item["y"]), _as_int(item["width"]), source.size
                 )
                 sprite = source.resize((width, height), Image.Resampling.LANCZOS)
                 if not bool(item.get("visible", True)):
@@ -779,19 +811,27 @@ class ObjectEditor:
         self.preview_canvas.delete("all")
         self.preview_canvas.create_image(0, 0, image=self.preview_photo, anchor="nw")
 
+    # {"責務": "プレビュー上の点が配置物の枠内にあるかを判定する",
+    #  "処理": "画像サイズから枠を求めて範囲を確かめ、画像や値が読めなければ枠外とする",
+    #  "引数": ["index: 配置物の番号", "preview_x: プレビュー上のX", "preview_y: プレビュー上のY"],
+    #  "戻り値": ["枠内ならTrue、それ以外はFalse"]}
     def placement_contains(self, index: int, preview_x: int, preview_y: int) -> bool:
         """Whether a preview pixel lies inside the box the placement is drawn in."""
         item = self.placements[index]
         try:
-            with Image.open(PROJECT_DIR / item["image"]) as source:
+            with Image.open(PROJECT_DIR / _as_text(item["image"])) as source:
                 source_size = source.size
             left, top, width, height = preview_rect(
-                int(item["x"]), int(item["y"]), int(item["width"]), source_size
+                _as_int(item["x"]), _as_int(item["y"]), _as_int(item["width"]), source_size
             )
             return left <= preview_x < left + width and top <= preview_y < top + height
         except (KeyError, OSError, TypeError, ValueError, ZeroDivisionError):
             return False
 
+    # {"責務": "プレビュー上のマウス押下で配置物を選び、ドラッグの準備をする",
+    #  "処理": "最前面から枠内の配置物を探し、見つかれば選択してドラッグのずれを記録する",
+    #  "引数": ["event: Tkのマウスイベント"],
+    #  "戻り値": []}
     def preview_press(self, event: tk.Event) -> None:
         game_x, game_y = preview_to_game(event.x, event.y)
         hit = next(
@@ -805,7 +845,7 @@ class ObjectEditor:
         if hit is not None:
             self.selected_placement = hit
             item = self.placements[hit]
-            self.drag_offset = (int(item["x"]) - game_x, int(item["y"]) - game_y)
+            self.drag_offset = (_as_int(item["x"]) - game_x, _as_int(item["y"]) - game_y)
             self.dragging_placement = True
             self.placement_list.selection_clear(0, "end")
             self.placement_list.selection_set(hit)
@@ -975,6 +1015,10 @@ class ObjectEditor:
             return None
         return self.library_paths[int(selection[0])]
 
+    # {"責務": "選んだライブラリの画像を配置物として追加する",
+    #  "処理": "既存の例があれば幅と表示状態を引き継ぎ、なければ組み込みの幅を使う",
+    #  "引数": [],
+    #  "戻り値": []}
     def insert_library_object(self) -> None:
         image_path = self.selected_library_path()
         if image_path is None:
@@ -994,7 +1038,7 @@ class ObjectEditor:
             "image": relative,
             "x": self.x_var.get(),
             "y": self.y_var.get(),
-            "width": int(example.get("width", builtin_width)) if example else builtin_width,
+            "width": _as_int(example.get("width", builtin_width)) if example else builtin_width,
             "visible": bool(example.get("visible", True)) if example else True,
         }
         if example and example.get("tag"):
@@ -1035,13 +1079,17 @@ class ObjectEditor:
         self.selected_placement = int(selection[0])
         self.apply_selected_placement()
 
+    # {"責務": "選択中の配置物の値を入力欄へ反映する",
+    #  "処理": "座標・幅・タグを整数または文字列にして各入力欄へ設定する",
+    #  "引数": [],
+    #  "戻り値": []}
     def apply_selected_placement(self) -> None:
         if self.selected_placement is None:
             return
         item = self.placements[self.selected_placement]
-        self.x_var.set(int(item.get("x", 480)))
-        self.y_var.set(int(item.get("y", 330)))
-        self.width_var.set(int(item.get("width", 64)))
+        self.x_var.set(_as_int(item.get("x", 480)))
+        self.y_var.set(_as_int(item.get("y", 330)))
+        self.width_var.set(_as_int(item.get("width", 64)))
         self.tag_var.set(str(item.get("tag", "")))
         self.visible_var.set(bool(item.get("visible", True)))
         self.width_label.configure(text=f"{self.width_var.get()} px")

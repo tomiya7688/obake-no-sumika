@@ -158,9 +158,15 @@ class CharacterRepository:
             )
         return tuple(weights)
 
+    # {"責務": "設定値を範囲内の整数として読み取る",
+    #  "処理": "bool と int/float/str 以外を拒否し、整数に変換して範囲を確かめる",
+    #  "引数": ["value: JSONから読んだ値", "label: エラー表示の項目名", "minimum: 下限", "maximum: 上限"],
+    #  "戻り値": ["範囲内の整数。不正なら ValueError"]}
     @staticmethod
     def _integer(value: object, label: str, minimum: int, maximum: int) -> int:
         if isinstance(value, bool):
+            raise ValueError(f"{label} must be an integer")
+        if not isinstance(value, (int, float, str)):
             raise ValueError(f"{label} must be an integer")
         try:
             number = int(value)
@@ -170,9 +176,15 @@ class CharacterRepository:
             raise ValueError(f"{label} must be between {minimum} and {maximum}")
         return number
 
+    # {"責務": "設定値を範囲内の数値として読み取る",
+    #  "処理": "bool と int/float/str 以外を拒否し、実数に変換して範囲を確かめる",
+    #  "引数": ["value: JSONから読んだ値", "label: エラー表示の項目名", "minimum: 下限", "maximum: 上限"],
+    #  "戻り値": ["範囲内の実数。不正なら ValueError"]}
     @staticmethod
     def _number(value: object, label: str, minimum: float, maximum: float) -> float:
         if isinstance(value, bool):
+            raise ValueError(f"{label} must be a number")
+        if not isinstance(value, (int, float, str)):
             raise ValueError(f"{label} must be a number")
         try:
             number = float(value)

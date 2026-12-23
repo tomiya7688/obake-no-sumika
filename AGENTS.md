@@ -58,6 +58,7 @@ AntigravityとGrokは、指定された対象・必要な周辺ファイルの�
 ## Verification
 
 プロジェクトの `.venv` を使い、対象テストの後に全体評価を行う。Godot実行ファイルを設定して `scripts/evaluate_project.py --require-godot --frames 900` とWork CIの成功を確認する。静的検査・自動実行・描画・実GUI操作・CIの証拠を区別し、未確認を明記する。
+GDScriptのコメント検査: [品質ゲート](tools/quality/README.md)
 
 UIや描画を変えた場合は、最後に `run_game.bat` と該当エディタを実画面で確認する。GodotのUI・描画変更ではGodot側の該当画面も確認する。headlessテストやスクリーンショットだけを実GUI操作の確認として扱わない。
 

@@ -70,6 +70,27 @@ CONVERSATION_REPOSITORY = ConversationRepository(
 )
 
 
+# {"責務": "JSONから読んだ値を整数として取り出す",
+#  "処理": "int・float・str だけを int に変換し、それ以外は TypeError にする",
+#  "引数": ["value: 読み取る値"],
+#  "戻り値": ["変換した整数"]}
+def _as_int(value: object) -> int:
+    if isinstance(value, (int, float, str)):
+        return int(value)
+    raise TypeError(f"expected a number, got {type(value).__name__}")
+
+
+# {"責務": "会話1件の手順一覧を、編集で書き換えられる同じリストとして取り出す",
+#  "処理": "steps が list であることを確かめ、コピーせずにそのリストを返す",
+#  "引数": ["conversation: 会話1件の辞書"],
+#  "戻り値": ["手順のリスト（元のリストそのもの）"]}
+def _steps_of(conversation: dict[str, object]) -> list[dict[str, str]]:
+    steps = conversation["steps"]
+    if not isinstance(steps, list):
+        raise TypeError("steps must be a list")
+    return steps
+
+
 class ConversationEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -257,23 +278,32 @@ class ConversationEditor:
             self.current_step = None
             self.step_list.delete(0, "end")
 
+    # {"責務": "選んだ会話の重みと手順一覧を画面へ表示する",
+    #  "処理": "重みを入力欄へ入れ、手順一覧を作り直し、選択位置の手順を表示する",
+    #  "引数": ["index: 会話の番号", "selected_step: 選ぶ手順の番号"],
+    #  "戻り値": []}
     def show_conversation(self, index: int, selected_step: int = 0) -> None:
         self.current_conversation = index
         self.loading_fields = True
-        self.weight_var.set(int(self.data[index].get("weight", 1)))
+        self.weight_var.set(_as_int(self.data[index].get("weight", 1)))
         self.loading_fields = False
         self.step_list.delete(0, "end")
-        for step in self.data[index]["steps"]:
+        steps = _steps_of(self.data[index])
+        for step in steps:
             self.step_list.insert("end", self.step_label(step))
-        if self.data[index]["steps"]:
-            selected_step = max(0, min(selected_step, len(self.data[index]["steps"]) - 1))
+        if steps:
+            selected_step = max(0, min(selected_step, len(steps) - 1))
             self.step_list.selection_set(selected_step)
             self.show_step(selected_step)
 
+    # {"責務": "選んだ手順の内容を入力欄へ表示する",
+    #  "処理": "手順の種類・話者・本文・対象・イベントを各入力欄へ設定する",
+    #  "引数": ["index: 手順の番号"],
+    #  "戻り値": []}
     def show_step(self, index: int) -> None:
         if self.current_conversation is None:
             return
-        step = self.data[self.current_conversation]["steps"][index]
+        step = _steps_of(self.data[self.current_conversation])[index]
         self.current_step = index
         self.loading_fields = True
         self.step_type_var.set(STEP_LABELS[step["type"]])
@@ -311,10 +341,16 @@ class ConversationEditor:
             return {"type": kind, "actor": actor, "tag": self.tag_var.get().strip()}
         return {"type": "event", "event": EVENT_VALUES.get(self.event_var.get(), DEFAULT_EVENT)}
 
+    # {"責務": "入力欄の内容を、選んでいる手順へ書き戻す",
+    #  "処理": "表示の更新中や選択がない時は何もせず、それ以外は手順のリストの同じ位置を置き換える",
+    #  "引数": [],
+    #  "戻り値": []}
     def commit_step(self) -> None:
         if self.loading_fields or self.current_conversation is None or self.current_step is None:
             return
-        self.data[self.current_conversation]["steps"][self.current_step] = self.build_current_step()
+        _steps_of(self.data[self.current_conversation])[self.current_step] = (
+            self.build_current_step()
+        )
 
     def select_conversation(self, _event: object = None) -> None:
         selection = self.conversation_list.curselection()
@@ -338,11 +374,15 @@ class ConversationEditor:
         self.update_field_states()
         self.on_edit()
 
+    # {"責務": "入力欄の変更を手順と一覧の表示へ反映する",
+    #  "処理": "手順を書き戻し、その手順と会話の一覧の表示を更新して未保存の印を出す",
+    #  "引数": ["_event: Tkのイベント（未使用）"],
+    #  "戻り値": []}
     def on_edit(self, _event: object = None) -> None:
         if self.loading_fields or self.current_conversation is None or self.current_step is None:
             return
         self.commit_step()
-        step = self.data[self.current_conversation]["steps"][self.current_step]
+        step = _steps_of(self.data[self.current_conversation])[self.current_step]
         self.step_list.delete(self.current_step)
         self.step_list.insert(self.current_step, self.step_label(step))
         self.step_list.selection_set(self.current_step)
@@ -408,20 +448,28 @@ class ConversationEditor:
         self.refresh_conversations(destination)
         self.status_var.set("未保存の変更があります")
 
+    # {"責務": "選んでいる会話に、言葉の手順を1件追加する",
+    #  "処理": "選択中の次の位置に台詞を挿入し、その位置を表示する",
+    #  "引数": [],
+    #  "戻り値": []}
     def add_step(self) -> None:
         if self.current_conversation is None:
             return
         self.commit_step()
-        steps = self.data[self.current_conversation]["steps"]
+        steps = _steps_of(self.data[self.current_conversation])
         insert_at = len(steps) if self.current_step is None else self.current_step + 1
         steps.insert(insert_at, {"type": "say", "speaker": DEFAULT_SPEAKER, "text": "つづき"})
         self.show_conversation(self.current_conversation, insert_at)
         self.status_var.set("未保存の変更があります")
 
+    # {"責務": "選んでいる手順を削除する",
+    #  "処理": "手順が1件だけの時は案内を出して削除せず、それ以外は削除して近い位置を表示する",
+    #  "引数": [],
+    #  "戻り値": []}
     def delete_step(self) -> None:
         if self.current_conversation is None or self.current_step is None:
             return
-        steps = self.data[self.current_conversation]["steps"]
+        steps = _steps_of(self.data[self.current_conversation])
         if len(steps) <= 1:
             messagebox.showinfo("削除できません", "会話には手順を1つ以上残してください。")
             return
@@ -430,11 +478,15 @@ class ConversationEditor:
         self.show_conversation(self.current_conversation, min(index, len(steps) - 1))
         self.status_var.set("未保存の変更があります")
 
+    # {"責務": "選んでいる手順を前後へ入れ替える",
+    #  "処理": "移動先が範囲内なら2件を入れ替えて表示し直す",
+    #  "引数": ["amount: 移動量（-1は前、1は後）"],
+    #  "戻り値": []}
     def move_step(self, amount: int) -> None:
         if self.current_conversation is None or self.current_step is None:
             return
         self.commit_step()
-        steps = self.data[self.current_conversation]["steps"]
+        steps = _steps_of(self.data[self.current_conversation])
         destination = self.current_step + amount
         if not 0 <= destination < len(steps):
             return
