@@ -38,9 +38,16 @@ CHECKER_DARK = "#262c38"
 GRID_LINE = "#50545a"
 
 
+# {
+#   "責務": "ルートと以後に作る部品へ暗い配色を適用する",
+#   "処理": "rootの背景色を設定し、Tkの既定値とttkのクラス別スタイルを組み立てる",
+#   "引数": {"root": "配色を適用する親ウィジェット"},
+#   "戻り値": "適用に使ったttk.Style"
+# }
 def apply(root: tk.Misc) -> ttk.Style:
     """Give ``root`` and every widget created after this call the dark look."""
-    root.configure(background=BACKGROUND)
+    # Misc.configure は型上 background を受けないため、同じ処理の __setitem__ を使う。
+    root["background"] = BACKGROUND
     _set_tk_defaults(root)
     style = ttk.Style(root)
     # "clam" draws every part itself, so it honours colours on Windows too.

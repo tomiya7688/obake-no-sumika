@@ -112,10 +112,21 @@ class ProcessLauncher:
                 python = console_python
         return self._launch_command([str(python), str(script)], script.stem)
 
+    # {
+    #   "責務": "子プロセスを起動し、出力をログファイルへ流す",
+    #   "処理": "ログ用の一時ファイルを作り、標準出力とエラーをそれへ向けてPopenする。Windowsだけコンソール窓を出さない",
+    #   "引数": {"command": "実行するコマンドと引数", "log_prefix": "ログファイル名の接頭辞"},
+    #   "戻り値": "起動したプロセスとログのパスを持つLaunchedProcess",
+    #   "エラー": "ログ先の作成や起動に失敗した場合はOSErrorを送出する"
+    # }
     def _launch_command(self, command: list[str], log_prefix: str) -> LaunchedProcess:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        # Windowsだけ CREATE_NO_WINDOW を付ける。他のOSには存在しないため if 分岐の中で参照する。
+        creationflags = 0
+        if sys.platform == "win32":
+            creationflags = subprocess.CREATE_NO_WINDOW
         with tempfile.NamedTemporaryFile(
             mode="wb", dir=self.log_dir, prefix=f"{log_prefix}-", suffix=".log", delete=False
         ) as log:
@@ -126,7 +137,7 @@ class ProcessLauncher:
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
                 env=env,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=creationflags,
             )
             log_path = Path(log.name)
         # Popen duplicated/inherited the file handle. The parent need not keep

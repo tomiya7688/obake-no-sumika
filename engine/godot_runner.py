@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,8 +45,19 @@ def resolve_godot(executable: Path | None = None) -> Path:
     raise FileNotFoundError("Godot 4 not found; set GODOT_BIN or pass --godot-bin")
 
 
+# {
+#   "責務": "Godot 4の実行ファイルを起動前に検査し、非対応や失敗なら例外にする",
+#   "処理": "--version を10秒以内に実行し、終了コードと版番号の形式を確かめる。Windowsだけコンソール窓を出さない",
+#   "引数": {"executable": "検査するGodot実行ファイルのパス"},
+#   "戻り値": [],
+#   "エラー": "起動失敗・タイムアウト・終了コード非0・版番号不一致でRuntimeError"
+# }
 def verify_godot(executable: Path) -> None:
     """Reject unsupported versions or failed probes before starting the game."""
+    # Windowsだけ CREATE_NO_WINDOW を付ける。他のOSには存在しないため if 分岐の中で参照する。
+    creationflags = 0
+    if sys.platform == "win32":
+        creationflags = subprocess.CREATE_NO_WINDOW
     try:
         probe = subprocess.run(
             [str(executable), "--version"],
@@ -55,7 +67,7 @@ def verify_godot(executable: Path) -> None:
             errors="replace",
             timeout=10,
             check=False,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            creationflags=creationflags,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Godot version check timed out after 10 seconds") from exc
