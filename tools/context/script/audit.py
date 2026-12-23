@@ -8,6 +8,7 @@ import subprocess
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any
 
 # Resolve from this file, not the caller's working directory, before local imports.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -17,9 +18,21 @@ from tools.context.script.select_files import MAPPING_PATH, load_mapping, normal
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
+# {
+#   "責務": { "audit_mapping": "責任分担マップの参照切れ・未使用パターン・未対応ファイルを検査する" },
+#   "処理": ["追跡ファイルを正規化する", "各規則のパターンと参照先（context・related・tests）を検査する", "対象範囲の未対応ファイルを集める"],
+#   "引数": {
+#     "root": "リポジトリのルート",
+#     "tracked": "git管理下のファイル一覧",
+#     "rules": "規則の一覧",
+#     "scopes": "報告対象に絞るパス（空なら全体）"
+#   },
+#   "戻り値": { "report": "集計・エラー・未使用パターン・未対応ファイルを持つdict" },
+#   "副作用": { "ファイルシステム": "参照先の存在確認のみ（変更なし）" }
+# }
 def audit_mapping(
-    root: Path, tracked: list[str], rules: list[dict[str, object]], scopes: tuple[str, ...] = ()
-) -> dict[str, object]:
+    root: Path, tracked: list[str], rules: list[dict[str, Any]], scopes: tuple[str, ...] = ()
+) -> dict[str, Any]:
     root = root.resolve()
     tracked = sorted(set(normalize_path(path) for path in tracked))
     scopes = tuple(normalize_path(scope.rstrip("/\\")) for scope in scopes)

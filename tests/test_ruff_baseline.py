@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from tools.quality.script.check_ruff import (
@@ -54,10 +55,21 @@ class RuffBaselineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(set(), set(), 0)
 
+    # {
+    #   "責務": {
+    #     "test_bad_schema_paths_locations_codes_and_duplicates_are_rejected": "不正なパス・場所・コード・重複を持つベースラインが拒否されることを検証する"
+    #   },
+    #   "処理": [
+    #     "不正な値を1件ずつ入れて load_baseline を呼ぶ",
+    #     "ValueError になることを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_bad_schema_paths_locations_codes_and_duplicates_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "baseline.json"
-            mutations = [
+            mutations: list[dict[str, Any]] = [
                 {"schema_version": True},
                 {"tracking_issue": 0},
                 {"recorded_with": ""},

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__" and not __package__:
@@ -21,7 +22,23 @@ GODOT = find_test_godot()
 CASES_PATH = ROOT / "spec/map/background_palette_cases.json"
 
 
-def document_for(suite: dict, case: dict) -> object:
+# {
+#   "責務": {
+#     "document_for": "共有ケースから検証用の文書（JSON の値）を作る"
+#   },
+#   "処理": [
+#     "document があればその複製を返す",
+#     "なければ基本定義を複製して set と remove を適用する"
+#   ],
+#   "引数": {
+#     "suite": "共有テストスイート",
+#     "case": "1件のケース"
+#   },
+#   "戻り値": {
+#     "document": "検証用の文書（任意の JSON 値）"
+#   }
+# }
+def document_for(suite: dict, case: dict) -> Any:
     if "document" in case:
         return copy.deepcopy(case["document"])
     result = copy.deepcopy(suite["base_definition"])
@@ -34,7 +51,24 @@ def document_for(suite: dict, case: dict) -> object:
     return result
 
 
-def parent_for(document: dict, path: str) -> tuple[object, str | int]:
+# {
+#   "責務": {
+#     "parent_for": "パスの親要素と最後のキーを求める"
+#   },
+#   "処理": [
+#     "ドット区切りのパスを辿る",
+#     "リストならキーを整数に変換する"
+#   ],
+#   "引数": {
+#     "document": "辿る対象（任意の JSON 値）",
+#     "path": "ドット区切りのパス"
+#   },
+#   "戻り値": {
+#     "parent": "親要素",
+#     "key": "最後のキー（リストなら整数）"
+#   }
+# }
+def parent_for(document: Any, path: str) -> tuple[Any, str | int]:
     parts = path.split(".")
     current = document
     for part in parts[:-1]:
@@ -57,6 +91,17 @@ def room_for(suite: dict, background: object) -> dict:
 
 
 class PortablePaletteContractTests(unittest.TestCase):
+    # {
+    #   "責務": {
+    #     "test_shared_cases_against_python_repository": "共有テストケースを Python 実装の RoomRepository に当てて結果を比べる"
+    #   },
+    #   "処理": [
+    #     "ケースごとに文書を作る",
+    #     "読み込み結果、または拒否されることを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_shared_cases_against_python_repository(self) -> None:
         suite = json.loads(CASES_PATH.read_text(encoding="utf-8"))
         self.assertEqual(suite["schema_version"], 1)

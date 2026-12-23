@@ -17,6 +17,12 @@ from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
 from engine.project_creator import ProjectCreator
 
+# Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
+if sys.platform == "win32":
+    CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    CREATE_NO_WINDOW = 0
+
 
 class GodotProcessLauncherTests(unittest.TestCase):
     def setUp(self):
@@ -29,6 +35,17 @@ class GodotProcessLauncherTests(unittest.TestCase):
         self.executable = self.root / "Godot with spaces.exe"
         self.executable.touch()
 
+    # {
+    #   "責務": {
+    #     "test_shared_preparation_returns_child_without_waiting": "共有の準備が子プロセスを返し、待たないことを検証する"
+    #   },
+    #   "処理": [
+    #     "Popen の引数を記録する",
+    #     "creationflags と戻り値を確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_shared_preparation_returns_child_without_waiting(self):
         command = (
             str(self.executable),
@@ -65,9 +82,7 @@ class GodotProcessLauncherTests(unittest.TestCase):
         self.assertEqual(kwargs["cwd"], self.manifest.root)
         self.assertEqual(kwargs["stderr"], subprocess.STDOUT)
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
-        self.assertEqual(
-            kwargs["creationflags"], subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        )
+        self.assertEqual(kwargs["creationflags"], CREATE_NO_WINDOW)
         self.assertTrue(kwargs["stdout"].closed)
         self.assertEqual(child.log_path.parent, self.manifest.root / "tmp" / "launch_logs")
         self.assertTrue(child.log_path.name.startswith("godot-"))
