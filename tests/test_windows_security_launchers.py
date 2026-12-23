@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -13,6 +14,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tools.context.script.select_files import load_mapping, select_files
+
+# Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
+if sys.platform == "win32":
+    CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    CREATE_NO_WINDOW = 0
+
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHERS = {
@@ -109,8 +117,23 @@ class LauncherContractTests(unittest.TestCase):
             self.assertEqual(result["unmapped_files"], [])
 
 
+# {
+#   "責務": { "WindowsLauncherTests": "Windows の CMD 経由ランチャーを実機の一時フォルダで検証する" },
+#   "フィールド": {
+#     "workspace": "一時フォルダ（クラス全体で共有）",
+#     "base": "一時フォルダのパス",
+#     "template": "テンプレートの venv の場所",
+#     "other_cwd": "ランチャーを起動する無関係の作業フォルダ"
+#   }
+# }
 @unittest.skipUnless(os.name == "nt", "Windows CMD integration; static contract runs everywhere")
 class WindowsLauncherTests(unittest.TestCase):
+    # setUpClass で設定する共有フィクスチャの型
+    workspace: tempfile.TemporaryDirectory[str]
+    base: Path
+    template: Path
+    other_cwd: Path
+
     @classmethod
     def setUpClass(cls) -> None:
         scratch = ROOT / "tmp" / "launcher-security"
@@ -123,6 +146,13 @@ class WindowsLauncherTests(unittest.TestCase):
         cls.other_cwd = cls.base / "unrelated"
         cls.other_cwd.mkdir()
 
+    # {
+    #   "責務": { "cleanup_workspace": "一時フォルダを削除し、Windowsのウイルス対策などによる一時的なロックを再試行で吸収する" },
+    #   "処理": ["削除先が専用の scratch 配下か検証する", "cleanup を最大20回まで試す", "一時的なロックエラー以外は送出する"],
+    #   "引数": { "workspace": "削除対象の一時フォルダ" },
+    #   "戻り値": [],
+    #   "エラー": { "ValueError": "削除先が scratch 配下ではない", "OSError": "再試行しても削除できない、またはWindows以外" }
+    # }
     @staticmethod
     def cleanup_workspace(workspace: tempfile.TemporaryDirectory) -> None:
         # Windows scanners can briefly lock even unused venv activation scripts.
@@ -135,9 +165,12 @@ class WindowsLauncherTests(unittest.TestCase):
                 workspace.cleanup()
                 return
             except OSError as error:
-                if error.winerror not in (32, 33, 267) or attempt == 19:
-                    raise
-                time.sleep(0.1)
+                # winerror は Windows でだけ存在するため、Windows の一時的なロックだけ再試行する。
+                if sys.platform == "win32":
+                    if error.winerror in (32, 33, 267) and attempt < 19:
+                        time.sleep(0.1)
+                        continue
+                raise
 
     @contextmanager
     def fixture_directory(self) -> Iterator[str]:
@@ -147,27 +180,48 @@ class WindowsLauncherTests(unittest.TestCase):
         finally:
             self.cleanup_workspace(workspace)
 
+    # {
+    #   "責務": { "wait_for_app": "起動したアプリのプロセスが終わるまで待ち、その後でフィクスチャを削除できるようにする" },
+    #   "処理": ["マーカーファイルの出現を最大30秒待つ", "PIDでプロセスを開き、終了を最大30秒待つ"],
+    #   "引数": { "marker": "アプリが書き出したPIDのマーカーファイル" },
+    #   "戻り値": [],
+    #   "エラー": { "SkipTest": "Windows以外で実行された", "AssertionError": "マーカーが現れない、またはプロセスが時間内に終わらない" }
+    # }
     def wait_for_app(self, marker: Path) -> None:
         # start/pythonw detaches; wait for this fixture PID before deleting its venv.
         deadline = time.monotonic() + 30
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertTrue(marker.exists(), "fixture application was not launched")
-        import ctypes
-        from ctypes import wintypes
+        # Windows API はWindowsの実行環境だけで使う（このクラス自体がWindows専用）。
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
 
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        handle = kernel.OpenProcess(0x100000, False, int(marker.read_text()))
-        if handle:
-            try:
-                self.assertEqual(kernel.WaitForSingleObject(handle, 30_000), 0)
-            finally:
-                kernel.CloseHandle(handle)
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel.OpenProcess.restype = wintypes.HANDLE
+            kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+            handle = kernel.OpenProcess(0x100000, False, int(marker.read_text()))
+            if handle:
+                try:
+                    self.assertEqual(kernel.WaitForSingleObject(handle, 30_000), 0)
+                finally:
+                    kernel.CloseHandle(handle)
 
+    # {
+    #   "責務": { "run_case": "1つのランチャーを一時フォルダの実venvで実行し、呼び出し履歴と終了コードを検証する" },
+    #   "処理": ["テンプレートvenvとフィクスチャを作る", "scenario.jsonに設定を書く", "CMDでランチャーを実行する", "呼び出し履歴・終了コード・起動マーカーを検証する"],
+    #   "引数": {
+    #     "name": "ランチャーのファイル名",
+    #     "app": "起動されるアプリのファイル名",
+    #     "options": "scenario.jsonに書く設定",
+    #     "expected": "期待する呼び出し履歴",
+    #     "success": "成功して終わるべきならTrue"
+    #   },
+    #   "戻り値": []
+    # }
     def run_case(
         self, name: str, app: str, options: dict, expected: list[str], success: bool
     ) -> None:
@@ -213,7 +267,7 @@ class WindowsLauncherTests(unittest.TestCase):
                 encoding="utf-8",
                 errors="replace",  # CMD pause/errors use the system code page, not Python's UTF-8.
                 timeout=90,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
             )
             self.assertEqual(result.returncode, 0 if success else 1, result.stdout + result.stderr)
             self.assertEqual(
@@ -227,6 +281,12 @@ class WindowsLauncherTests(unittest.TestCase):
                 self.assertFalse(marker.exists())
             self.assertFalse((project / ".venv-setup.lock").exists())
 
+    # {
+    #   "責務": { "test_real_cmd_success_and_fail_closed_paths": "実CMDで成功経路と失敗時に閉じる経路を検証する" },
+    #   "処理": ["ランチャーごとに設定の組合せを並べる", "各組合せで run_case を実行する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_real_cmd_success_and_fail_closed_paths(self) -> None:
         for name, app in LAUNCHERS.items():
             checked = ["apply"]
@@ -234,7 +294,7 @@ class WindowsLauncherTests(unittest.TestCase):
                 checked.append("requirements")
             ready = [*checked, "check"]
             installed = ready if name == "run_editor.bat" else [*checked, "pip", "check"]
-            cases = [
+            cases: list[tuple[dict[str, object], list[str], bool]] = [
                 ({}, ready, True),
                 ({"deps": False}, installed, True),
                 ({"apply": 2, "deps": False}, ["apply"], False),
@@ -259,6 +319,12 @@ class WindowsLauncherTests(unittest.TestCase):
                 with self.subTest(launcher=name, options=options):
                     self.run_case(name, app, options, expected, success)
 
+    # {
+    #   "責務": { "test_two_cmd_launchers_serialize_updates_and_release_on_failure": "2つのCMDランチャーが更新を直列化し、失敗時に解放することを検証する" },
+    #   "処理": ["2つのランチャーを同じフィクスチャで同時に起動する", "後続の起動が先行の完了を待つことを確認する", "失敗時にロックが残らないことを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_two_cmd_launchers_serialize_updates_and_release_on_failure(self) -> None:
         for fail in (False, True):
             with self.subTest(pip_failure=fail), self.fixture_directory() as directory:
@@ -307,11 +373,14 @@ class WindowsLauncherTests(unittest.TestCase):
                             stdin=subprocess.PIPE,
                             stdout=log,
                             stderr=subprocess.STDOUT,
-                            creationflags=subprocess.CREATE_NO_WINDOW,
+                            creationflags=CREATE_NO_WINDOW,
                         )
                         processes.append(process)
-                        process.stdin.write(b"\n")
-                        process.stdin.close()
+                        stdin = process.stdin
+                        if stdin is None:
+                            self.fail("stdin pipe was not created")
+                        stdin.write(b"\n")
+                        stdin.close()
                         target = (
                             project / "apply-ready"
                             if len(processes) == 1

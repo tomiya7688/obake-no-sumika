@@ -19,6 +19,13 @@ if __name__ == "__main__" and not __package__:
 from engine.manifest_loader import load_project_manifest
 from tests.godot_support import find_test_godot
 
+# Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
+if sys.platform == "win32":
+    CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    CREATE_NO_WINDOW = 0
+
+
 CASES_PATH = ROOT / "spec" / "engine" / "project_manifest_cases.json"
 GODOT = find_test_godot()
 
@@ -240,6 +247,17 @@ class GodotManifestContractTests(unittest.TestCase):
         self.assertTrue(all(result["status"] == "rejected" for result in results[:-1]), results)
         self.assertEqual(results[-1]["result"], case["expected"]["result"])
 
+    # {
+    #   "責務": {
+    #     "test_godot_rejects_windows_junction_before_parent_normalization": "Windows のジャンクションを親の正規化より前に拒否することを検証する"
+    #   },
+    #   "処理": [
+    #     "PowerShell でジャンクションを作る",
+    #     "Godot がそのプロジェクトを拒否することを確認する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     @unittest.skipUnless(os.name == "nt", "Windows junction policy test")
     def test_godot_rejects_windows_junction_before_parent_normalization(self) -> None:
         # Junctions need no symlink privilege. Both ends stay in this test's
@@ -257,7 +275,7 @@ class GodotManifestContractTests(unittest.TestCase):
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
             capture_output=True,
             timeout=15,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=CREATE_NO_WINDOW,
         )
         if created.returncode:
             self.skipTest("Windows junction creation unavailable")

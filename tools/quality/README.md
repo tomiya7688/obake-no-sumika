@@ -102,7 +102,7 @@ python -m unittest tests.test_gdscript_comments -v
 
 mainにあった型チェックを `Mypy baseline (Python 3.10)` ジョブとして Work CI に接続した。`python tools/quality/check_mypy.py` が `mypy.ini` で検査し、エラー数を `mypy_baseline.json` の `max_errors` と比べる。上限を超えると失敗し、下回っても「基準を下げてください」と失敗する（改善した分を取り戻せなくするため）。
 
-- 現在の上限は work を Work CI（Linux）の最新版 mypy で測った127件（main の36件は main のコード量での値で、そのままでは work に使えない）。この数は「型エラー127件を許す」ではなく、悪化させないための出発点。
+- 現在の上限は work を Work CI（Linux）の最新版 mypy で測った7件（main の36件は main のコード量での値で、そのままでは work に使えない）。この数は「型エラー7件を許す」ではなく、悪化させないための出発点。
 - 修正が入ったPRは `max_errors` も同じPRで下げる。0になったら基準ファイルとラッパーをやめ、CIで直接 `mypy .` を実行する。
 - `templates/` は新規プロジェクトの雛形（データ）なので検査対象から外した。
 - チェック名は他のジョブと同じく変えない。ブランチ保護設定は変更しない。

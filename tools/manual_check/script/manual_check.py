@@ -302,6 +302,18 @@ def remove_old_copies(root: Path, days: int = KEEP_COPIES_DAYS) -> None:
             shutil.rmtree(child, ignore_errors=True)
 
 
+# {
+#   "責務": { "_fill": "指定コミットの内容をコピー先フォルダへ展開する" },
+#   "処理": ["git archiveでtarを取得する", "通常ファイルだけをコピー先へ書き出す", "シナリオの準備処理を呼ぶ"],
+#   "引数": {
+#     "scenario": "対象のシナリオ",
+#     "repo": "対象リポジトリ",
+#     "folder": "コピー先フォルダ",
+#     "head": "展開するコミット"
+#   },
+#   "戻り値": [],
+#   "エラー": { "CheckError": "git archiveが失敗、またはコピー先の外を指すファイル名" }
+# }
 def _fill(scenario: Scenario, repo: Path, folder: Path, head: str) -> None:
     # One git call for the exact commit that is recorded with the answers.
     # (Starting git is slow on some machines, so avoid one call per file.)
@@ -333,7 +345,11 @@ def _fill(scenario: Scenario, repo: Path, folder: Path, head: str) -> None:
             if not target.is_relative_to(inside):
                 raise CheckError(f"コピー先の外を指すファイル名です: {member.name!r}")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(tar.extractfile(member).read())
+            # isfile()で通常ファイルだけに絞っているが、型の上でNoneを除外してから読む。
+            source = tar.extractfile(member)
+            if source is None:
+                raise CheckError(f"アーカイブからファイルを読めません: {member.name!r}")
+            target.write_bytes(source.read())
     scenario.prepare(folder)
 
 

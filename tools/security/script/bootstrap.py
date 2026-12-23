@@ -13,6 +13,7 @@ import ssl
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 # Python security announcement and PyPI wheel metadata: see ../README.md.
 PACKAGES = {
@@ -40,7 +41,23 @@ DISTRUSTED_ROOTS = {
 }
 
 
-def inspect_ca_bundle(path: Path) -> dict[str, object]:
+# {
+#   "責務": {
+#     "inspect_ca_bundle": "CA証明書バンドルを上限付きで読み、PEM証明書の内容を検査する"
+#   },
+#   "処理": [
+#     "上限サイズを超えないように読む",
+#     "PEMの開始・終了の対応と入れ子を検査する",
+#     "証明書の内容と既知ルートの結果を要約する"
+#   ],
+#   "引数": {
+#     "path": "CA バンドルのファイル"
+#   },
+#   "戻り値": {
+#     "summary": "検査結果（path を含む）"
+#   }
+# }
+def inspect_ca_bundle(path: Path) -> dict[str, Any]:
     """Parse one bounded snapshot without OS roots, network or file changes."""
     with path.open("rb") as stream:
         raw = stream.read(MAX_BUNDLE_BYTES + 1)
@@ -112,8 +129,15 @@ def inspect_ca_environment() -> dict[str, dict[str, object]]:
     return bundles
 
 
+# {
+#   "責務": { "installed_versions": "必要パッケージの導入済みバージョンを取得する" },
+#   "処理": ["PACKAGESの各名前でimportlib.metadata.versionを呼ぶ", "未導入なら None を記録する"],
+#   "引数": {},
+#   "戻り値": { "versions": "パッケージ名から版文字列（未導入は None）への対応" }
+# }
 def installed_versions() -> dict[str, str | None]:
-    result = {}
+    # パッケージ名ごとの版（未導入は None）
+    result: dict[str, str | None] = {}
     for name in PACKAGES:
         try:
             result[name] = importlib.metadata.version(name)
@@ -165,8 +189,15 @@ def ensure_tooling(apply: bool = False, managed_runtime: bool = False) -> dict[s
     return versions
 
 
+# {
+#   "責務": { "inspect_bundles": "pipとcertifiが使うCA証明書バンドルの情報を集める" },
+#   "処理": ["導入済みのpip・certifiについてCAファイルのパスを解決する", "未導入なら None を記録する", "バンドルを検査する"],
+#   "引数": { "versions": "installed_versionsの戻り値" },
+#   "戻り値": { "bundles": "パッケージ名から検査結果（未導入は None）への対応" }
+# }
 def inspect_bundles(versions: dict[str, str | None]) -> dict[str, dict[str, object] | None]:
-    bundles = {}
+    # パッケージ名ごとのCAバンドル検査結果
+    bundles: dict[str, dict[str, object] | None] = {}
     for name, module in (("pip", "pip._vendor.certifi"), ("certifi", "certifi")):
         if versions[name] is None:
             bundles[name] = None

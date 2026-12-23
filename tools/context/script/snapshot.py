@@ -10,12 +10,11 @@ from pathlib import Path
 # Resolve from this file, not the caller's working directory, before local imports.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from tools.diff_summary.script.summarize import git, resolve_commit, text
+# 読み取り専用のラッパーを定義する前に、取り込んだgit関数を別名で保持する。
+from tools.diff_summary.script.summarize import git as run_git
+from tools.diff_summary.script.summarize import resolve_commit, text
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-# Preserve the imported callable before defining the read-only wrapper below.
-run_git = git
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -27,6 +26,16 @@ def bounded(items: list, limit: int) -> dict:
     return {"total": len(items), "omitted": max(0, len(items) - limit), "items": items[:limit]}
 
 
+# {
+#   "責務": { "diff_metadata": "差分のファイル一覧と行数の要約を、上限付きで返す" },
+#   "処理": ["--name-statusの結果を読む", "--numstatの行数を読む", "パスごとにステータスを集約する", "上限で切って要約する"],
+#   "引数": {
+#     "repo": "対象リポジトリ",
+#     "revisions": "git diffに渡すリビジョン",
+#     "limit": "一覧に残す最大件数"
+#   },
+#   "戻り値": { "metadata": "上限付きのfiles・総数・省略数と、行数の要約を持つdict" }
+# }
 def diff_metadata(repo: Path, revisions: list[str], limit: int) -> dict:
     options = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames"]
     parts = git(repo, *options, "--name-status", "-z", *revisions, "--").split(b"\0")
@@ -37,13 +46,13 @@ def diff_metadata(repo: Path, revisions: list[str], limit: int) -> dict:
             counts[path] = (added, deleted)
     files = []
     # A conflicted path can have both U and M records; keep both statuses on one file.
-    statuses = {}
+    statuses: dict[str, list[str]] = {}
     for index in range(0, len(parts) - 1, 2):
         status, path = text(parts[index]), text(parts[index + 1])
         statuses.setdefault(path, []).append(status)
-    for path, status in statuses.items():
+    for path, path_statuses in statuses.items():
         added, deleted = counts.get(path, ("0", "0"))
-        files.append({"path": path, "statuses": status, "added": added, "deleted": deleted})
+        files.append({"path": path, "statuses": path_statuses, "added": added, "deleted": deleted})
     return {
         **bounded(files, limit),
         "summary": {

@@ -1,14 +1,19 @@
 """The conversation editor's button rows must fit their columns (Issue #133)."""
 
 import sys
-import tkinter as tk
 import unittest
 from pathlib import Path
-from tkinter import ttk
 from unittest import mock
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
+from tkinter import ttk
 
 import conversation_editor
 

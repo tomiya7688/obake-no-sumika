@@ -1,7 +1,6 @@
 import sys
 import tempfile
 import time
-import tkinter as tk
 import unittest
 from concurrent.futures import Future
 from dataclasses import replace
@@ -10,6 +9,12 @@ from unittest.mock import patch
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
+
+from tests.tk_support import require_tk
+
+require_tk()
+
+import tkinter as tk
 
 from engine.godot_runner import GodotInvocation
 from engine.main_window import MainWindow
