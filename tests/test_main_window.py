@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import time
@@ -21,6 +22,7 @@ from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
 from engine.project_creator import ProjectCreator
+from engine.project_diagnostics import ERROR, Diagnostic
 
 
 class TkSupport(unittest.TestCase):
@@ -315,6 +317,58 @@ class GodotLaunchTests(TkSupport):
             self.assertIsNone(window._godot_future)
         finally:
             root.destroy()
+
+
+class DiagnosisEditorManifestTests(TkSupport):
+    """診断が、画面を開いた後に書き換えられた engine_project.json を読み直して対応を調べることを確かめる。"""
+
+    ITEM = Diagnostic(ERROR, "event_tag_missing", "タグがありません", "events.json")
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.manifest_path = ProjectCreator().create_project(Path(self.temp.name), "診断")
+        self.project_dir = self.manifest_path.parent
+        (self.project_dir / "editor.py").write_text("", encoding="utf-8")
+        (self.project_dir / "events.json").write_text("[]", encoding="utf-8")
+        self.write_editors(["startup"])
+        self.root = self.make_root()
+        self.addCleanup(self.root.destroy)
+        self.manifest = load_project_manifest(self.manifest_path)
+        self.window = MainWindow(self.root, self.manifest, ProcessLauncher(self.manifest))
+
+    def write_editors(self, ids):
+        """engine_project.json のエディターを、指定したIDだけの定義に書き直す。"""
+        raw = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        raw["content"] = {"events": "events.json"}
+        raw["editors"] = [
+            {"id": editor_id, "label": editor_id, "script": "editor.py", "edits": ["events"]}
+            for editor_id in ids
+        ]
+        self.manifest_path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+    def diagnose(self):
+        """診断を1回行い、ダイアログへ渡された引数を返す（ダイアログ本体は開かない）。"""
+        with (
+            patch("engine.main_window.diagnose_project", return_value=[self.ITEM]),
+            patch("engine.main_window.show_diagnostics") as show,
+        ):
+            self.window._diagnose_project()
+        return show.call_args.kwargs
+
+    def test_diagnosis_reads_the_editors_written_on_disk_after_startup(self):
+        self.write_editors(["startup", "added"])
+        kwargs = self.diagnose()
+        # 読み直した定義を使う（起動後に増えた added も含む）
+        self.assertEqual([e.id for e in kwargs["manifest"].editors], ["startup", "added"])
+        # 起動時の定義で起動できる startup だけを押せる対象にする
+        self.assertEqual(kwargs["launchable_ids"], frozenset({"startup"}))
+
+    def test_a_broken_manifest_on_disk_falls_back_to_the_startup_manifest(self):
+        self.manifest_path.write_text("{ 壊れた", encoding="utf-8")
+        kwargs = self.diagnose()
+        self.assertIs(kwargs["manifest"], self.window.manifest)
+        self.assertEqual(kwargs["launchable_ids"], frozenset({"startup"}))
 
 
 if __name__ == "__main__":

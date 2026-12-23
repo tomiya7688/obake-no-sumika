@@ -20,6 +20,60 @@ def resolve_project_path(root: Path, raw_path: object) -> Path:
     return candidate
 
 
+# {
+#   責務: [
+#     load_editor_edits: エディターの edits（直せる内容のキーの一覧）を検証して読む。省略は空一覧
+#   ]
+#   処理: [
+#     1: 省略（None）なら空の一覧を返す
+#     2: 一覧でなければ、マニフェストの読込エラーにする
+#     3: 各要素を前後の空白を除いた文字列にし、空の文字列は読込エラーにする
+#   ]
+#   引数: [
+#     raw_edits: マニフェストの edits の値（省略時は None）
+#   ]
+#   戻り値: [
+#     keys: 検証済みのキーの一覧（順序を保持）
+#   ]
+#   エラー: [
+#     ValueError: 一覧でない、または空の要素がある場合
+#   ]
+# }
+def load_editor_edits(raw_edits: object) -> tuple[str, ...]:
+    """Validate the optional edits list of one editor."""
+    if raw_edits is None:
+        return ()
+    if not isinstance(raw_edits, list):
+        raise ValueError("edits must be a list")
+    keys = []
+    for raw_key in raw_edits:
+        key = raw_key.strip() if isinstance(raw_key, str) else ""
+        if not key:
+            raise ValueError("edits must contain non-empty strings")
+        keys.append(key)
+    return tuple(keys)
+
+
+# {
+#   責務: [
+#     load_editor_definitions: マニフェストの editors を検証し、エディター定義の一覧にする
+#   ]
+#   処理: [
+#     1: 一覧でなければ読込エラーにする
+#     2: 各エディターの id・label・script を検証する（重複IDは拒否）
+#     3: 省略可能な edits を load_editor_edits で検証して定義に入れる
+#   ]
+#   引数: [
+#     root: プロジェクトルート（script のパスの基準）
+#     raw_editors: マニフェストの editors の値
+#   ]
+#   戻り値: [
+#     editors: 検証済みのエディター定義の一覧（順序を保持）
+#   ]
+#   エラー: [
+#     ValueError: 形式が不正、ID重複、パスがルート外・存在しない場合
+#   ]
+# }
 def load_editor_definitions(root: Path, raw_editors: object) -> tuple[EditorDefinition, ...]:
     """Validate and load the editor list."""
     if not isinstance(raw_editors, list):
@@ -38,7 +92,8 @@ def load_editor_definitions(root: Path, raw_editors: object) -> tuple[EditorDefi
         script = resolve_project_path(root, raw_editor.get("script"))
         if not script.is_file():
             raise ValueError(f"Editor script is not a file: {script.name}")
-        editors.append(EditorDefinition(editor_id, label, script))
+        edits = load_editor_edits(raw_editor.get("edits"))
+        editors.append(EditorDefinition(editor_id, label, script, edits))
         seen_ids.add(editor_id)
     return tuple(editors)
 
