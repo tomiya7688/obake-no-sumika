@@ -6,6 +6,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from .project_diagnostics import ERROR, diagnose_project
+
 TEMPLATE_SCHEMA_VERSION = 1
 DEFAULT_TEMPLATE_ID = "minimal"
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
@@ -143,6 +145,7 @@ class ProjectCreator:
     #     1: テンプレートを検証し、作成先が未使用か確認する
     #     2: files を丸ごとコピーし、directories を用意する
     #     3: text_files の {{name}} をプロジェクト名に置換する（JSONは文字列として安全にする）
+    #     4: 作成直後に診断（マニフェストと内容の検証）を行い、エラーがあれば作ったフォルダーを消して失敗させる
     #   ]
     #   引数: [
     #     parent: 作成先の親フォルダー
@@ -169,16 +172,30 @@ class ProjectCreator:
         if project_root.exists():
             raise FileExistsError(f"Project already exists: {project_root}")
         shutil.copytree(template.root / "files", project_root)
-        for directory in template.directories:
-            (project_root / directory).mkdir(parents=True, exist_ok=True)
-        for relative in template.text_files:
-            target = project_root / relative
-            text = target.read_text(encoding="utf-8")
-            value = name.strip()
-            if target.suffix == ".json":
-                value = json.dumps(value, ensure_ascii=False)[1:-1]
-            target.write_text(text.replace(NAME_PLACEHOLDER, value), encoding="utf-8")
-        return project_root / "engine_project.json"
+        manifest_path = project_root / "engine_project.json"
+        try:
+            for directory in template.directories:
+                (project_root / directory).mkdir(parents=True, exist_ok=True)
+            for relative in template.text_files:
+                target = project_root / relative
+                text = target.read_text(encoding="utf-8")
+                value = name.strip()
+                if target.suffix == ".json":
+                    value = json.dumps(value, ensure_ascii=False)[1:-1]
+                target.write_text(text.replace(NAME_PLACEHOLDER, value), encoding="utf-8")
+            # 壊れた雛形のプロジェクトを残さないため、作成直後に通常の診断を通す
+            errors = [item for item in diagnose_project(manifest_path) if item.severity == ERROR]
+        except Exception:
+            # 作成途中で失敗したら、このメソッドが作ったフォルダーだけを消す
+            shutil.rmtree(project_root, ignore_errors=True)
+            raise
+        if errors:
+            shutil.rmtree(project_root, ignore_errors=True)
+            details = "; ".join(f"{item.code}: {item.message}" for item in errors)
+            raise TemplateError(
+                f"テンプレート {template_id} から作ったプロジェクトが検証に失敗しました: {details}"
+            )
+        return manifest_path
 
     def _clean_name(self, name: str) -> str:
         cleaned = re.sub(r'[<>:"/\\\\|?*]+', "_", name.strip())

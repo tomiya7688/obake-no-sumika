@@ -158,6 +158,22 @@ class ProjectCreatorTests(unittest.TestCase):
                 ProjectCreator().create_project(Path(temp_dir), "x", "missing")
             self.assertEqual(list(Path(temp_dir).iterdir()), [])
 
+    def test_template_failing_validation_leaves_no_project(self):
+        # 作成直後の診断がエラーを返したら、フォルダーを残さず TemplateError にする
+        with tempfile.TemporaryDirectory() as temp_dir:
+            copy = Path(temp_dir) / "templates"
+            shutil.copytree(ProjectCreator().templates_dir, copy)
+            shutil.copytree(copy / "minimal", copy / "broken")
+            definition = json.loads((copy / "broken" / "template.json").read_text("utf-8"))
+            definition["id"] = "broken"
+            (copy / "broken" / "template.json").write_text(json.dumps(definition), "utf-8")
+            (copy / "broken" / "files" / "characters.json").unlink()
+            out = Path(temp_dir) / "out"
+            out.mkdir()
+            with self.assertRaises(TemplateError):
+                ProjectCreator(copy).create_project(out, "p", "broken")
+            self.assertEqual(list(out.iterdir()), [])
+
     def test_new_template_needs_no_code_change(self):
         # テンプレートのフォルダーを足すだけで選べるようになる
         with tempfile.TemporaryDirectory() as temp_dir:
