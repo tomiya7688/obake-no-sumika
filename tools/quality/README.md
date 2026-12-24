@@ -1,6 +1,6 @@
 # Python品質ゲート（段階的移植）
 
-Issue #86のRuff **lint** は違反0必須まで適応済み。format・Mypy・UPD・性能ゲートは未移植で、この成功だけでmain側の品質CI全体を再現したとは扱わない。
+Issue #86のRuff **lint** は違反0必須まで適応済み。format・UPD・性能ゲートは未移植で、この成功だけでmain側の品質CI全体を再現したとは扱わない。
 
 ## 準備と実行
 
@@ -98,12 +98,12 @@ python -m unittest tests.test_gdscript_comments -v
 - CI: `Ruff lint baseline (Python 3.10)` ジョブ内の「Check JSON-like comments on changed GDScript declarations」ステップで実行する（チェック名は変えない）。PR は `origin/<ベース>`、push は push 前の先頭を比較元にする。比較元がない手動実行だけは報告のみ。
 - 単体テストは `tests/test_gdscript_comments.py`（`unittest discover` で Work validation に含まれる）。
 
-## Mypy の上限付き基準（Issue #39）
+## Mypy（Issue #39）
 
-mainにあった型チェックを `Mypy baseline (Python 3.10)` ジョブとして Work CI に接続した。`python tools/quality/check_mypy.py` が `mypy.ini` で検査し、エラー数を `mypy_baseline.json` の `max_errors` と比べる。上限を超えると失敗し、下回っても「基準を下げてください」と失敗する（改善した分を取り戻せなくするため）。
+`Mypy baseline (Python 3.10)` ジョブ（名前は必須チェック互換のため維持）で、`python -m mypy --platform linux .` を直接実行する。検査設定は `mypy.ini`、道具は `tools/quality/requirements.txt` の最新版。エラーが1件でもあれば失敗する。
 
-- 現在の上限は work を Work CI（Linux）の最新版 mypy で測った0件（main の36件は main のコード量での値で、そのままでは work に使えない）。この数は「型エラー7件を許す」ではなく、悪化させないための出発点。
-- 修正が入ったPRは `max_errors` も同じPRで下げる。0になったら基準ファイルとラッパーをやめ、CIで直接 `mypy .` を実行する。
+- 型エラーは0件。上限を許す基準ファイルとラッパーは廃止した。新しいエラーはコード側で直す。
+- ローカルでもCIと同じ結果にするため、`--platform linux` を付けて実行する（Windows 専用のAPIの扱いで件数が変わるのを防ぐ）。
 - `templates/` は新規プロジェクトの雛形（データ）なので検査対象から外した。
 - チェック名は他のジョブと同じく変えない。ブランチ保護設定は変更しない。
 - 性能計測（`tools/performance/`）の CI 接続は別単位（同じ実行環境での base/head 比較が必要）。
