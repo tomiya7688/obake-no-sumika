@@ -25,8 +25,10 @@ if HAS_TK:
 
     import conversation_editor
     from engine import playtest_ui
+    from engine.main_window import MainWindow
+from engine.manifest_loader import load_project_manifest
 from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
-from engine.process_launcher import LaunchedProcess
+from engine.process_launcher import LaunchedProcess, ProcessLauncher
 from engine.project_creator import ProjectCreator
 from tests.godot_support import find_test_godot
 
@@ -215,6 +217,69 @@ class SaveAndPlaytestTests(unittest.TestCase):
         ):
             editor.save_and_playtest()
         self.assertEqual(calls, ["save", "run"])
+
+
+# {
+#   "責務": "統合エンジンの「プレイテスト（再起動）」が開いているプロジェクトを検証し、1つだけ起動することを確かめる",
+#   "処理": "一時プロジェクトを作り、MainWindow._playtest を実際に押す。検証エラー・起動・再起動を順に確認する",
+#   "フィールド": {"temp": "一時フォルダー", "root": "非表示のTkルート", "window": "テスト対象の MainWindow"}
+# }
+@unittest.skipUnless(HAS_TK, TK_SKIP_REASON)
+class MainWindowPlaytestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk を開けません: {error}")
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
+        self.addCleanup(remove_temp_dir, self.temp)
+        env = mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy"})
+        env.start()
+        self.addCleanup(env.stop)
+        manifest_path = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
+        self.manifest = load_project_manifest(manifest_path)
+        self.window = MainWindow(self.root, self.manifest, ProcessLauncher(self.manifest))
+        self.addCleanup(self.stop_running)
+
+    def stop_running(self) -> None:
+        pid = PlaytestService(self.manifest.root / "engine_project.json").running_pid()
+        if pid is not None:
+            _terminate(pid)
+
+    def test_button_targets_the_open_project_with_the_runtime_for_its_type(self) -> None:
+        result = PlaytestResult("started", "ok")
+        with mock.patch.object(playtest_ui, "playtest", return_value=result) as run:
+            self.window._playtest()
+        expected = playtest_ui.GODOT if self.manifest.project_type == "standard" else PYTHON
+        run.assert_called_once_with(self.root, self.manifest.root, self.window.status, expected)
+
+    def test_click_starts_once_and_a_second_click_restarts(self) -> None:
+        # 標準プロジェクトでもPythonで起動させ、Godotのバイナリに依存しないようにする
+        service = PlaytestService(self.manifest.root / "engine_project.json")
+        with mock.patch.object(
+            playtest_ui,
+            "playtest",
+            side_effect=lambda root, project, status, runtime: PlaytestService(
+                project / "engine_project.json"
+            ).start(PYTHON),
+        ):
+            self.window._playtest()
+            first = service.running_pid()
+            self.window._playtest()
+            second = service.running_pid()
+        assert first is not None and second is not None
+        self.assertNotEqual(first, second)
+        self.assertFalse(_process_alive(first))
+        self.assertTrue(_process_alive(second))
+
+    def test_validation_error_does_not_launch_from_the_window(self) -> None:
+        (self.manifest.root / "events.json").write_text("{broken", encoding="utf-8")
+        with mock.patch.object(playtest_ui, "show_diagnostics") as shown:
+            self.window._playtest()
+        shown.assert_called_once()
+        self.assertIsNone(PlaytestService(self.manifest.root / "engine_project.json").running_pid())
 
 
 # {

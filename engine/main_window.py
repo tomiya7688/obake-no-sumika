@@ -6,10 +6,11 @@ from concurrent.futures import Future
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from . import ui_theme
+from . import playtest_ui, ui_theme
 from .diagnostics_dialog import show_diagnostics, summary_text
 from .godot_runner import GodotInvocation
 from .manifest_loader import load_project_manifest
+from .playtest import GODOT, PYTHON
 from .process_launcher import LaunchedProcess, ProcessLauncher
 from .project_creator import DEFAULT_TEMPLATE_ID, ProjectCreator, TemplateError
 from .project_diagnostics import ERROR, diagnose_project
@@ -73,6 +74,9 @@ class MainWindow:
                 text=editor.label,
                 command=functools.partial(self._launch_editor, editor.id),
             ).pack(fill="x", pady=4)
+        ttk.Button(frame, text="プレイテスト（再起動）", command=self._playtest).pack(
+            fill="x", pady=4
+        )
         ttk.Separator(frame).pack(fill="x", pady=16)
         ttk.Button(frame, text="プロジェクトを検証", command=self._diagnose_project).pack(
             fill="x", pady=4
@@ -148,6 +152,27 @@ class MainWindow:
 
     def _launch_game(self) -> None:
         self._run("ゲーム", self.launcher.launch_game)
+
+    # {
+    #   "責務": "開いているプロジェクトを検証してプレイテストを起動し、実行中なら再起動する（エディターと同じ共通導線）",
+    #   "処理": [
+    #     "1: 押した時点の self.manifest.root を対象にし、取り違えを防ぐ",
+    #     "2: 標準プロジェクトはGodot、それ以外はPythonの実行方法を選ぶ",
+    #     "3: playtest_ui.playtest で検証→（実行中なら停止）→起動を行う",
+    #     "4: 起動できた場合は、既存の起動監視（早期の異常終了の報告）に渡す"
+    #   ],
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "副作用": "ゲームの子プロセスを起動し、実行中の前回分を止める",
+    #   "エラー": "検証エラー・起動失敗は playtest_ui が画面に出す。例外は送出しない"
+    # }
+    def _playtest(self) -> None:
+        runtime = GODOT if self.manifest.project_type == "standard" else PYTHON
+        result = playtest_ui.playtest(self.root, self.manifest.root, self.status, runtime)
+        if result.launched is not None:
+            self._schedule_launch_poll(
+                f"プレイテスト（{self.manifest.name}）", result.launched, announced=False
+            )
 
     # {
     #   責務: [
