@@ -32,7 +32,7 @@ Tkの全ウィンドウ（メインウィンドウ・各エディター・確認
 
 Tkエディターを実際に生成するテストでは、モジュールの `messagebox` を `mock` で置き換える。本物のモーダルダイアログ（保存エラー・確認）が出るとheadless実行が終わらなくなるため、呼び出しを記録して検証する。
 
-品質依存は `python -m pip install --upgrade -r tools/quality/requirements.txt` で導入する。全体単体テストにもRuff実CLIテストがあるため必須。`tools/quality/script/check_ruff.py` は選択ルールの違反0を必須とし、baselineへの診断追加も拒否する。format/型/性能ゲートは未移植。互換性を保つCI名と空baselineの運用は [tools/quality/README.md](../../tools/quality/README.md)。
+品質依存は `python -m pip install --upgrade -r tools/quality/requirements.txt` で導入する。全体単体テストにもRuff実CLIテストがあるため必須。`tools/quality/script/check_ruff.py` は選択ルールの違反0を必須とし、baselineへの診断追加も拒否する。format/性能ゲートは未移植。型は `python -m mypy --platform linux .` を Work CI で直接実行し、エラー0件を必須とする。互換性を保つCI名と空baselineの運用は [tools/quality/README.md](../../tools/quality/README.md)。
 
 GodotのCLI起動は `engine/godot_runner.py` と [godot.md](godot.md) の範囲。`--playtest-godot` は終了まで待って終了コードを返し、Tk・Pythonゲームを起動しない。既存GUIの「ゲームを実行」は引き続きPython版。
 

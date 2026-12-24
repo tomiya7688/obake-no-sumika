@@ -31,7 +31,7 @@ shallow cloneや追跡refがない環境では必要な履歴を別途取得す�
 | 品質チェッカーのlatest-first方針 | port | Ruffのみ最新版導入と版の報告を適応。他のチェッカー/POLICY全体は未移植。GodotやActionの固定とは別の対象として扱う |
 | Python共有エンジンの絶対性能・base/head回帰 | port | 編集ツールにも残るPythonエンジンを同じrunner条件で再計測して適応 |
 | game.pyの性能計測・閾値 | reference_only | 同じ2コミット内でもPythonゲームの計測は参照版レーン。Godotの測定結果に読み替えない |
-| Mypy基準と型境界・fixture改善 | port | mainの基準36件と減少方向の運用を保持して再計測。36件はエラー0の意味ではない |
+| Mypy基準と型境界・fixture改善 | port | work側でMypyを `python -m mypy --platform linux .` の直接実行に変更し、エラー0件を必須とした。mainの基準36件は引き継がない（Issue #39） |
 | かどか・まるの新画像 | port | mainは192×192、workは1152×1152で別のblob。表示身長・透過・向きを確認して共有素材として取り込む |
 | nearest拡縮とREADME | port | Pythonはsmoothscale、GodotはLANCZOSの箇所が残る。対応済みと扱わず、実描画と説明を揃える |
 
@@ -49,7 +49,7 @@ mainの第二索引 `AI_CONTEXT.md` / `docs/context-routing.md` は追加しな�
 
 ### workへの個別適応: Ruff lint
 
-main由来の `ruff.toml` とlintゲートを適応した。導入時67件の既存import診断（I001: 59 / E402: 8）から段階的に0件へ削減し、空baselineへの診断追加も拒否する。実行失敗や設定不正は成功扱いしない。最新版を導入して実行版を表示する方針はRuffのみ先行し、format・Mypy・UPD・性能およびPOLICY全体は未移植。詳細は [品質ゲート](../../tools/quality/README.md)。元コミットの履歴統合、main反映、保護設定変更は行わない。
+main由来の `ruff.toml` とlintゲートを適応した。導入時67件の既存import診断（I001: 59 / E402: 8）から段階的に0件へ削減し、空baselineへの診断追加も拒否する。実行失敗や設定不正は成功扱いしない。最新版を導入して実行版を表示する方針はRuffのみ先行し、format・UPD・性能およびPOLICY全体は未移植（Mypyは直接実行で移植済み）。詳細は [品質ゲート](../../tools/quality/README.md)。元コミットの履歴統合、main反映、保護設定変更は行わない。
 
 PR #95でI001の59件を整理し、残るE402の8件は6 CLI入口のパス準備と定数配置の整理で解消した。パスはimport前にファイル基準で準備し、cwd/PYTHONPATHに依存しない直接起動と公開定数を隔離プロセスで検証する。CIチェック名は互換性のため維持。formatゲートやパッケージ化は別単位とする。
 
@@ -61,7 +61,7 @@ mainの変更をworkへ取り込んだ（`git merge`、強制pushなし）。競
 | --- | --- |
 | 配布zipの再現可能な生成、SHA-256、Artifact Attestation（#122） | workへ取り込み。`tools/release/`、`.github/workflows/release-artifacts.yml`、[配布物の検証手順](../配布物の検証手順.md)。mainでの手動実行は全ステップ成功。workでの実行は未確認 |
 | 新規プロジェクトのテンプレート方式（#13） | workの `ProjectCreator`・`ui_theme` に合わせて再適用。mainの版そのものは取り込んでいない |
-| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。Mypy は `Mypy baseline` ジョブ（上限165件）、性能は `Python runtime performance` ジョブとして Work CI に接続（共有エンジンは絶対上限とPRのbase比較、Pythonゲームは参照版の指標） |
+| mainの品質・性能ツール（mypy基準、performance） | ファイルは取り込み済み。Mypy は `Mypy baseline` ジョブ（名前は互換のため維持）で `python -m mypy --platform linux .` を直接実行しエラー0件を必須とする、性能は `Python runtime performance` ジョブとして Work CI に接続（共有エンジンは絶対上限とPRのbase比較、Pythonゲームは参照版の指標） |
 | Tkエディターの崩れ修正・黒基調テーマ（#131〜#133） | mainで重ねて作った分は採用せず、workの実装を維持 |
 | `AI_CONTEXT.md`、`docs/context-routing.md`、mainの `ci.yml` | 採用しない（上記の方針と、work側の `tools/context/`・`work-ci.yml` に適応済みのため） |
 | `LICENSE.md`・`LICENSES/` | workのまま。ライセンスは所有者確認の別単位 |
@@ -91,7 +91,7 @@ flowchart LR
 | 範囲 | 必要な確認 |
 | --- | --- |
 | 共有入力・Godot | `scripts/evaluate_project.py --require-godot --frames 900`、既存shared/portableケース、JSON非破壊確認、strict責務監査 |
-| 品質・型 | 移植したRuff/UPD/Mypyゲートの実行結果。baselineの根拠と実エラー数を分ける |
+| 品質・型 | 移植したRuff/UPDゲートとMypy直接実行の結果。Mypyは実エラー数（0件）を記録する |
 | 性能 | mainの絶対閾値と同一runner比較を維持。Pythonゲーム・共有エンジン・Godotの結果を分離 |
 | 素材・描画 | 新画像、同身長、前向き移動、宙返り、会話、水浴び、ゲーム機、全画面の実描画と実GUI |
 | 文書・権利 | root READMEの現行ランタイム、Python参照版と開発ツールの位置付け、Godot起動手順、ライセンス範囲、VERSION/release文書の整合 |

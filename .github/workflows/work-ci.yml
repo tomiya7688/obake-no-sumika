@@ -108,8 +108,8 @@ jobs:
           python -m mypy --version
       - name: Verify Python tooling after dependencies
         run: python -I -B tools/security/script/bootstrap.py
-      - name: Reject new Mypy errors above the baseline
-        run: python tools/quality/check_mypy.py
+      - name: Run Mypy on the whole project (0 errors required)
+        run: python -m mypy --platform linux .
 
   runtime_performance:
     name: Python runtime performance (Python 3.10)
