@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from concurrent.futures import Future
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -369,6 +370,70 @@ class DiagnosisEditorManifestTests(TkSupport):
         kwargs = self.diagnose()
         self.assertIs(kwargs["manifest"], self.window.manifest)
         self.assertEqual(kwargs["launchable_ids"], frozenset({"startup"}))
+
+
+class CreateProjectFlowTests(TkSupport):
+    """
+    {
+      責務: [
+        CreateProjectFlowTests: 新規作成の順序（名前→作成先→確認画面）と、キャンセル時に何も作らないことを確かめる
+      ]
+    }
+    """
+
+    def run_create(self, template_result):
+        # 名前・作成先・確認画面をモックし、呼び出し順と引数を記録する
+        root = self.make_root()
+        try:
+            current = load_project_manifest(PROJECT_DIR / "engine_project.json")
+            window = MainWindow(root, current, ProcessLauncher(current))
+            temp = tempfile.TemporaryDirectory()
+            self.addCleanup(temp.cleanup)
+            calls = []
+
+            def ask_name(*args, **kwargs):
+                calls.append("name")
+                return "my_game"
+
+            def ask_folder(*args, **kwargs):
+                calls.append("folder")
+                return temp.name
+
+            def confirm(*args, **kwargs):
+                calls.append("confirm")
+                self.confirm_kwargs = kwargs
+                return template_result
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch("engine.main_window.simpledialog.askstring", side_effect=ask_name)
+                )
+                stack.enter_context(
+                    patch("engine.main_window.filedialog.askdirectory", side_effect=ask_folder)
+                )
+                stack.enter_context(
+                    patch("engine.main_window.choose_template", side_effect=confirm)
+                )
+                stack.enter_context(patch("engine.main_window.messagebox.showinfo"))
+                error = stack.enter_context(patch("engine.main_window.messagebox.showerror"))
+                window._create_project()
+            return calls, Path(temp.name), error
+        finally:
+            root.destroy()
+
+    def test_name_then_folder_then_confirmation_and_creates_after_confirm(self):
+        calls, folder, error = self.run_create("minimal")
+        self.assertEqual(calls, ["name", "folder", "confirm"])
+        self.assertEqual(self.confirm_kwargs["project_name"], "my_game")
+        self.assertEqual(self.confirm_kwargs["destination"], folder)
+        self.assertTrue((folder / "my_game" / "engine_project.json").is_file())
+        error.assert_not_called()
+
+    def test_cancel_at_confirmation_creates_nothing(self):
+        calls, folder, error = self.run_create(None)
+        self.assertEqual(calls, ["name", "folder", "confirm"])
+        self.assertEqual(list(folder.iterdir()), [])
+        error.assert_not_called()
 
 
 if __name__ == "__main__":
