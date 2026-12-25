@@ -49,54 +49,109 @@ class PlaytestResult:
     restarted: bool = False
 
 
+# Win32 APIで使う定数。OpenProcessの権限、GetExitCodeProcessの「まだ動いている」値、アクセス拒否のエラー番号
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+ERROR_ACCESS_DENIED = 5
+
+
 # {
 #   "責務": "プロセスが今も動いているかを判定する（Windows/POSIX共通）",
 #   "処理": [
-#     "Windowsではtasklistの出力にPIDが含まれるかを見る",
+#     "Windowsは外部コマンドを起動せず、Win32 APIでプロセスの終了コードを見る。STILL_ACTIVEなら動いている",
 #     "POSIXではos.kill(pid, 0)で存在を確認し、ゾンビは動いていないとみなす"
 #   ],
 #   "引数": {"pid": "確認するプロセスID（int）"},
-#   "戻り値": "動いていればTrue、終了済みならFalse（bool）"
+#   "戻り値": "動いていればTrue、終了済みならFalse（bool）",
+#   "エラー": "Windowsでアクセス拒否以外の理由でプロセスを開けない場合は、存在しないとしてFalseを返す"
 # }
 def _process_alive(pid: int) -> bool:
     """プロセスが今も動いているかを返す（Windows/POSIX共通）。"""
-    if os.name == "nt":
-        # 日本語Windowsのtasklistは既定でCP932で出力する。UTF-8モードでも落ちないよう
-        # 復号できないバイトは置換する（判定に使うのはPIDの数字とASCIIのプロセス名だけ）
-        probe = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            creationflags=NO_WINDOW,
-        )
-        return str(pid) in probe.stdout
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    # ゾンビ（終了済みで未回収）は動いていないとみなす
-    try:
-        status = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
-    except (OSError, IndexError):
-        return True
-    return status != "Z"
+    if sys.platform == "win32":
+        # ctypesの型指定はWindowsでだけ存在するため、この分岐の中で行う（他OSの型検査から外す）
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        get_exit_code = kernel32.GetExitCodeProcess
+        get_exit_code.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        get_exit_code.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            # 権限がないだけで存在するプロセスは動いているとみなす。存在しないPIDは終了済み
+            return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+        try:
+            exit_code = wintypes.DWORD()
+            if not get_exit_code(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            # 成否によらず必ずハンドルを閉じる（開きっぱなしにしない）
+            close_handle(handle)
+    # POSIX側は else に置き、Windowsの型検査で到達不能扱いにならないようにする
+    else:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        # ゾンビ（終了済みで未回収）は動いていないとみなす
+        try:
+            status = (
+                Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+            )
+        except (OSError, IndexError):
+            return True
+        return status != "Z"
 
 
 # {
-#   "責務": "指定PIDのプロセスを止める",
-#   "処理": "Windowsはtaskkillで木ごと強制終了する。他OSはSIGTERMを送り、止まらなければSIGKILLで強制終了する",
+#   "責務": "指定PIDのプロセスが終了するまで待つ",
+#   "処理": "50ミリ秒間隔で生存を確認し、TERMINATE_WAIT_SECONDS 以内に終わればTrueを返す",
+#   "引数": {"pid": "待つプロセスのID"},
+#   "戻り値": "期限内に終了していればTrue、残っていればFalse（bool）"
+# }
+def _wait_for_exit(pid: int) -> bool:
+    """プロセスが期限内に終了したかを返す。"""
+    deadline = time.monotonic() + TERMINATE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if not _process_alive(pid):
+            return True
+        time.sleep(0.05)
+    return not _process_alive(pid)
+
+
+# {
+#   "責務": "指定PIDのプロセスを止める（まず穏やかに終了を求め、止まらなければ強制終了する）",
+#   "処理": [
+#     "Windowsはtaskkillを /T（木ごと）で穏やかに要求し、終わらなければ /F で強制終了する。要求自体が失敗した場合は待たずに強制終了する",
+#     "他OSはSIGTERMを送り、止まらなければSIGKILLで強制終了する"
+#   ],
 #   "引数": {"pid": "止めるプロセスのID"},
 #   "戻り値": [],
-#   "エラー": "既に終了していたPIDは無視する"
+#   "エラー": "既に終了していたPIDは無視する。強制終了しても残る場合は呼び出し側が生存を確認する"
 # }
 def _terminate(pid: int) -> None:
     """プロセスを止める。まず穏やかに終了を求め、止まらなければ強制終了する。"""
     # SIGKILLはWindowsに存在しないため、POSIX側を else 分岐に入れて Windows の型検査から外す。
     if sys.platform == "win32":
+        graceful = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T"],
+            capture_output=True,
+            check=False,
+            creationflags=NO_WINDOW,
+        )
+        # 窓を持たないプロセスは穏やかな終了要求が失敗するため、待たずに強制終了へ進む
+        if graceful.returncode == 0 and _wait_for_exit(pid):
+            return
         subprocess.run(
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True,
@@ -108,14 +163,12 @@ def _terminate(pid: int) -> None:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             return
-        deadline = time.monotonic() + TERMINATE_WAIT_SECONDS
-        while time.monotonic() < deadline and _process_alive(pid):
-            time.sleep(0.05)
-        if _process_alive(pid):
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                return
+        if _wait_for_exit(pid):
+            return
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
 
 
 class PlaytestService:
@@ -158,6 +211,53 @@ class PlaytestService:
             return pid
         self.state_path.unlink(missing_ok=True)
         return None
+
+    # {
+    #   責務: [
+    #     is_running: このサービスが起動したプレイテストが今動いているかを返す
+    #   ]
+    #   処理: [
+    #     1: running_pid で記録されたpidの生存を確認する（ゲームが自分で終了していれば False）
+    #   ]
+    #   戻り値: [
+    #     running: 動作中ならTrue（bool）
+    #   ]
+    #   副作用: [
+    #     動いていない記録は running_pid と同じく削除する
+    #   ]
+    # }
+    def is_running(self) -> bool:
+        return self.running_pid() is not None
+
+    # {
+    #   責務: [
+    #     stop: このサービスが起動したプレイテストを止める。他のプロセスには触れない
+    #   ]
+    #   処理: [
+    #     1: 記録されたpidが動いていなければ何もせず False を返す
+    #     2: _terminate で穏やかに止め、止まらなければ強制終了する
+    #     3: まだ生きていれば記録を残して例外にする（表示を「起動中」のまま保つため）
+    #     4: 止まったら記録を削除して True を返す
+    #   ]
+    #   戻り値: [
+    #     stopped: 止めたならTrue、止めるプレイテストがなければFalse（bool）
+    #   ]
+    #   副作用: [
+    #     子プロセスを終了させ、tmp/playtest.json を削除する
+    #   ]
+    #   エラー: [
+    #     強制終了しても残った場合は OSError を送出する
+    #   ]
+    # }
+    def stop(self) -> bool:
+        pid = self.running_pid()
+        if pid is None:
+            return False
+        _terminate(pid)
+        if _process_alive(pid):
+            raise OSError(f"プレイテストを止められませんでした（pid {pid}）")
+        self.state_path.unlink(missing_ok=True)
+        return True
 
     # {
     #   責務: [
