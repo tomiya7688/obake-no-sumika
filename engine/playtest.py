@@ -49,41 +49,68 @@ class PlaytestResult:
     restarted: bool = False
 
 
+# Win32 APIで使う定数。OpenProcessの権限、GetExitCodeProcessの「まだ動いている」値、アクセス拒否のエラー番号
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+ERROR_ACCESS_DENIED = 5
+
+
 # {
 #   "責務": "プロセスが今も動いているかを判定する（Windows/POSIX共通）",
 #   "処理": [
-#     "Windowsではtasklistの出力にPIDが含まれるかを見る",
+#     "Windowsは外部コマンドを起動せず、Win32 APIでプロセスの終了コードを見る。STILL_ACTIVEなら動いている",
 #     "POSIXではos.kill(pid, 0)で存在を確認し、ゾンビは動いていないとみなす"
 #   ],
 #   "引数": {"pid": "確認するプロセスID（int）"},
-#   "戻り値": "動いていればTrue、終了済みならFalse（bool）"
+#   "戻り値": "動いていればTrue、終了済みならFalse（bool）",
+#   "エラー": "Windowsでアクセス拒否以外の理由でプロセスを開けない場合は、存在しないとしてFalseを返す"
 # }
 def _process_alive(pid: int) -> bool:
     """プロセスが今も動いているかを返す（Windows/POSIX共通）。"""
-    if os.name == "nt":
-        # 日本語Windowsのtasklistは既定でCP932で出力する。UTF-8モードでも落ちないよう
-        # 復号できないバイトは置換する（判定に使うのはPIDの数字とASCIIのプロセス名だけ）
-        probe = subprocess.run(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            creationflags=NO_WINDOW,
-        )
-        return str(pid) in probe.stdout
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    # ゾンビ（終了済みで未回収）は動いていないとみなす
-    try:
-        status = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
-    except (OSError, IndexError):
-        return True
-    return status != "Z"
+    if sys.platform == "win32":
+        # ctypesの型指定はWindowsでだけ存在するため、この分岐の中で行う（他OSの型検査から外す）
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        get_exit_code = kernel32.GetExitCodeProcess
+        get_exit_code.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        get_exit_code.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            # 権限がないだけで存在するプロセスは動いているとみなす。存在しないPIDは終了済み
+            return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+        try:
+            exit_code = wintypes.DWORD()
+            if not get_exit_code(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            # 成否によらず必ずハンドルを閉じる（開きっぱなしにしない）
+            close_handle(handle)
+    # POSIX側は else に置き、Windowsの型検査で到達不能扱いにならないようにする
+    else:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        # ゾンビ（終了済みで未回収）は動いていないとみなす
+        try:
+            status = (
+                Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+            )
+        except (OSError, IndexError):
+            return True
+        return status != "Z"
 
 
 # {

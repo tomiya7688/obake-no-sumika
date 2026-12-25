@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -366,39 +365,30 @@ class MainWindowPlaytestTests(unittest.TestCase):
 
 
 # {
-#   "責務": "Windowsのtasklist出力をUTF-8モードで読んでも落ちないことを確かめる",
+#   "責務": "プロセス生存判定（_process_alive）が、自分の子プロセスの生存と終了を正しく判定することを確かめる",
 #   "フィールド": {"なし": "テストケースだけを持つ"}
 # }
 class ProcessAliveTests(unittest.TestCase):
-    """tasklistのCP932出力（日本語の案内文）を含んでも判定が壊れないことを確認する。"""
+    """生存判定が、動いている子プロセスと終了済みの子プロセスを区別することを確認する。"""
 
-    # 日本語Windowsのtasklistが「該当するタスクはありません」を出すときのCP932バイト列
-    CP932_NOTICE = "情報: 指定された条件に一致するタスクは実行されていません。\r\n".encode("cp932")
+    def test_live_child_is_alive_and_exited_child_is_not(self) -> None:
+        """自分の子プロセスは生存中はTrue、終了・回収後はFalseになる。"""
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(child.kill)
+        self.addCleanup(child.wait, 10)
+        self.assertEqual(read_ready(child), "ready")
+        self.assertTrue(_process_alive(child.pid))
+        child.kill()
+        child.wait(timeout=10)
+        self.assertFalse(_process_alive(child.pid))
 
-    def run_tasklist(self, raw: bytes, pid: int) -> bool:
-        """tasklistの出力rawをUTF-8で復号するsubprocess.runを差し替え、_process_aliveを実行する。"""
-
-        # PYTHONUTF8=1のsubprocessは既定でUTF-8復号する。errors指定が無ければ失敗させる
-        def fake_run(args, **kwargs):
-            stdout = raw.decode("utf-8", errors=kwargs.get("errors") or "strict")
-            return subprocess.CompletedProcess(args, 0, stdout=stdout, stderr="")
-
-        # Windows分岐を通すため、engine.playtestのosだけをnt扱いにする
-        fake_os = types.SimpleNamespace(name="nt")
-        with mock.patch("engine.playtest.os", fake_os):
-            with mock.patch("engine.playtest.subprocess.run", side_effect=fake_run) as run:
-                alive = _process_alive(pid)
-        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
-        return alive
-
-    def test_undecodable_tasklist_output_does_not_crash(self) -> None:
-        """CP932の案内文しか無いとき、例外にならず動いていないと判定する。"""
-        self.assertFalse(self.run_tasklist(self.CP932_NOTICE, 1234))
-
-    def test_pid_is_found_even_when_cp932_text_is_present(self) -> None:
-        """CP932の案内文が混ざっていても、PIDを含む行があれば動いていると判定する。"""
-        line = b"python.exe                  1234 Console                    1    10,000 K\r\n"
-        self.assertTrue(self.run_tasklist(line + self.CP932_NOTICE, 1234))
+    @unittest.skipUnless(sys.platform == "win32", "Windows専用の経路（外部コマンドを使わない）")
+    def test_windows_check_does_not_start_an_external_command(self) -> None:
+        """Windowsの生存判定は tasklist などの外部コマンドを起動しない。"""
+        with mock.patch(
+            "engine.playtest.subprocess.run", side_effect=AssertionError("外部コマンド")
+        ):
+            self.assertTrue(_process_alive(os.getpid()))
 
 
 if __name__ == "__main__":
