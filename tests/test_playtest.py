@@ -79,6 +79,35 @@ def launched_of(result: PlaytestResult) -> LaunchedProcess:
     return result.launched
 
 
+# {
+#   "責務": "停止の動作を確かめるための短い Python 子プロセスを起動する",
+#   "処理": "標準入力を閉じ、標準出力を読める状態で起動する。readyと出力した時点で準備完了とみなす",
+#   "引数": {"code": "子プロセスで実行する Python コード"},
+#   "戻り値": "起動した subprocess.Popen（テスト終了時に確実に片付ける）"
+# }
+def spawn_child(code: str) -> subprocess.Popen:
+    """停止の確認用の子プロセスを起動し、テスト終了時に必ず片付ける。"""
+    child = subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    return child
+
+
+# {
+#   "責務": "子プロセスが準備完了を標準出力へ書くのを待ち、その1行を返す",
+#   "処理": "標準出力を1行読み、前後の空白を取り除く",
+#   "引数": {"child": "spawn_child で起動した子プロセス（標準出力を開いている）"},
+#   "戻り値": "読んだ1行（str）。出力が無ければ空文字"
+# }
+def read_ready(child: subprocess.Popen) -> str:
+    """子プロセスの準備完了の行を読む。標準出力を開いていない場合は失敗にする。"""
+    assert child.stdout is not None
+    return child.stdout.readline().strip()
+
+
 class PlaytestServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
@@ -143,6 +172,60 @@ class PlaytestServiceTests(unittest.TestCase):
     def test_unknown_runtime_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             self.service.start("flash")
+
+    def discard_child(self, child: subprocess.Popen) -> None:
+        """テストが残した子プロセスを止めて片付ける（既に終わっていれば何もしない）。"""
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=10)
+        if child.stdout is not None:
+            child.stdout.close()
+
+    def record_child(self, child: subprocess.Popen) -> None:
+        """子プロセスをプレイテストの記録として書く（起動したのと同じ形式にする）。"""
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text(
+            json.dumps({"pid": child.pid, "runtime": PYTHON}), encoding="utf-8"
+        )
+
+    def test_stop_is_false_when_nothing_is_recorded(self) -> None:
+        self.assertFalse(self.service.is_running())
+        self.assertFalse(self.service.stop())
+
+    def test_stop_terminates_the_recorded_child_and_clears_the_record(self) -> None:
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.record_child(child)
+        self.assertTrue(self.service.is_running())
+        self.assertTrue(self.service.stop())
+        self.assertIsNotNone(child.wait(timeout=10))
+        self.assertFalse(self.service.is_running())
+        self.assertFalse(self.service.state_path.exists())
+
+    def test_stop_kills_a_child_that_ignores_terminate(self) -> None:
+        code = (
+            "import signal, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        child = spawn_child(code)
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.record_child(child)
+        self.assertTrue(self.service.stop())
+        self.assertIsNotNone(child.wait(timeout=10))
+        self.assertFalse(_process_alive(child.pid))
+
+    def test_game_exiting_by_itself_turns_the_state_back_to_stopped(self) -> None:
+        child = spawn_child("print('ready', flush=True)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.record_child(child)
+        child.wait(timeout=10)
+        self.assertFalse(self.service.is_running())
+        self.assertFalse(self.service.stop())
 
     @unittest.skipUnless(GODOT, "Godot runtime unavailable; set GODOT_BIN")
     def test_godot_runtime_really_runs_the_project(self) -> None:

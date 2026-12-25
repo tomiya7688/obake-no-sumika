@@ -82,3 +82,56 @@ def save_and_playtest(
     if not save():
         return None
     return playtest(root, project_dir, status, runtime)
+
+
+# {
+#   責務: [
+#     playtest_running: エンジンが起動したプレイテストが今動いているかを返す（画面の状態表示用）
+#   ]
+#   処理: [
+#     1: PlaytestService の記録とpidの生存を確認する。ゲームが自分で終了していれば停止中になる
+#   ]
+#   引数: [
+#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+#   ]
+#   戻り値: [
+#     running: 起動中ならTrue（bool）
+#   ]
+#   副作用: [
+#     動いていない記録は削除される。画面は変えない
+#   ]
+# }
+def playtest_running(project_dir: Path) -> bool:
+    return PlaytestService(project_dir / "engine_project.json").is_running()
+
+
+# {
+#   責務: [
+#     stop_playtest: エンジンが起動したプレイテストを止め、結果を状態表示に出す
+#   ]
+#   処理: [
+#     1: PlaytestService.stop で止める（起動していなければ何もしない）
+#     2: 止めた・止めるものがなかった・止められなかったのいずれかを状態表示に出す
+#     3: 止められなかったときはエラー画面を出す
+#   ]
+#   引数: [
+#     root: 親ウィンドウ
+#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+#     status: 状態表示の変数
+#   ]
+#   戻り値: [
+#     stopped: 止めたならTrue（bool）
+#   ]
+#   副作用: [
+#     エンジンが起動したゲームの子プロセスを止める。他のプロセスには触れない
+#   ]
+# }
+def stop_playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar) -> bool:
+    try:
+        stopped = PlaytestService(project_dir / "engine_project.json").stop()
+    except OSError as error:
+        status.set("プレイテストを止められませんでした")
+        messagebox.showerror("止められません", str(error), parent=root)
+        return False
+    status.set("プレイテストを停止しました" if stopped else "起動中のプレイテストはありません")
+    return stopped
