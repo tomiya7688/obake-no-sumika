@@ -28,6 +28,21 @@ PREVIEW_SIZE = (480, round(480 * ROOM.height / ROOM.width))
 
 Size = tuple[int, int]
 
+# 1文字キー（小文字）から道具の識別子へ。描画キャンバスにフォーカスがあるときだけ効く。
+# {"責務": "道具切替キーと道具の表示名の対応を定める",
+#  "処理": "キーの小文字を tool_var の値へ写す辞書",
+#  "引数": [],
+#  "戻り値": ["辞書"]}
+TOOL_KEYS: dict[str, str] = {"p": "pencil", "e": "eraser", "i": "eyedropper", "f": "fill"}
+TOOL_LABELS: dict[str, str] = {
+    "pencil": "えんぴつ",
+    "eraser": "透明消しゴム",
+    "eyedropper": "スポイト",
+    "fill": "塗りつぶし",
+}
+# Tk の event.state でCtrlが押されているビット（Windows/Linux共通の 0x0004）。
+CONTROL_KEY_STATE = 0x0004
+
 
 # {"責務": "JSONから読んだ値を整数として取り出す",
 #  "処理": "int・float・str だけを int に変換し、それ以外は TypeError にする",
@@ -302,6 +317,12 @@ class ObjectEditor:
         self.draw_canvas.bind("<B3-Motion>", self.continue_erase)
         self.draw_canvas.bind("<ButtonRelease-3>", self.end_paint)
         self.draw_canvas.bind("<Control-MouseWheel>", self.zoom_with_wheel)
+        # 描画キャンバスを押したときだけフォーカスを移し、1文字キーの道具切替を効かせる。
+        # 入力欄（名前・タグ）で文字を打つときは道具が変わらないようにするため。
+        self.draw_canvas.bind("<ButtonPress-1>", self.focus_draw_canvas, add="+")
+        self.draw_canvas.bind("<KeyPress>", self.select_tool_by_key)
+        # Ctrl+Z は「1つ戻す」ボタンと同じ動作にする。
+        self.root.bind("<Control-z>", self.undo_shortcut)
 
         tools = ttk.LabelFrame(outer, text="キャンバスと色", padding=10)
         tools.grid(row=0, column=1, padx=12, sticky="ns")
@@ -568,6 +589,35 @@ class ObjectEditor:
         self.pixels = self.undo_stack.pop()
         self.redraw_editor()
         self.redraw_preview()
+
+    # {"責務": "Ctrl+Zで1つ戻す操作を受け付ける",
+    #  "処理": "undoと同じ処理を行い、Tkの既定動作を止める",
+    #  "引数": ["_event: キー入力イベント（使わない）"],
+    #  "戻り値": ["'break': Tkの既定処理を止める"]}
+    def undo_shortcut(self, _event: tk.Event | None = None) -> str:
+        self.undo()
+        return "break"
+
+    # {"責務": "描画キャンバスにフォーカスを移す",
+    #  "処理": "押されたキャンバスへフォーカスを移し、1文字キーの道具切替を受け取れるようにする",
+    #  "引数": ["_event: マウス押下イベント（使わない）"],
+    #  "戻り値": ["なし"]}
+    def focus_draw_canvas(self, _event: tk.Event | None = None) -> None:
+        self.draw_canvas.focus_set()
+
+    # {"責務": "1文字キーで道具を切り替える（P=えんぴつ、E=透明消しゴム、I=スポイト、F=塗りつぶし）",
+    #  "処理": "Ctrlを含まないキーを小文字にしてTOOL_KEYSを引き、対応する道具があれば切り替えて状態欄に表示する",
+    #  "引数": ["event: キー入力イベント（keysymとstateを使う）"],
+    #  "戻り値": ["なし"]}
+    def select_tool_by_key(self, event: tk.Event) -> None:
+        # Tk の state は環境により int または str で届くため、int のときだけCtrlを判定する。
+        if isinstance(event.state, int) and event.state & CONTROL_KEY_STATE:
+            return
+        tool = TOOL_KEYS.get(str(event.keysym).lower())
+        if tool is None:
+            return
+        self.tool_var.set(tool)
+        self.status_var.set(f"道具を「{TOOL_LABELS[tool]}」に切り替えました。")
 
     def flip_horizontal(self) -> None:
         self.snapshot()

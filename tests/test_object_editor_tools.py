@@ -390,6 +390,45 @@ class ObjectEditorToolTests(unittest.TestCase):
         ask.assert_not_called()
         save.assert_called_once()
 
+    def make_key_editor(self) -> Any:
+        """道具切替だけを試す。Tk窓は作らず、変数の代わりに記録用の部品を置く。"""
+
+        class Recorder:
+            def __init__(self) -> None:
+                self.value: object = None
+
+            def set(self, value: object) -> None:
+                self.value = value
+
+        editor: Any = ObjectEditor.__new__(ObjectEditor)
+        editor.tool_var = Recorder()
+        editor.status_var = Recorder()
+        return editor
+
+    def test_tool_keys_switch_tools_regardless_of_case(self):
+        editor = self.make_key_editor()
+        for keysym, tool in (("p", "pencil"), ("E", "eraser"), ("i", "eyedropper"), ("F", "fill")):
+            with self.subTest(keysym=keysym):
+                editor.select_tool_by_key(SimpleNamespace(keysym=keysym, state=0))
+                self.assertEqual(editor.tool_var.value, tool)
+        self.assertIn("塗りつぶし", editor.status_var.value)
+
+    def test_unknown_or_ctrl_keys_keep_the_current_tool(self):
+        editor = self.make_key_editor()
+        editor.tool_var.set("fill")
+        editor.select_tool_by_key(SimpleNamespace(keysym="x", state=0))
+        editor.select_tool_by_key(
+            SimpleNamespace(keysym="e", state=object_editor.CONTROL_KEY_STATE)
+        )
+        self.assertEqual(editor.tool_var.value, "fill")
+
+    def test_ctrl_z_runs_undo_and_stops_default_handling(self):
+        editor = self.make_editor([[None]])
+        with mock.patch.object(editor, "undo") as undo:
+            result = editor.undo_shortcut()
+        undo.assert_called_once_with()
+        self.assertEqual(result, "break")
+
 
 if __name__ == "__main__":
     unittest.main()
