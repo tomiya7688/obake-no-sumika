@@ -440,6 +440,24 @@ class ObjectEditorToolTests(unittest.TestCase):
             undo.assert_not_called()
             self.assertIsNone(result)
 
+    def test_undo_ends_the_stroke_so_a_later_drag_does_not_paint(self):
+        editor: Any = self.make_editor([[None]])
+        editor.undo_stack = [[[None]]]
+        editor.painting = True
+        editor.last_cell = (0, 0)
+        event = SimpleNamespace(x=0, y=0)
+        with (
+            mock.patch.object(editor, "redraw_editor"),
+            mock.patch.object(editor, "redraw_preview"),
+            mock.patch.object(editor, "paint_event") as paint,
+        ):
+            editor.undo()
+            self.assertFalse(editor.painting)
+            self.assertIsNone(editor.last_cell)
+            editor.continue_paint(event)
+            editor.continue_erase(event)
+        paint.assert_not_called()
+
     def test_ctrl_z_on_the_canvas_still_undoes(self):
         editor: Any = self.make_editor([[None]])
         event = SimpleNamespace(widget=SimpleNamespace(winfo_class=lambda: "Canvas"))

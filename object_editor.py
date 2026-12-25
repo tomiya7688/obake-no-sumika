@@ -324,6 +324,7 @@ class ObjectEditor:
         # 描画キャンバスを押したときだけフォーカスを移し、1文字キーの道具切替を効かせる。
         # 入力欄（名前・タグ）で文字を打つときは道具が変わらないようにするため。
         self.draw_canvas.bind("<ButtonPress-1>", self.focus_draw_canvas, add="+")
+        self.draw_canvas.bind("<ButtonPress-3>", self.focus_draw_canvas, add="+")
         self.draw_canvas.bind("<KeyPress>", self.select_tool_by_key)
         # Ctrl+Z は「1つ戻す」ボタンと同じ動作にする。
         self.root.bind("<Control-z>", self.undo_shortcut)
@@ -587,7 +588,14 @@ class ObjectEditor:
         self.redraw_editor()
         self.redraw_preview()
 
+    # {"責務": "直前の描画操作を1つ取り消す",
+    #  "処理": "描画中のストロークを終えてから、履歴が空でなければ直前の画素へ戻して再描画する",
+    #  "引数": [],
+    #  "戻り値": ["なし"]}
     def undo(self) -> None:
+        # 取り消し後にボタンを押したままドラッグしても、履歴にない描画を再開しないよう先に止める。
+        self.painting = False
+        self.last_cell = None
         if not self.undo_stack:
             return
         self.pixels = self.undo_stack.pop()
