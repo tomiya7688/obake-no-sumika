@@ -39,6 +39,8 @@ class MainWindow:
         self.project_creator = project_creator or ProjectCreator()
         self.status = tk.StringVar(value="準備できました")
         self._launch_poll_ids: set[str] = set()
+        # プレイテストの状態表示の定期確認。起動待ちの監視とは分けて管理する
+        self._state_poll_ids: set[str] = set()
         # 実行中のGodot準備。選択や画面が変わったら破棄し、起動しない
         self._godot_future: Future[GodotInvocation] | None = None
         self._godot_button: ttk.Button | None = None
@@ -225,12 +227,12 @@ class MainWindow:
     # }
     def _schedule_playtest_poll(self) -> None:
         def check() -> None:
-            self._launch_poll_ids.discard(callback_id)
+            self._state_poll_ids.discard(callback_id)
             self._refresh_playtest_state()
             self._schedule_playtest_poll()
 
         callback_id = self.root.after(PLAYTEST_POLL_MS, check)
-        self._launch_poll_ids.add(callback_id)
+        self._state_poll_ids.add(callback_id)
 
     # {
     #   責務: [
@@ -371,6 +373,9 @@ class MainWindow:
         for callback_id in self._launch_poll_ids:
             self.root.after_cancel(callback_id)
         self._launch_poll_ids.clear()
+        for callback_id in self._state_poll_ids:
+            self.root.after_cancel(callback_id)
+        self._state_poll_ids.clear()
         # Preserve the previous behavior: closing the engine does not kill
         # independently running games/editors; their logs remain on disk.
 
