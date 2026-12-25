@@ -40,6 +40,10 @@ TOOL_LABELS: dict[str, str] = {
     "eyedropper": "スポイト",
     "fill": "塗りつぶし",
 }
+# 文字入力欄のTkクラス名。ここにフォーカスがあるときはCtrl+Zを入力側へ渡す。
+TEXT_ENTRY_CLASSES = frozenset(
+    {"Entry", "TEntry", "Text", "Combobox", "TCombobox", "Spinbox", "TSpinbox"}
+)
 # Tk の event.state でCtrlが押されているビット（Windows/Linux共通の 0x0004）。
 CONTROL_KEY_STATE = 0x0004
 
@@ -590,11 +594,13 @@ class ObjectEditor:
         self.redraw_editor()
         self.redraw_preview()
 
-    # {"責務": "Ctrl+Zで1つ戻す操作を受け付ける",
-    #  "処理": "undoと同じ処理を行い、Tkの既定動作を止める",
-    #  "引数": ["_event: キー入力イベント（使わない）"],
-    #  "戻り値": ["'break': Tkの既定処理を止める"]}
-    def undo_shortcut(self, _event: tk.Event | None = None) -> str:
+    # {"責務": "Ctrl+Zで1つ戻す操作を受け付ける（入力欄では入力側の既定動作に任せる）",
+    #  "処理": "フォーカス先が文字入力欄（Entry/Text/Combobox/Spinbox）なら何もせず既定動作へ渡す。それ以外はundoを行い既定動作を止める",
+    #  "引数": ["event: キー入力イベント（event.widgetの種類を見る。Noneなら入力欄ではないものとする）"],
+    #  "戻り値": ["'break': 既定動作を止めた。None: 入力欄のため既定動作へ渡した"]}
+    def undo_shortcut(self, event: tk.Event | None = None) -> str | None:
+        if event is not None and event.widget.winfo_class() in TEXT_ENTRY_CLASSES:
+            return None
         self.undo()
         return "break"
 

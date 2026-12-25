@@ -429,6 +429,25 @@ class ObjectEditorToolTests(unittest.TestCase):
         undo.assert_called_once_with()
         self.assertEqual(result, "break")
 
+    def test_ctrl_z_in_a_text_field_leaves_the_canvas_alone(self):
+        editor: Any = self.make_editor([[None]])
+        for widget_class in ("TEntry", "Text", "TCombobox", "TSpinbox"):
+            with self.subTest(widget_class=widget_class), mock.patch.object(editor, "undo") as undo:
+                event = SimpleNamespace(
+                    widget=SimpleNamespace(winfo_class=lambda c=widget_class: c)
+                )
+                result = editor.undo_shortcut(event)
+            undo.assert_not_called()
+            self.assertIsNone(result)
+
+    def test_ctrl_z_on_the_canvas_still_undoes(self):
+        editor: Any = self.make_editor([[None]])
+        event = SimpleNamespace(widget=SimpleNamespace(winfo_class=lambda: "Canvas"))
+        with mock.patch.object(editor, "undo") as undo:
+            result = editor.undo_shortcut(event)
+        undo.assert_called_once_with()
+        self.assertEqual(result, "break")
+
 
 if __name__ == "__main__":
     unittest.main()
