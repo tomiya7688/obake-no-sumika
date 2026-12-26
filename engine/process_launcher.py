@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,52 @@ from typing import Any
 
 from .godot_runner import GodotInvocation, prepare_godot_invocation, prepare_godot_invocation_async
 from .project_manifest import ProjectManifest
+
+# エンジンが意図的に止めたプロセスのpid（再起動・停止）。終了を見た側が異常終了の画面を出さないために使う
+_INTENTIONAL_STOPS: set[int] = set()
+_INTENTIONAL_STOPS_LOCK = threading.Lock()
+
+
+# {
+#   "責務": "エンジンが意図的に止めるプロセスのpidを記録する",
+#   "処理": "ロック内で _INTENTIONAL_STOPS に pid を入れる",
+#   "引数": {"pid": "エンジンが止めるプロセスのID"},
+#   "戻り値": [],
+#   "副作用": "モジュール内の停止記録を1件増やす"
+# }
+def mark_intentional_stop(pid: int) -> None:
+    """エンジンが止めるpidを記録する。"""
+    with _INTENTIONAL_STOPS_LOCK:
+        _INTENTIONAL_STOPS.add(pid)
+
+
+# {
+#   "責務": "指定PIDの意図的な停止の記録を1回だけ取り出し、記録を消す",
+#   "処理": "ロック内で pid の記録を探し、あれば消してTrueを返す",
+#   "引数": {"pid": "終了したプロセスのID"},
+#   "戻り値": "意図的な停止ならTrue、勝手に終了したならFalse（bool）",
+#   "副作用": "記録があれば削除する"
+# }
+def consume_intentional_stop(pid: int) -> bool:
+    """意図的な停止の記録を1回だけ取り出す。"""
+    with _INTENTIONAL_STOPS_LOCK:
+        if pid in _INTENTIONAL_STOPS:
+            _INTENTIONAL_STOPS.discard(pid)
+            return True
+        return False
+
+
+# {
+#   "責務": "新しく起動したpidに残っている古い停止記録を消す（pidの再利用で誤判定しないため）",
+#   "処理": "ロック内で pid の記録があれば消す",
+#   "引数": {"pid": "新しく起動したプロセスのID"},
+#   "戻り値": [],
+#   "副作用": "古い停止記録を削除する"
+# }
+def forget_intentional_stop(pid: int) -> None:
+    """新しく起動したpidの古い停止記録を消す。"""
+    with _INTENTIONAL_STOPS_LOCK:
+        _INTENTIONAL_STOPS.discard(pid)
 
 
 @dataclass(frozen=True)
@@ -22,6 +69,16 @@ class LaunchedProcess:
 
     def poll(self) -> int | None:
         return self.process.poll()
+
+    # {
+    #   "責務": "このプロセスがエンジンの再起動・停止で止められたかを返し、記録を消す",
+    #   "処理": "pidの停止記録を1回だけ取り出す",
+    #   "引数": {},
+    #   "戻り値": "エンジンが止めたならTrue、勝手に終了したならFalse（bool）",
+    #   "副作用": "停止記録を削除する"
+    # }
+    def consume_engine_stop(self) -> bool:
+        return consume_intentional_stop(self.process.pid)
 
     def log_tail(self, max_bytes: int = 8192) -> str:
         # Read only the tail, not an unbounded stream or a blocking PIPE.
@@ -142,4 +199,6 @@ class ProcessLauncher:
             log_path = Path(log.name)
         # Popen duplicated/inherited the file handle. The parent need not keep
         # it open, and output remains available after the engine window closes.
+        # 新しいプロセスのpidに古い停止記録が残っていても、今回の終了を停止と誤認しないよう消す
+        forget_intentional_stop(process.pid)
         return LaunchedProcess(process, log_path)

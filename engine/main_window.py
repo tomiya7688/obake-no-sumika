@@ -463,12 +463,33 @@ class MainWindow:
         callback_id = self.root.after(150, check)
         self._launch_poll_ids.add(callback_id)
 
+    # {
+    #   "責務": "起動したプロセスの終了を確かめ、実行中・正常終了・異常終了の表示を出す",
+    #   "処理": [
+    #     "1: まだ動いていれば、初回だけ実行中の表示をして再予約する",
+    #     "2: エンジンが意図的に止めた（再起動・停止）プロセスなら、異常終了の画面を出さず停止の表示にする",
+    #     "3: 正常終了なら終了の表示にする",
+    #     "4: 勝手に異常終了したなら、終了コードとログ末尾を画面に出す"
+    #   ],
+    #   "引数": {
+    #     "label": "画面に出す対象の名前",
+    #     "launched": "起動したプロセス",
+    #     "announced": "実行中の表示を出し済みかどうか"
+    #   },
+    #   "戻り値": [],
+    #   "副作用": "状態表示を変える。動いている間は次の確認を予約する。異常終了時はエラー画面を出す",
+    #   "エラー": "ログを読めない場合はその旨を画面に出す。例外は送出しない"
+    # }
     def _poll_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None:
         exit_code = launched.poll()
         if exit_code is None:
             if not announced:
                 self.status.set(f"{label}を実行中です")
             self._schedule_launch_poll(label, launched, announced=True)
+            return
+        # 再起動・停止でエンジンが止めたものは、異常終了として扱わない
+        if launched.consume_engine_stop():
+            self.status.set(f"{label}を止めました")
             return
         if exit_code == 0:
             self.status.set(f"{label}が終了しました")

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .manifest_loader import load_project_manifest
-from .process_launcher import LaunchedProcess, ProcessLauncher
+from .process_launcher import LaunchedProcess, ProcessLauncher, mark_intentional_stop
 from .project_diagnostics import ERROR, Diagnostic, diagnose_project, summarize
 
 STATE_FILE_NAME = "playtest.json"
@@ -122,7 +122,7 @@ def _process_alive(pid: int) -> bool:
 
 
 # {
-#   "責務": "指定PIDのプロセスが終了するまで待つ",
+#   "責務": "指定PIDが終了するまで待つ",
 #   "処理": "50ミリ秒間隔で生存を確認し、TERMINATE_WAIT_SECONDS 以内に終わればTrueを返す",
 #   "引数": {"pid": "待つプロセスのID"},
 #   "戻り値": "期限内に終了していればTrue、残っていればFalse（bool）"
@@ -140,6 +140,7 @@ def _wait_for_exit(pid: int) -> bool:
 # {
 #   "責務": "指定PIDのプロセスを止める（まず穏やかに終了を求め、止まらなければ強制終了する）",
 #   "処理": [
+#     "0: 止める前に意図的な停止として記録し、終了を見た側が異常終了として表示しないようにする",
 #     "Windowsはtaskkillを /T（木ごと）で穏やかに要求し、終わらなければ /F で強制終了する。要求自体が失敗した場合は待たずに強制終了する",
 #     "他OSはSIGTERMを送り、止まらなければSIGKILLで強制終了する"
 #   ],
@@ -149,6 +150,7 @@ def _wait_for_exit(pid: int) -> bool:
 # }
 def _terminate(pid: int) -> None:
     """プロセスを止める。まず穏やかに終了を求め、止まらなければ強制終了する。"""
+    mark_intentional_stop(pid)
     # SIGKILLはWindowsに存在しないため、POSIX側を else 分岐に入れて Windows の型検査から外す。
     if sys.platform == "win32":
         graceful = subprocess.run(

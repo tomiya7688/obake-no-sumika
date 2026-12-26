@@ -473,6 +473,65 @@ class MainWindowPlaytestTests(unittest.TestCase):
         assert self.window._playtest_button is not None
         self.assertNotIn("disabled", self.window._playtest_button.state())
 
+    def start_capturing_launches(self, launches: list[tuple[str, LaunchedProcess]]):
+        """Pythonで起動し、起動監視へ渡される（label, launched）を記録する。"""
+        real_start = playtest_ui.start_playtest
+        return mock.patch.multiple(
+            self.window,
+            _schedule_launch_poll=lambda label, launched, announced: launches.append(
+                (label, launched)
+            ),
+        ), mock.patch.object(
+            playtest_ui,
+            "start_playtest",
+            side_effect=lambda project, runtime: real_start(project, PYTHON),
+        )
+
+    def stop_idle(self) -> bool:
+        """画面の予約処理を進め、停止の確認が終わったら True を返す。"""
+        self.root.update()
+        return self.window._stop_future is None
+
+    def test_restart_does_not_report_the_stopped_previous_game_as_an_error(self) -> None:
+        """再起動で前回分を止めても、異常終了の画面は出さず停止の表示にする。"""
+        launches: list[tuple[str, LaunchedProcess]] = []
+        window_patch, start_patch = self.start_capturing_launches(launches)
+        with window_patch, start_patch, mock.patch("engine.main_window.messagebox") as box:
+            self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
+            self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
+            label, first = launches[0]
+            first.process.wait(timeout=30)
+            self.window._poll_launch(label, first, announced=False)
+        box.showerror.assert_not_called()
+        self.assertIn("止めました", self.window.status.get())
+
+    def test_stop_button_does_not_report_the_stopped_game_as_an_error(self) -> None:
+        """停止ボタンで止めたゲームは、異常終了の画面を出さない。"""
+        launches: list[tuple[str, LaunchedProcess]] = []
+        window_patch, start_patch = self.start_capturing_launches(launches)
+        with window_patch, start_patch, mock.patch("engine.main_window.messagebox") as box:
+            self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
+            self.window._stop_playtest()
+            self.assertTrue(wait_until(self.stop_idle))
+            label, launched = launches[0]
+            launched.process.wait(timeout=30)
+            self.window._poll_launch(label, launched, announced=False)
+        box.showerror.assert_not_called()
+        self.assertIn("止めました", self.window.status.get())
+
+    def test_an_unexpected_exit_is_still_reported(self) -> None:
+        """エンジンが止めていないプロセスの異常終了は、従来どおり画面に出す。"""
+        log = Path(self.temp.name) / "unexpected.log"
+        log.write_text("boom\n", encoding="utf-8")
+        process = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(3)"])
+        process.wait(timeout=30)
+        with mock.patch("engine.main_window.messagebox") as box:
+            self.window._poll_launch("テスト", LaunchedProcess(process, log), announced=False)
+        box.showerror.assert_called_once()
+
     def test_closing_the_window_cancels_the_pending_start_check(self) -> None:
         gate = threading.Event()
         self.addCleanup(gate.set)
