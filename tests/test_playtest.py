@@ -13,8 +13,11 @@ import threading
 import time
 import types
 import unittest
+import weakref
+from collections.abc import Callable
 from concurrent.futures import Future
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +32,7 @@ if HAS_TK:
     import conversation_editor
     from engine import playtest_ui
     from engine.main_window import MainWindow
+from engine.godot_runner import prepare_godot_invocation_async
 from engine.manifest_loader import load_project_manifest
 from engine.playtest import (
     PYTHON,
@@ -288,6 +292,60 @@ class PlaytestServiceTests(unittest.TestCase):
             launched_of(result).process.wait(timeout=60), 0, launched_of(result).log_tail()
         )
         self.assertIn("GODOT_SMOKE_OK", launched_of(result).log_tail())
+
+
+# {
+#   "責務": "ワーカースレッドを起動する処理が、起動前に呼び出し側スレッドで循環参照のTk画面を回収することを確かめる",
+#   "処理": "自動GCを止めて閉じた画面の循環ゴミを作り、各起動口の直後に回収済みかを確かめる",
+#   "フィールド": {}
+# }
+@unittest.skipUnless(HAS_TK, TK_SKIP_REASON)
+class WorkerStartCollectsTkGarbageTests(unittest.TestCase):
+    # {
+    #   "責務": "自己参照を持つ入れ物に、閉じたTk画面と変数を入れて手放し、GCでしか消えないゴミを作る",
+    #   "処理": "Tkを作って変数と一緒に循環参照へ入れ、destroy してから参照を外す",
+    #   "引数": [],
+    #   "戻り値": {"ref": "閉じた画面への弱参照"}
+    # }
+    def make_tk_garbage(self) -> weakref.ReferenceType:
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(f"Tk を開けません: {error}")
+        root.withdraw()
+        holder = types.SimpleNamespace(root=root, value=tk.StringVar(master=root))
+        holder.me = holder
+        root.destroy()
+        return weakref.ref(root)
+
+    # {
+    #   "責務": "プレイテストの起動・停止とGodot準備の起動口が、戻る前にTkの循環ゴミを回収することを確かめる",
+    #   "処理": "サービスを無害な差し替えにし、自動GCを止めたまま起動口を呼んで弱参照が消えることを見る",
+    #   "引数": [],
+    #   "戻り値": []
+    # }
+    def test_each_worker_start_collects_on_the_calling_thread(self) -> None:
+        self.addCleanup(gc.collect)
+        if gc.isenabled():
+            self.addCleanup(gc.enable)
+        gc.disable()
+        missing = ROOT / "no-such-project"
+        starts: dict[str, Callable[[], Future[Any]]] = {
+            "start": lambda: playtest_ui.start_playtest(missing, PYTHON),
+            "stop": lambda: playtest_ui.start_stop_playtest(missing),
+            "godot": lambda: prepare_godot_invocation_async(missing / "engine_project.json"),
+        }
+        with (
+            mock.patch.object(PlaytestService, "start", return_value=None),
+            mock.patch.object(PlaytestService, "stop", return_value=False),
+        ):
+            for name, start in starts.items():
+                with self.subTest(name):
+                    garbage = self.make_tk_garbage()
+                    self.assertIsNotNone(garbage())
+                    future = start()
+                    self.assertIsNone(garbage())
+                    future.exception(timeout=10)
 
 
 @unittest.skipUnless(HAS_TK, TK_SKIP_REASON)
