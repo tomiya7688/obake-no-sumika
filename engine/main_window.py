@@ -484,15 +484,22 @@ class MainWindow:
         except TemplateError as exc:
             messagebox.showerror("作成できません", str(exc))
             return
-        template_id = choose_template(self.root, templates, DEFAULT_TEMPLATE_ID)
-        if template_id is None:
-            return
         parent = filedialog.askdirectory(
             title="作成先フォルダーを選択",
             parent=self.root,
             initialdir=str(self.manifest.root.parent),
         )
         if not parent:
+            return
+        # 確認画面で作成先・名前・テンプレートを見せ、「作成」を押した時だけ作る（キャンセルなら何も作らない）
+        template_id = choose_template(
+            self.root,
+            templates,
+            DEFAULT_TEMPLATE_ID,
+            project_name=name,
+            destination=Path(parent),
+        )
+        if template_id is None:
             return
         try:
             manifest_path = self.project_creator.create_project(Path(parent), name, template_id)
