@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import threading
 import tkinter as tk
 from collections.abc import Callable
@@ -86,8 +87,9 @@ def playtest(
 #   ]
 #   処理: [
 #     1: PlaytestService を呼び出し側スレッドで作り、対象を固定する
-#     2: 別スレッドで start を呼ぶ。ワーカーは開始前に cancel されていないか確かめる
-#     3: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
+#     2: 呼び出し側（UI）スレッドで gc.collect し、閉じた画面のTk変数やTkインタープリタをワーカー側で破棄させない
+#     3: 別スレッドで start を呼ぶ。ワーカーは開始前に cancel されていないか確かめる
+#     4: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
 #   ]
 #   引数: [
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
@@ -112,6 +114,8 @@ def start_playtest(project_dir: Path, runtime: str = GODOT) -> Future[PlaytestRe
         except BaseException as error:
             future.set_exception(error)
 
+    # 循環参照のTkオブジェクトがワーカー側のGCで破棄されると Tcl が異常終了するため、先に回収する
+    gc.collect()
     threading.Thread(target=work, name="playtest-start", daemon=True).start()
     return future
 
@@ -216,8 +220,10 @@ def playtest_running(project_dir: Path) -> bool:
 #     start_stop_playtest: エンジンが起動したプレイテストを止める処理を、UIスレッドの外（ワーカー）で始める
 #   ]
 #   処理: [
-#     1: PlaytestService を作り、別スレッドで stop を呼ぶ
-#     2: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
+#     1: PlaytestService を作る
+#     2: 呼び出し側（UI）スレッドで gc.collect し、Tkオブジェクトをワーカー側で破棄させない
+#     3: 別スレッドで stop を呼ぶ
+#     4: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
 #   ]
 #   引数: [
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
@@ -239,6 +245,7 @@ def start_stop_playtest(project_dir: Path) -> Future[bool]:
         except BaseException as error:
             future.set_exception(error)
 
+    gc.collect()
     threading.Thread(target=work, name="playtest-stop", daemon=True).start()
     return future
 
