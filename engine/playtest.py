@@ -141,7 +141,7 @@ def _wait_for_exit(pid: int) -> bool:
 #   "責務": "指定PIDのプロセスを止める（まず穏やかに終了を求め、止まらなければ強制終了する）",
 #   "処理": [
 #     "0: 止める前に意図的な停止として記録し、終了を見た側が異常終了として表示しないようにする",
-#     "Windowsはtaskkillを /T（木ごと）で穏やかに要求し、終わらなければ /F で強制終了する。要求自体が失敗した場合は待たずに強制終了する",
+#     "Windowsはtaskkillを /T（木ごと）で穏やかに要求し、終わらなければ /F で強制終了する。要求自体が失敗した場合は待たずに強制終了する。強制終了後は TERMINATE_WAIT_SECONDS 以内の終了を待つ",
 #     "他OSはSIGTERMを送り、止まらなければSIGKILLで強制終了する"
 #   ],
 #   "引数": {"pid": "止めるプロセスのID"},
@@ -168,6 +168,8 @@ def _terminate(pid: int) -> None:
             check=False,
             creationflags=NO_WINDOW,
         )
+        # TerminateProcess は非同期に効くため、終了するまで待ってから呼び出し側へ返す（直後の生存確認で誤判定しないため）
+        _wait_for_exit(pid)
     else:
         try:
             os.kill(pid, signal.SIGTERM)
