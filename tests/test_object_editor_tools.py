@@ -443,6 +443,7 @@ class ObjectEditorToolTests(unittest.TestCase):
     def test_undo_ends_the_stroke_so_a_later_drag_does_not_paint(self):
         editor: Any = self.make_editor([[None]])
         editor.undo_stack = [[[None]]]
+        editor.redo_stack = []
         editor.painting = True
         editor.last_cell = (0, 0)
         event = SimpleNamespace(x=0, y=0)
@@ -465,6 +466,116 @@ class ObjectEditorToolTests(unittest.TestCase):
             result = editor.undo_shortcut(event)
         undo.assert_called_once_with()
         self.assertEqual(result, "break")
+
+    # {"責務": "やり直しの履歴操作（取り消し・やり直し・新しい描画による履歴の破棄）を試験用の編集窓なしで確かめる補助",
+    #  "処理": "redo_stack と描画・プレビュー再描画を空の部品に置き換えた ObjectEditor を作る",
+    #  "引数": ["pixels: 初期の画素"],
+    #  "戻り値": ["ObjectEditor 相当のテスト用オブジェクト"]}
+    def make_history_editor(self, pixels: list[list[str | None]]) -> Any:
+        editor: Any = self.make_editor(pixels)
+        editor.undo_stack = []
+        editor.redo_stack = []
+        editor.painting = False
+        editor.last_cell = None
+        return editor
+
+    def test_redo_restores_what_undo_removed(self):
+        editor = self.make_history_editor([[None]])
+        with (
+            mock.patch.object(editor, "redraw_editor"),
+            mock.patch.object(editor, "redraw_preview"),
+        ):
+            editor.snapshot()
+            editor.pixels = [["#ff0000"]]
+            editor.undo()
+            self.assertEqual(editor.pixels, [[None]])
+            editor.redo()
+        self.assertEqual(editor.pixels, [["#ff0000"]])
+        self.assertEqual(editor.redo_stack, [])
+
+    def test_a_new_change_after_undo_discards_redo_history(self):
+        editor = self.make_history_editor([[None]])
+        with (
+            mock.patch.object(editor, "redraw_editor"),
+            mock.patch.object(editor, "redraw_preview"),
+        ):
+            editor.snapshot()
+            editor.pixels = [["#ff0000"]]
+            editor.undo()
+            editor.snapshot()  # 新しい描画や変形に当たる操作
+            editor.pixels = [["#00ff00"]]
+            editor.redo()
+        self.assertEqual(editor.pixels, [["#00ff00"]])
+        self.assertEqual(editor.undo_stack, [[[None]]])
+
+    def test_redo_with_empty_history_does_nothing(self):
+        editor = self.make_history_editor([["#ff0000"]])
+        with mock.patch.object(editor, "redraw_editor") as redraw:
+            editor.redo()
+        redraw.assert_not_called()
+        self.assertEqual(editor.pixels, [["#ff0000"]])
+
+    def test_redo_ends_the_stroke_so_a_later_drag_does_not_paint(self):
+        editor = self.make_history_editor([[None]])
+        editor.redo_stack = [[["#ff0000"]]]
+        editor.painting = True
+        editor.last_cell = (0, 0)
+        event = SimpleNamespace(x=0, y=0)
+        with (
+            mock.patch.object(editor, "redraw_editor"),
+            mock.patch.object(editor, "redraw_preview"),
+            mock.patch.object(editor, "paint_event") as paint,
+        ):
+            editor.redo()
+            self.assertFalse(editor.painting)
+            self.assertIsNone(editor.last_cell)
+            editor.continue_paint(event)
+            editor.continue_erase(event)
+        paint.assert_not_called()
+
+    def test_redo_shortcut_runs_redo_and_stops_default_handling(self):
+        editor: Any = self.make_editor([[None]])
+        with mock.patch.object(editor, "redo") as redo:
+            result = editor.redo_shortcut()
+        redo.assert_called_once_with()
+        self.assertEqual(result, "break")
+
+    def test_redo_shortcut_in_a_text_field_leaves_the_canvas_alone(self):
+        editor: Any = self.make_editor([[None]])
+        for widget_class in ("Entry", "Text", "TCombobox", "TSpinbox"):
+            with self.subTest(widget_class=widget_class), mock.patch.object(editor, "redo") as redo:
+                event = SimpleNamespace(
+                    widget=SimpleNamespace(winfo_class=lambda c=widget_class: c)
+                )
+                result = editor.redo_shortcut(event)
+            redo.assert_not_called()
+            self.assertIsNone(result)
+
+    def test_loading_a_source_clears_redo_history(self):
+        class Recorder:
+            def __init__(self, value: object = None) -> None:
+                self.value = value
+
+            def get(self) -> object:
+                return self.value
+
+            def set(self, value: object) -> None:
+                self.value = value
+
+        editor = self.make_history_editor([[None]])
+        editor.redo_stack = [[["#ff0000"]]]
+        editor.size_var = Recorder(1)
+        editor.zoom_var = Recorder(100)
+        loaded = [["#00ff00"]]
+        with (
+            mock.patch.object(
+                object_editor.PIXEL_OBJECT_REPOSITORY, "load", return_value=(1, loaded)
+            ),
+            mock.patch.object(editor, "redraw_editor"),
+        ):
+            editor.load_source({"source": "objects/dummy.png"})
+        self.assertEqual(editor.redo_stack, [])
+        self.assertEqual(editor.pixels, loaded)
 
 
 if __name__ == "__main__":

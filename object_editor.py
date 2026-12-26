@@ -176,6 +176,8 @@ class ObjectEditor:
         self.canvas_size = 32
         self.pixels: list[list[str | None]] = self.blank_pixels(self.canvas_size)
         self.undo_stack: list[list[list[str | None]]] = []
+        # やり直し用の履歴。新しい描画や変形をすると捨てる（snapshot 参照）。
+        self.redo_stack: list[list[list[str | None]]] = []
         self.color = "#e8e4d4"
         self.tool = "pencil"
         self.painting = False
@@ -328,6 +330,9 @@ class ObjectEditor:
         self.draw_canvas.bind("<KeyPress>", self.select_tool_by_key)
         # Ctrl+Z は「1つ戻す」ボタンと同じ動作にする。
         self.root.bind("<Control-z>", self.undo_shortcut)
+        # Ctrl+Y と Ctrl+Shift+Z（Tk では Shift で keysym が大文字の Z になる）は「やり直す」ボタンと同じ動作にする。
+        self.root.bind("<Control-y>", self.redo_shortcut)
+        self.root.bind("<Control-Z>", self.redo_shortcut)
 
         tools = ttk.LabelFrame(outer, text="キャンバスと色", padding=10)
         tools.grid(row=0, column=1, padx=12, sticky="ns")
@@ -391,8 +396,14 @@ class ObjectEditor:
         ttk.Radiobutton(tools, text="塗りつぶし", variable=self.tool_var, value="fill").grid(
             row=11, column=0, sticky="w"
         )
-        ttk.Button(tools, text="1つ戻す", command=self.undo).grid(
-            row=12, column=0, sticky="ew", pady=(12, 4)
+        # 「1つ戻す」「やり直す」を1行に並べる（列を増やすと他の行の幅が変わるため）。
+        undo_row = ttk.Frame(tools)
+        undo_row.grid(row=12, column=0, sticky="ew", pady=(12, 4))
+        ttk.Button(undo_row, text="1つ戻す", command=self.undo).pack(
+            side="left", expand=True, fill="x"
+        )
+        ttk.Button(undo_row, text="やり直す", command=self.redo).pack(
+            side="left", expand=True, fill="x", padx=(4, 0)
         )
         ttk.Button(tools, text="背景を全部透明", command=self.clear_canvas).grid(
             row=13, column=0, sticky="ew"
@@ -537,9 +548,14 @@ class ObjectEditor:
             command=self.load_library_object,
         ).pack(side="left", padx=6)
 
+    # {"責務": "変更の直前の画素を取り消し履歴へ積む",
+    #  "処理": "現在の画素を複製して undo_stack に積み、40件を超えた古い履歴を捨てる。新しい変更なので、やり直し履歴 redo_stack は空にする",
+    #  "引数": [],
+    #  "戻り値": ["なし"]}
     def snapshot(self) -> None:
         self.undo_stack.append([row[:] for row in self.pixels])
         self.undo_stack = self.undo_stack[-40:]
+        self.redo_stack.clear()
 
     def new_canvas(self) -> None:
         new_size = int(self.size_var.get())
@@ -550,6 +566,7 @@ class ObjectEditor:
         self.canvas_size = new_size
         self.pixels = self.blank_pixels(new_size)
         self.undo_stack.clear()
+        self.redo_stack.clear()
         if new_size == 128 and self.zoom_var.get() < 200:
             self.zoom_var.set(200)
         self.redraw_editor()
@@ -589,7 +606,7 @@ class ObjectEditor:
         self.redraw_preview()
 
     # {"責務": "直前の描画操作を1つ取り消す",
-    #  "処理": "描画中のストロークを終えてから、履歴が空でなければ直前の画素へ戻して再描画する",
+    #  "処理": "描画中のストロークを終えてから、履歴が空でなければ現在の画素をやり直し履歴へ積み、直前の画素へ戻して再描画する",
     #  "引数": [],
     #  "戻り値": ["なし"]}
     def undo(self) -> None:
@@ -598,7 +615,25 @@ class ObjectEditor:
         self.last_cell = None
         if not self.undo_stack:
             return
+        self.redo_stack.append([row[:] for row in self.pixels])
+        self.redo_stack = self.redo_stack[-40:]
         self.pixels = self.undo_stack.pop()
+        self.redraw_editor()
+        self.redraw_preview()
+
+    # {"責務": "取り消した操作を1つやり直す",
+    #  "処理": "描画中のストロークを終えてから、やり直し履歴が空でなければ現在の画素を取り消し履歴へ積み、やり直し履歴の画素へ進めて再描画する",
+    #  "引数": [],
+    #  "戻り値": ["なし"]}
+    def redo(self) -> None:
+        # undo と同じく、やり直し後にドラッグしても履歴にない描画を再開しないよう先に止める。
+        self.painting = False
+        self.last_cell = None
+        if not self.redo_stack:
+            return
+        self.undo_stack.append([row[:] for row in self.pixels])
+        self.undo_stack = self.undo_stack[-40:]
+        self.pixels = self.redo_stack.pop()
         self.redraw_editor()
         self.redraw_preview()
 
@@ -610,6 +645,16 @@ class ObjectEditor:
         if event is not None and event.widget.winfo_class() in TEXT_ENTRY_CLASSES:
             return None
         self.undo()
+        return "break"
+
+    # {"責務": "Ctrl+Y・Ctrl+Shift+Zでやり直す操作を受け付ける（入力欄では入力側の既定動作に任せる）",
+    #  "処理": "フォーカス先が文字入力欄なら何もせず既定動作へ渡す。それ以外はredoを行い既定動作を止める",
+    #  "引数": ["event: キー入力イベント（event.widgetの種類を見る。Noneなら入力欄ではないものとする）"],
+    #  "戻り値": ["'break': 既定動作を止めた。None: 入力欄のため既定動作へ渡した"]}
+    def redo_shortcut(self, event: tk.Event | None = None) -> str | None:
+        if event is not None and event.widget.winfo_class() in TEXT_ENTRY_CLASSES:
+            return None
+        self.redo()
         return "break"
 
     # {"責務": "描画キャンバスにフォーカスを移す",
@@ -1177,6 +1222,7 @@ class ObjectEditor:
                 self.zoom_var.set(200)
             self.pixels = pixels
             self.undo_stack.clear()
+            self.redo_stack.clear()
             self.redraw_editor()
         except (KeyError, OSError, ValueError, TypeError):
             pass
