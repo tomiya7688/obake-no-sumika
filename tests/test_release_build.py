@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -105,6 +106,38 @@ class ReleaseBuildTests(unittest.TestCase):
                     self.assertTrue(
                         (project_root / name).is_file(), f"{archive.name}: {name} がありません"
                     )
+
+    # 責務: 各 zip の .bat が起動に使うリポジトリ内ファイルが、同じ zip の中にあることを確かめる。
+    # 処理: zip 内の各 .bat から echo・rem・:: 以外の行を読み、引用符で囲まれた相対パスを取り出す。
+    #       .venv（実行時に作られる）と % を含むもの（変数）は除く。残りはリポジトリに実在し、
+    #       zip の同じ接頭辞の下にあることを assert する。
+    # 引数: []
+    # 戻り値: []
+    def test_bat_referenced_files_are_in_the_same_archive(self):
+        quoted = re.compile(r'"([^"]+)"')
+        with tempfile.TemporaryDirectory() as directory:
+            for archive in self.build(directory):
+                with zipfile.ZipFile(archive) as zf:
+                    names = set(zf.namelist())
+                    prefix = archive.stem + "/"
+                    bats = [name for name in names if name.endswith(".bat")]
+                    self.assertTrue(bats, f"{archive.name}: .bat がありません")
+                    for bat in bats:
+                        text = zf.read(bat).decode("utf-8", errors="replace")
+                        for line in text.splitlines():
+                            stripped = line.strip().lower()
+                            if stripped.startswith(("echo", "rem", "::")):
+                                continue
+                            for token in quoted.findall(line):
+                                ref = token.replace("\\", "/")
+                                if "/" not in ref or ref.startswith(".venv") or "%" in ref:
+                                    continue
+                                with self.subTest(archive=archive.name, bat=bat, ref=ref):
+                                    self.assertTrue(
+                                        (PROJECT_DIR / ref).is_file(),
+                                        "リポジトリに実在しません",
+                                    )
+                                    self.assertIn(prefix + ref, names)
 
     def test_missing_manifest_entry_fails(self):
         with tempfile.TemporaryDirectory() as directory:
