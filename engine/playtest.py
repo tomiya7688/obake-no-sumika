@@ -49,16 +49,16 @@ class PlaytestResult:
     restarted: bool = False
 
 
-# Win32 APIで使う定数。OpenProcessの権限、GetExitCodeProcessの「まだ動いている」値、アクセス拒否のエラー番号
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-STILL_ACTIVE = 259
+# Win32 APIで使う定数。SYNCHRONIZEは待機の権限、WAIT_TIMEOUTは「まだ終わっていない」、WAIT_FAILEDは待機の失敗、ERROR_ACCESS_DENIEDはアクセス拒否のエラー番号
+SYNCHRONIZE = 0x00100000
+WAIT_TIMEOUT = 0x00000102
 ERROR_ACCESS_DENIED = 5
 
 
 # {
 #   "責務": "プロセスが今も動いているかを判定する（Windows/POSIX共通）",
 #   "処理": [
-#     "Windowsは外部コマンドを起動せず、Win32 APIでプロセスの終了コードを見る。STILL_ACTIVEなら動いている",
+#     "Windowsは外部コマンドを起動せず、SYNCHRONIZE権限で開いたハンドルを待機する。0msの待機がWAIT_TIMEOUTなら動いている（終了コードの値に依存しない）",
 #     "POSIXではos.kill(pid, 0)で存在を確認し、ゾンビは動いていないとみなす"
 #   ],
 #   "引数": {"pid": "確認するプロセスID（int）"},
@@ -76,22 +76,20 @@ def _process_alive(pid: int) -> bool:
         open_process = kernel32.OpenProcess
         open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         open_process.restype = wintypes.HANDLE
-        get_exit_code = kernel32.GetExitCodeProcess
-        get_exit_code.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        get_exit_code.restype = wintypes.BOOL
+        wait_for_single = kernel32.WaitForSingleObject
+        wait_for_single.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        wait_for_single.restype = wintypes.DWORD
         close_handle = kernel32.CloseHandle
         close_handle.argtypes = [wintypes.HANDLE]
         close_handle.restype = wintypes.BOOL
 
-        handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        handle = open_process(SYNCHRONIZE, False, pid)
         if not handle:
             # 権限がないだけで存在するプロセスは動いているとみなす。存在しないPIDは終了済み
             return ctypes.get_last_error() == ERROR_ACCESS_DENIED
         try:
-            exit_code = wintypes.DWORD()
-            if not get_exit_code(handle, ctypes.byref(exit_code)):
-                return False
-            return exit_code.value == STILL_ACTIVE
+            # 待ち時間0で確かめる。終了していればWAIT_OBJECT_0、動いていればWAIT_TIMEOUT
+            return wait_for_single(handle, 0) == WAIT_TIMEOUT
         finally:
             # 成否によらず必ずハンドルを閉じる（開きっぱなしにしない）
             close_handle(handle)

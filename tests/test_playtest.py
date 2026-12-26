@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -363,6 +364,46 @@ class MainWindowPlaytestTests(unittest.TestCase):
             self.window._playtest()
         shown.assert_called_once()
         self.assertIsNone(PlaytestService(self.manifest.root / "engine_project.json").running_pid())
+
+    def test_stop_runs_in_a_worker_and_disables_the_button_until_done(self) -> None:
+        """停止はワーカーで行い、完了までボタンを押せず、二重押下も無視する。"""
+        gate = threading.Event()
+
+        def slow_stop(service: PlaytestService) -> bool:
+            gate.wait(10)
+            return False
+
+        def pump() -> bool:
+            self.root.update()
+            return self.window._stop_future is None
+
+        with mock.patch.object(PlaytestService, "stop", slow_stop):
+            self.window._stop_playtest()
+            first = self.window._stop_future
+            self.window._stop_playtest()
+            self.assertIs(self.window._stop_future, first)
+            self.assertIn("disabled", self.window._stop_button.state())
+            gate.set()
+            self.assertTrue(wait_until(pump))
+        self.assertNotIn("disabled", self.window._stop_button.state())
+        self.assertEqual(self.window.status.get(), "起動中のプレイテストはありません")
+
+    def test_a_failing_state_check_still_schedules_the_next_one(self) -> None:
+        """状態確認でOSErrorが出ても、次の確認の予約は必ず続く。"""
+        scheduled: list = []
+
+        def fake_after(ms, func):
+            scheduled.append(func)
+            return f"id{len(scheduled)}"
+
+        with mock.patch.object(self.root, "after", side_effect=fake_after):
+            with mock.patch.object(
+                playtest_ui, "playtest_running", side_effect=OSError("読めません")
+            ):
+                self.window._schedule_playtest_poll()
+                with self.assertRaises(OSError):
+                    scheduled[-1]()
+        self.assertEqual(len(scheduled), 2)
 
 
 # {

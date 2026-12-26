@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from collections.abc import Callable
+from concurrent.futures import Future
 from pathlib import Path
 from tkinter import messagebox
 
@@ -107,31 +109,63 @@ def playtest_running(project_dir: Path) -> bool:
 
 # {
 #   責務: [
-#     stop_playtest: エンジンが起動したプレイテストを止め、結果を状態表示に出す
+#     start_stop_playtest: エンジンが起動したプレイテストを止める処理を、UIスレッドの外（ワーカー）で始める
 #   ]
 #   処理: [
-#     1: PlaytestService.stop で止める（起動していなければ何もしない）
+#     1: PlaytestService を作り、別スレッドで stop を呼ぶ
+#     2: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
+#   ]
+#   引数: [
+#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+#   ]
+#   戻り値: [
+#     future: 止めたならTrue、止めるものがなければFalseを結果に持つ Future（例外は結果として持つ）
+#   ]
+#   副作用: [
+#     ワーカースレッドを1つ起動する。Tkの操作はしない
+#   ]
+# }
+def start_stop_playtest(project_dir: Path) -> Future[bool]:
+    future: Future[bool] = Future()
+    service = PlaytestService(project_dir / "engine_project.json")
+
+    def work() -> None:
+        try:
+            future.set_result(service.stop())
+        except BaseException as error:
+            future.set_exception(error)
+
+    threading.Thread(target=work, name="playtest-stop", daemon=True).start()
+    return future
+
+
+# {
+#   責務: [
+#     report_stop_result: 完了した停止の結果を状態表示に出す（UIスレッドで呼ぶ）
+#   ]
+#   処理: [
+#     1: Future の結果を取り出す。完了していることは呼び出し側が確かめている
 #     2: 止めた・止めるものがなかった・止められなかったのいずれかを状態表示に出す
 #     3: 止められなかったときはエラー画面を出す
 #   ]
 #   引数: [
 #     root: 親ウィンドウ
-#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
 #     status: 状態表示の変数
+#     future: start_stop_playtest が返した、完了済みの Future
 #   ]
-#   戻り値: [
-#     stopped: 止めたならTrue（bool）
-#   ]
+#   戻り値: []
 #   副作用: [
-#     エンジンが起動したゲームの子プロセスを止める。他のプロセスには触れない
+#     状態表示を変える。失敗時はエラー画面を出す
+#   ]
+#   エラー: [
+#     OSError 以外の例外は呼び出し側へそのまま送出する
 #   ]
 # }
-def stop_playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar) -> bool:
+def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool]) -> None:
     try:
-        stopped = PlaytestService(project_dir / "engine_project.json").stop()
+        stopped = future.result()
     except OSError as error:
         status.set("プレイテストを止められませんでした")
         messagebox.showerror("止められません", str(error), parent=root)
-        return False
+        return
     status.set("プレイテストを停止しました" if stopped else "起動中のプレイテストはありません")
-    return stopped
