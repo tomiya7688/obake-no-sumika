@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,7 +28,15 @@ if HAS_TK:
     from engine import playtest_ui
     from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
-from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
+from engine.playtest import (
+    PYTHON,
+    PlaytestIdentityError,
+    PlaytestResult,
+    PlaytestService,
+    _process_alive,
+    _process_identity,
+    _terminate,
+)
 from engine.process_launcher import LaunchedProcess, ProcessLauncher
 from engine.project_creator import ProjectCreator
 from tests.godot_support import find_test_godot
@@ -131,7 +141,9 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertEqual(self.service.running_pid(), pid)
         self.assertTrue(_process_alive(pid))
         state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(state, {"pid": pid, "runtime": PYTHON})
+        self.assertEqual(state["pid"], pid)
+        self.assertEqual(state["runtime"], PYTHON)
+        self.assertEqual(state["identity"], _process_identity(pid))
 
     def test_starting_again_stops_the_previous_game_and_runs_only_one(self) -> None:
         first = self.service.start(PYTHON)
@@ -184,7 +196,10 @@ class PlaytestServiceTests(unittest.TestCase):
         """子プロセスをプレイテストの記録として書く（起動したのと同じ形式にする）。"""
         self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.service.state_path.write_text(
-            json.dumps({"pid": child.pid, "runtime": PYTHON}), encoding="utf-8"
+            json.dumps(
+                {"pid": child.pid, "runtime": PYTHON, "identity": _process_identity(child.pid)}
+            ),
+            encoding="utf-8",
         )
 
     def test_stop_is_false_when_nothing_is_recorded(self) -> None:
@@ -216,6 +231,37 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertTrue(self.service.stop())
         self.assertIsNotNone(child.wait(timeout=10))
         self.assertFalse(_process_alive(child.pid))
+
+    def test_a_reused_pid_is_never_terminated(self) -> None:
+        """記録の作成時刻と一致しない（PIDが別プロセスに再利用された）なら、何も終了せず記録だけ消す。"""
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text(
+            json.dumps({"pid": child.pid, "runtime": PYTHON, "identity": "0"}), encoding="utf-8"
+        )
+        self.assertFalse(self.service.stop())
+        self.assertTrue(_process_alive(child.pid))
+        self.assertFalse(self.service.state_path.exists())
+
+    def test_a_record_without_identity_is_running_but_never_stopped(self) -> None:
+        """識別子の無い旧記録は動いている扱いにするが、停止は要求せず利用者へ知らせる。"""
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text(
+            json.dumps({"pid": child.pid, "runtime": PYTHON}), encoding="utf-8"
+        )
+        self.assertTrue(self.service.is_running())
+        with self.assertRaises(PlaytestIdentityError):
+            self.service.stop()
+        self.assertTrue(_process_alive(child.pid))
+        result = self.service.start(PYTHON)
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.launched)
+        self.assertTrue(_process_alive(child.pid))
 
     def test_game_exiting_by_itself_turns_the_state_back_to_stopped(self) -> None:
         child = spawn_child("print('ready', flush=True)")
@@ -363,6 +409,48 @@ class MainWindowPlaytestTests(unittest.TestCase):
         shown.assert_called_once()
         self.assertIsNone(PlaytestService(self.manifest.root / "engine_project.json").running_pid())
 
+    def test_stop_runs_in_a_worker_and_disables_the_button_until_done(self) -> None:
+        """停止はワーカーで行い、完了までボタンを押せず、二重押下も無視する。"""
+        gate = threading.Event()
+
+        def slow_stop(service: PlaytestService) -> bool:
+            gate.wait(10)
+            return False
+
+        def pump() -> bool:
+            self.root.update()
+            return self.window._stop_future is None
+
+        with mock.patch.object(PlaytestService, "stop", slow_stop):
+            self.window._stop_playtest()
+            first = self.window._stop_future
+            self.window._stop_playtest()
+            self.assertIs(self.window._stop_future, first)
+            assert self.window._stop_button is not None
+            self.assertIn("disabled", self.window._stop_button.state())
+            gate.set()
+            self.assertTrue(wait_until(pump))
+        assert self.window._stop_button is not None
+        self.assertNotIn("disabled", self.window._stop_button.state())
+        self.assertEqual(self.window.status.get(), "起動中のプレイテストはありません")
+
+    def test_a_failing_state_check_still_schedules_the_next_one(self) -> None:
+        """状態確認でOSErrorが出ても、次の確認の予約は必ず続く。"""
+        scheduled: list = []
+
+        def fake_after(ms, func):
+            scheduled.append(func)
+            return f"id{len(scheduled)}"
+
+        with mock.patch.object(self.root, "after", side_effect=fake_after):
+            with mock.patch.object(
+                playtest_ui, "playtest_running", side_effect=OSError("読めません")
+            ):
+                self.window._schedule_playtest_poll()
+                with self.assertRaises(OSError):
+                    scheduled[-1]()
+        self.assertEqual(len(scheduled), 2)
+
 
 # {
 #   "責務": "プロセス生存判定（_process_alive）が、自分の子プロセスの生存と終了を正しく判定することを確かめる",
@@ -389,6 +477,54 @@ class ProcessAliveTests(unittest.TestCase):
             "engine.playtest.subprocess.run", side_effect=AssertionError("外部コマンド")
         ):
             self.assertTrue(_process_alive(os.getpid()))
+
+    def posix_alive(self, fake_os: types.SimpleNamespace) -> bool:
+        """POSIXの分岐を、差し替えたos・sysで実行する（Windows上でもPOSIXの経路を通す）。"""
+        fake_sys = types.SimpleNamespace(platform="linux")
+        with mock.patch("engine.playtest.sys", fake_sys):
+            with mock.patch("engine.playtest.os", fake_os):
+                return _process_alive(1234)
+
+    def fake_posix_os(self, waitid, kill) -> types.SimpleNamespace:
+        """waitid と kill だけを持つ偽のosを作る。定数は実際のLinuxの値を使う。"""
+        return types.SimpleNamespace(
+            P_PID=1,
+            WEXITED=4,
+            WNOHANG=1,
+            WNOWAIT=0x1000000,
+            waitid=waitid,
+            kill=kill,
+        )
+
+    def test_posix_own_child_still_running_is_alive(self) -> None:
+        """POSIXで自分の子が動いていれば、killを送らずにTrueと判定する。"""
+
+        def no_kill(pid, sig):
+            raise AssertionError("killを呼んではならない")
+
+        fake = self.fake_posix_os(lambda *args: None, no_kill)
+        self.assertTrue(self.posix_alive(fake))
+
+    def test_posix_own_zombie_child_is_not_alive(self) -> None:
+        """POSIXで自分の子が終了済み（ゾンビ）なら、回収せずFalseと判定する。"""
+
+        def no_kill(pid, sig):
+            raise AssertionError("ゾンビにkillを送ってはならない")
+
+        fake = self.fake_posix_os(lambda *args: object(), no_kill)
+        self.assertFalse(self.posix_alive(fake))
+
+    def test_posix_not_own_child_falls_back_to_kill_check(self) -> None:
+        """自分の子でない（ChildProcessError）ときは従来の kill(0) の判定に任せる。"""
+
+        def no_such_process(pid, sig):
+            raise ProcessLookupError
+
+        def not_child(*args):
+            raise ChildProcessError
+
+        fake = self.fake_posix_os(not_child, no_such_process)
+        self.assertFalse(self.posix_alive(fake))
 
 
 if __name__ == "__main__":

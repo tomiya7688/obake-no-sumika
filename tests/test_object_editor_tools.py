@@ -390,6 +390,82 @@ class ObjectEditorToolTests(unittest.TestCase):
         ask.assert_not_called()
         save.assert_called_once()
 
+    def make_key_editor(self) -> Any:
+        """道具切替だけを試す。Tk窓は作らず、変数の代わりに記録用の部品を置く。"""
+
+        class Recorder:
+            def __init__(self) -> None:
+                self.value: object = None
+
+            def set(self, value: object) -> None:
+                self.value = value
+
+        editor: Any = ObjectEditor.__new__(ObjectEditor)
+        editor.tool_var = Recorder()
+        editor.status_var = Recorder()
+        return editor
+
+    def test_tool_keys_switch_tools_regardless_of_case(self):
+        editor = self.make_key_editor()
+        for keysym, tool in (("p", "pencil"), ("E", "eraser"), ("i", "eyedropper"), ("F", "fill")):
+            with self.subTest(keysym=keysym):
+                editor.select_tool_by_key(SimpleNamespace(keysym=keysym, state=0))
+                self.assertEqual(editor.tool_var.value, tool)
+        self.assertIn("塗りつぶし", editor.status_var.value)
+
+    def test_unknown_or_ctrl_keys_keep_the_current_tool(self):
+        editor = self.make_key_editor()
+        editor.tool_var.set("fill")
+        editor.select_tool_by_key(SimpleNamespace(keysym="x", state=0))
+        editor.select_tool_by_key(
+            SimpleNamespace(keysym="e", state=object_editor.CONTROL_KEY_STATE)
+        )
+        self.assertEqual(editor.tool_var.value, "fill")
+
+    def test_ctrl_z_runs_undo_and_stops_default_handling(self):
+        editor = self.make_editor([[None]])
+        with mock.patch.object(editor, "undo") as undo:
+            result = editor.undo_shortcut()
+        undo.assert_called_once_with()
+        self.assertEqual(result, "break")
+
+    def test_ctrl_z_in_a_text_field_leaves_the_canvas_alone(self):
+        editor: Any = self.make_editor([[None]])
+        for widget_class in ("TEntry", "Text", "TCombobox", "TSpinbox"):
+            with self.subTest(widget_class=widget_class), mock.patch.object(editor, "undo") as undo:
+                event = SimpleNamespace(
+                    widget=SimpleNamespace(winfo_class=lambda c=widget_class: c)
+                )
+                result = editor.undo_shortcut(event)
+            undo.assert_not_called()
+            self.assertIsNone(result)
+
+    def test_undo_ends_the_stroke_so_a_later_drag_does_not_paint(self):
+        editor: Any = self.make_editor([[None]])
+        editor.undo_stack = [[[None]]]
+        editor.painting = True
+        editor.last_cell = (0, 0)
+        event = SimpleNamespace(x=0, y=0)
+        with (
+            mock.patch.object(editor, "redraw_editor"),
+            mock.patch.object(editor, "redraw_preview"),
+            mock.patch.object(editor, "paint_event") as paint,
+        ):
+            editor.undo()
+            self.assertFalse(editor.painting)
+            self.assertIsNone(editor.last_cell)
+            editor.continue_paint(event)
+            editor.continue_erase(event)
+        paint.assert_not_called()
+
+    def test_ctrl_z_on_the_canvas_still_undoes(self):
+        editor: Any = self.make_editor([[None]])
+        event = SimpleNamespace(widget=SimpleNamespace(winfo_class=lambda: "Canvas"))
+        with mock.patch.object(editor, "undo") as undo:
+            result = editor.undo_shortcut(event)
+        undo.assert_called_once_with()
+        self.assertEqual(result, "break")
+
 
 if __name__ == "__main__":
     unittest.main()
