@@ -17,6 +17,13 @@ from .project_diagnostics import ERROR, diagnose_project
 from .project_manifest import ProjectManifest
 from .template_dialog import choose_template
 
+# プレイテストの状態表示の文言と、状態を確かめる間隔（ミリ秒）
+PLAYTEST_RUNNING_TEXT = "プレイテスト: 起動中"
+PLAYTEST_STOPPED_TEXT = "プレイテスト: 停止中"
+PLAYTEST_POLL_MS = 1000
+# 停止の完了を確かめる間隔（ミリ秒）
+STOP_CHECK_MS = 100
+
 
 class MainWindow:
     """Render the project actions exposed by an engine manifest."""
@@ -34,12 +41,20 @@ class MainWindow:
         self.project_creator = project_creator or ProjectCreator()
         self.status = tk.StringVar(value="準備できました")
         self._launch_poll_ids: set[str] = set()
+        # プレイテストの状態表示の定期確認。起動待ちの監視とは分けて管理する
+        self._state_poll_ids: set[str] = set()
         # 実行中のGodot準備。選択や画面が変わったら破棄し、起動しない
         self._godot_future: Future[GodotInvocation] | None = None
         self._godot_button: ttk.Button | None = None
+        # プレイテストの起動中・停止中の表示。画面を作り直しても同じ変数を使う
+        self._playtest_state = tk.StringVar(value=PLAYTEST_STOPPED_TEXT)
+        # ワーカーで進めているプレイテストの停止と、そのボタン（停止中は押せない）
+        self._stop_future: Future[bool] | None = None
+        self._stop_button: ttk.Button | None = None
         ui_theme.apply(self.root)
         self.root.bind("<Destroy>", self._cancel_launch_polls, add="+")
         self._build()
+        self._schedule_playtest_poll()
 
     # {
     #   "責務": "プロジェクト画面の部品（実行・編集・検証のボタン群）を組み立てる",
@@ -76,6 +91,16 @@ class MainWindow:
             ).pack(fill="x", pady=4)
         ttk.Button(frame, text="プレイテスト（再起動）", command=self._playtest).pack(
             fill="x", pady=4
+        )
+        self._stop_button = ttk.Button(
+            frame, text="プレイテストを停止", command=self._stop_playtest
+        )
+        self._stop_button.pack(fill="x", pady=4)
+        if self._stop_future is not None:
+            # 停止の途中で画面を作り直しても、停止中は押せないままにする
+            self._stop_button.state(["disabled"])
+        ttk.Label(frame, textvariable=self._playtest_state, style=ui_theme.MUTED_LABEL).pack(
+            anchor="w", pady=(0, 4)
         )
         ttk.Separator(frame).pack(fill="x", pady=16)
         ttk.Button(frame, text="プロジェクトを検証", command=self._diagnose_project).pack(
@@ -173,6 +198,97 @@ class MainWindow:
             self._schedule_launch_poll(
                 f"プレイテスト（{self.manifest.name}）", result.launched, announced=False
             )
+        self._refresh_playtest_state()
+
+    # {
+    #   "責務": "起動中のプレイテストを停止し、状態表示を更新する（停止ボタンの操作）",
+    #   "処理": [
+    #     "1: 押した時点の self.manifest.root を対象にし、エンジンが起動したプレイテストだけを止める",
+    #     "2: playtest_ui.stop_playtest で止め、結果を状態表示に出す",
+    #     "3: 状態表示を今の記録に合わせて更新する"
+    #   ],
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "副作用": "起動中のプレイテストの子プロセスを止める。記録（tmp/playtest.json）を消す",
+    #   "エラー": "止められなかった場合は playtest_ui がエラー画面を出す。例外は送出しない"
+    # }
+    def _stop_playtest(self) -> None:
+        # 停止中の二重実行を防ぐ。停止そのものはワーカーで行い、UIスレッドは完了を待たない
+        if self._stop_future is not None:
+            return
+        self._stop_future = playtest_ui.start_stop_playtest(self.manifest.root)
+        if self._stop_button is not None:
+            self._stop_button.state(["disabled"])
+        self.status.set("プレイテストを停止しています")
+        self._schedule_stop_check(self._stop_future)
+
+    # {
+    #   "責務": "ワーカーで進めている停止が終わったかを、UIスレッドで定期的に確かめる",
+    #   "処理": "完了していれば結果を状態表示へ出し、ボタンを戻して状態を更新する。未完了なら次の確認を予約する",
+    #   "引数": {"future": "停止の結果を受ける Future"},
+    #   "戻り値": [],
+    #   "副作用": "root.after で確認を予約する。完了時は状態表示とボタンを変える"
+    # }
+    def _schedule_stop_check(self, future: Future[bool]) -> None:
+        def check() -> None:
+            self._state_poll_ids.discard(callback_id)
+            self._check_stop(future)
+
+        callback_id = self.root.after(STOP_CHECK_MS, check)
+        self._state_poll_ids.add(callback_id)
+
+    # {
+    #   "責務": "停止の完了を受け取り、結果を出してボタンを押せる状態へ戻す",
+    #   "処理": [
+    #     "1: 押し直された古い Future は無視する",
+    #     "2: 未完了なら再予約する",
+    #     "3: 完了なら結果を報告し、ボタンを戻し、状態表示を更新する"
+    #   ],
+    #   "引数": {"future": "確認する停止の Future"},
+    #   "戻り値": [],
+    #   "副作用": "状態表示・ボタン・エラー画面を変える"
+    # }
+    def _check_stop(self, future: Future[bool]) -> None:
+        if future is not self._stop_future:
+            return
+        if not future.done():
+            self._schedule_stop_check(future)
+            return
+        self._stop_future = None
+        if self._stop_button is not None:
+            self._stop_button.state(["!disabled"])
+        playtest_ui.report_stop_result(self.root, self.status, future)
+        self._refresh_playtest_state()
+
+    # {
+    #   "責務": "プレイテストが起動中か停止中かを確かめ、状態表示の文言を合わせる",
+    #   "処理": "playtest_ui.playtest_running で記録とpidの生存を確かめ、起動中・停止中の文言を変数へ入れる",
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "副作用": "状態表示の変数を変える。ゲームが自分で終了していれば停止中になる"
+    # }
+    def _refresh_playtest_state(self) -> None:
+        running = playtest_ui.playtest_running(self.manifest.root)
+        self._playtest_state.set(PLAYTEST_RUNNING_TEXT if running else PLAYTEST_STOPPED_TEXT)
+
+    # {
+    #   "責務": "プレイテストの状態表示を一定間隔で更新し続ける（ゲームの自己終了を反映するため）",
+    #   "処理": "PLAYTEST_POLL_MS ごとに _refresh_playtest_state を呼び、次の確認を予約する。予約IDは既存の監視と同じ集合で管理し、画面を閉じる時に止める",
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "副作用": "root.after で定期処理を1つ予約する"
+    # }
+    def _schedule_playtest_poll(self) -> None:
+        def check() -> None:
+            self._state_poll_ids.discard(callback_id)
+            # 確認でOSErrorが出ても、次の確認は必ず予約し続ける
+            try:
+                self._refresh_playtest_state()
+            finally:
+                self._schedule_playtest_poll()
+
+        callback_id = self.root.after(PLAYTEST_POLL_MS, check)
+        self._state_poll_ids.add(callback_id)
 
     # {
     #   責務: [
@@ -313,6 +429,9 @@ class MainWindow:
         for callback_id in self._launch_poll_ids:
             self.root.after_cancel(callback_id)
         self._launch_poll_ids.clear()
+        for callback_id in self._state_poll_ids:
+            self.root.after_cancel(callback_id)
+        self._state_poll_ids.clear()
         # Preserve the previous behavior: closing the engine does not kill
         # independently running games/editors; their logs remain on disk.
 

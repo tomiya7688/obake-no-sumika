@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from collections.abc import Callable
+from concurrent.futures import Future
 from pathlib import Path
 from tkinter import messagebox
 
@@ -82,3 +84,88 @@ def save_and_playtest(
     if not save():
         return None
     return playtest(root, project_dir, status, runtime)
+
+
+# {
+#   責務: [
+#     playtest_running: エンジンが起動したプレイテストが今動いているかを返す（画面の状態表示用）
+#   ]
+#   処理: [
+#     1: PlaytestService の記録とpidの生存を確認する。ゲームが自分で終了していれば停止中になる
+#   ]
+#   引数: [
+#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+#   ]
+#   戻り値: [
+#     running: 起動中ならTrue（bool）
+#   ]
+#   副作用: [
+#     動いていない記録は削除される。画面は変えない
+#   ]
+# }
+def playtest_running(project_dir: Path) -> bool:
+    return PlaytestService(project_dir / "engine_project.json").is_running()
+
+
+# {
+#   責務: [
+#     start_stop_playtest: エンジンが起動したプレイテストを止める処理を、UIスレッドの外（ワーカー）で始める
+#   ]
+#   処理: [
+#     1: PlaytestService を作り、別スレッドで stop を呼ぶ
+#     2: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
+#   ]
+#   引数: [
+#     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+#   ]
+#   戻り値: [
+#     future: 止めたならTrue、止めるものがなければFalseを結果に持つ Future（例外は結果として持つ）
+#   ]
+#   副作用: [
+#     ワーカースレッドを1つ起動する。Tkの操作はしない
+#   ]
+# }
+def start_stop_playtest(project_dir: Path) -> Future[bool]:
+    future: Future[bool] = Future()
+    service = PlaytestService(project_dir / "engine_project.json")
+
+    def work() -> None:
+        try:
+            future.set_result(service.stop())
+        except BaseException as error:
+            future.set_exception(error)
+
+    threading.Thread(target=work, name="playtest-stop", daemon=True).start()
+    return future
+
+
+# {
+#   責務: [
+#     report_stop_result: 完了した停止の結果を状態表示に出す（UIスレッドで呼ぶ）
+#   ]
+#   処理: [
+#     1: Future の結果を取り出す。完了していることは呼び出し側が確かめている
+#     2: 止めた・止めるものがなかった・止められなかったのいずれかを状態表示に出す
+#     3: 止められなかったときはエラー画面を出す
+#   ]
+#   引数: [
+#     root: 親ウィンドウ
+#     status: 状態表示の変数
+#     future: start_stop_playtest が返した、完了済みの Future
+#   ]
+#   戻り値: []
+#   副作用: [
+#     状態表示を変える。失敗時はエラー画面を出す
+#   ]
+#   エラー: [
+#     OSError 以外の例外は呼び出し側へそのまま送出する
+#   ]
+# }
+def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool]) -> None:
+    try:
+        stopped = future.result()
+    except OSError as error:
+        status.set("プレイテストを止められませんでした")
+        messagebox.showerror("止められません", str(error), parent=root)
+        return
+    status.set("プレイテストを停止しました" if stopped else "起動中のプレイテストはありません")
