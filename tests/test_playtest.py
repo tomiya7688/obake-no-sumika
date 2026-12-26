@@ -382,9 +382,11 @@ class MainWindowPlaytestTests(unittest.TestCase):
             first = self.window._stop_future
             self.window._stop_playtest()
             self.assertIs(self.window._stop_future, first)
+            assert self.window._stop_button is not None
             self.assertIn("disabled", self.window._stop_button.state())
             gate.set()
             self.assertTrue(wait_until(pump))
+        assert self.window._stop_button is not None
         self.assertNotIn("disabled", self.window._stop_button.state())
         self.assertEqual(self.window.status.get(), "起動中のプレイテストはありません")
 
