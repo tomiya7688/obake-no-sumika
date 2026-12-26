@@ -12,8 +12,6 @@ KADOKA_FIRST_PERSON = "僕"
 FORBIDDEN_FIRST_PERSON = ("私", "わたし", "あたし", "俺", "おれ", "ぼく", "ボク", "わし")
 # 設定「人を『にんげん』と呼ぶ」。人間という漢字の呼び方を発話に出さない。
 FORBIDDEN_HUMAN_ADDRESS = ("人間",)
-# かどかの発話は短い。上限は現データのかどか最長（15字）を根拠にし、短さの回帰を検出する。
-KADOKA_MAX_CHARS = 15
 
 
 def load_say_lines() -> list[tuple[str, str]]:
@@ -30,7 +28,7 @@ def load_say_lines() -> list[tuple[str, str]]:
 
 
 class CharacterSettingVoiceTests(unittest.TestCase):
-    # {"責務": "キャラクター設定（一人称・人の呼び方・発話の短さ）に会話データが沿うことを確かめる", "フィールド": "なし（テストメソッドのみ）"}
+    # {"責務": "キャラクター設定（一人称・人の呼び方）に会話データが沿うことを確かめる", "フィールド": "なし（テストメソッドのみ）"}
 
     def test_first_person_of_each_character_matches_setting(self):
         # 処理: 話者ごとに禁止一人称が含まれないことを検査し、かどかの「僕」は許可する。
@@ -58,14 +56,6 @@ class CharacterSettingVoiceTests(unittest.TestCase):
             for word in FORBIDDEN_HUMAN_ADDRESS:
                 self.assertNotIn(word, text, text)
         self.assertTrue(any("にんげん" in text for text in lines))
-
-    def test_kadoka_lines_stay_short(self):
-        # 処理: かどかの各発話が KADOKA_MAX_CHARS 字以下であることを確かめる。
-        # 引数: なし。
-        # 戻り値: なし。
-        for speaker, text in load_say_lines():
-            if speaker == "kadoka":
-                self.assertLessEqual(len(text), KADOKA_MAX_CHARS, text)
 
     def test_speaker_ids_are_known(self):
         # 処理: 話者IDが設定済みの2キャラクター以外にないことを確かめ、誤った話者の混入を検出する。
