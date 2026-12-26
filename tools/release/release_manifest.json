@@ -6,6 +6,7 @@
       "include": [
         "game.py",
         "run_game.bat",
+        "tools/security/script",
         "requirements.txt",
         "engine",
         "characters.json",
@@ -33,6 +34,7 @@
         "run_engine.bat",
         "run_editor.bat",
         "run_object_editor.bat",
+        "tools/security/script",
         "requirements.txt",
         "engine",
         "projects",
