@@ -97,6 +97,15 @@ def _process_alive(pid: int) -> bool:
             close_handle(handle)
     # POSIX側は else に置き、Windowsの型検査で到達不能扱いにならないようにする
     else:
+        # 自分の子なら回収せずに終了を確かめる。waitpidで回収すると Popen が終了コードを失うため WNOWAIT を使う
+        if hasattr(os, "waitid"):
+            try:
+                finished = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            except ChildProcessError:
+                pass  # 自分の子でない場合は下の従来の判定へ進む
+            else:
+                # None は まだ動いている、値がある は終了済み（ゾンビ含む）
+                return finished is None
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -169,6 +178,8 @@ def _terminate(pid: int) -> None:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             return
+        # SIGKILLは非同期に効くため、終了するまで待ってから呼び出し側へ返す（直後の生存確認で誤判定しないため）
+        _wait_for_exit(pid)
 
 
 class PlaytestService:

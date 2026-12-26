@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -389,6 +390,54 @@ class ProcessAliveTests(unittest.TestCase):
             "engine.playtest.subprocess.run", side_effect=AssertionError("外部コマンド")
         ):
             self.assertTrue(_process_alive(os.getpid()))
+
+    def posix_alive(self, fake_os: types.SimpleNamespace) -> bool:
+        """POSIXの分岐を、差し替えたos・sysで実行する（Windows上でもPOSIXの経路を通す）。"""
+        fake_sys = types.SimpleNamespace(platform="linux")
+        with mock.patch("engine.playtest.sys", fake_sys):
+            with mock.patch("engine.playtest.os", fake_os):
+                return _process_alive(1234)
+
+    def fake_posix_os(self, waitid, kill) -> types.SimpleNamespace:
+        """waitid と kill だけを持つ偽のosを作る。定数は実際のLinuxの値を使う。"""
+        return types.SimpleNamespace(
+            P_PID=1,
+            WEXITED=4,
+            WNOHANG=1,
+            WNOWAIT=0x1000000,
+            waitid=waitid,
+            kill=kill,
+        )
+
+    def test_posix_own_child_still_running_is_alive(self) -> None:
+        """POSIXで自分の子が動いていれば、killを送らずにTrueと判定する。"""
+
+        def no_kill(pid, sig):
+            raise AssertionError("killを呼んではならない")
+
+        fake = self.fake_posix_os(lambda *args: None, no_kill)
+        self.assertTrue(self.posix_alive(fake))
+
+    def test_posix_own_zombie_child_is_not_alive(self) -> None:
+        """POSIXで自分の子が終了済み（ゾンビ）なら、回収せずFalseと判定する。"""
+
+        def no_kill(pid, sig):
+            raise AssertionError("ゾンビにkillを送ってはならない")
+
+        fake = self.fake_posix_os(lambda *args: object(), no_kill)
+        self.assertFalse(self.posix_alive(fake))
+
+    def test_posix_not_own_child_falls_back_to_kill_check(self) -> None:
+        """自分の子でない（ChildProcessError）ときは従来の kill(0) の判定に任せる。"""
+
+        def no_such_process(pid, sig):
+            raise ProcessLookupError
+
+        def not_child(*args):
+            raise ChildProcessError
+
+        fake = self.fake_posix_os(not_child, no_such_process)
+        self.assertFalse(self.posix_alive(fake))
 
 
 if __name__ == "__main__":
