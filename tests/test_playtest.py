@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import threading
 import time
 import types
 import unittest
+from concurrent.futures import Future
 from pathlib import Path
 from unittest import mock
 
@@ -355,6 +357,11 @@ class SaveAndPlaytestTests(unittest.TestCase):
 @unittest.skipUnless(HAS_TK, TK_SKIP_REASON)
 class MainWindowPlaytestTests(unittest.TestCase):
     def setUp(self) -> None:
+        # 前のテストの画面（循環参照のTk変数）を、UIスレッドで先に回収しておく。
+        # ワーカーの確保で回収が走ると、別スレッドでTclを呼んでしまうため
+        gc.collect()
+        # cleanup は後から登録したものから順に動くため、これは root.destroy の後に回収する
+        self.addCleanup(gc.collect)
         try:
             self.root = tk.Tk()
         except tk.TclError as error:
@@ -376,26 +383,39 @@ class MainWindowPlaytestTests(unittest.TestCase):
         if pid is not None:
             _terminate(pid)
 
+    def pump_idle(self) -> bool:
+        """画面の予約処理を進め、起動の確認が終わったら True を返す。"""
+        self.root.update()
+        return self.window._playtest_future is None
+
     def test_button_targets_the_open_project_with_the_runtime_for_its_type(self) -> None:
-        result = PlaytestResult("started", "ok")
-        with mock.patch.object(playtest_ui, "playtest", return_value=result) as run:
+        done: Future[PlaytestResult] = Future()
+        done.set_result(PlaytestResult("started", "ok"))
+        with mock.patch.object(playtest_ui, "start_playtest", return_value=done) as start:
             self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
         expected = playtest_ui.GODOT if self.manifest.project_type == "standard" else PYTHON
-        run.assert_called_once_with(self.root, self.manifest.root, self.window.status, expected)
+        start.assert_called_once_with(self.manifest.root, expected)
+        self.assertEqual(self.window.status.get(), "ok")
 
     def test_click_starts_once_and_a_second_click_restarts(self) -> None:
         # 標準プロジェクトでもPythonで起動させ、Godotのバイナリに依存しないようにする
         service = PlaytestService(self.manifest.root / "engine_project.json")
-        with mock.patch.object(
-            playtest_ui,
-            "playtest",
-            side_effect=lambda root, project, status, runtime: PlaytestService(
-                project / "engine_project.json"
-            ).start(PYTHON),
+        real_start = playtest_ui.start_playtest
+        # 再起動で止めた前回分の終了は「異常終了」の画面を出すため、モーダルで止まらないよう差し替える
+        with (
+            mock.patch.object(
+                playtest_ui,
+                "start_playtest",
+                side_effect=lambda project, runtime: real_start(project, PYTHON),
+            ),
+            mock.patch("engine.main_window.messagebox"),
         ):
             self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
             first = service.running_pid()
             self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
             second = service.running_pid()
         assert first is not None and second is not None
         self.assertNotEqual(first, second)
@@ -406,8 +426,89 @@ class MainWindowPlaytestTests(unittest.TestCase):
         (self.manifest.root / "events.json").write_text("{broken", encoding="utf-8")
         with mock.patch.object(playtest_ui, "show_diagnostics") as shown:
             self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
         shown.assert_called_once()
         self.assertIsNone(PlaytestService(self.manifest.root / "engine_project.json").running_pid())
+
+    def test_start_runs_in_a_worker_and_a_second_click_does_not_start_again(self) -> None:
+        """起動はワーカーで行い、完了まで押し直しも停止も受け付けない（UIスレッドは止まらない）。"""
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        calls: list[str] = []
+
+        def slow_start(service: PlaytestService, runtime: str = PYTHON) -> PlaytestResult:
+            calls.append(runtime)
+            gate.wait(10)
+            return PlaytestResult("started", "起動しました")
+
+        with mock.patch.object(PlaytestService, "start", slow_start):
+            self.window._playtest()
+            first = self.window._playtest_future
+            assert self.window._playtest_button is not None
+            assert first is not None
+            self.assertFalse(first.done())
+            self.assertIn("disabled", self.window._playtest_button.state())
+            self.window._playtest()
+            self.window._stop_playtest()
+            self.assertIs(self.window._playtest_future, first)
+            self.assertIsNone(self.window._stop_future)
+            gate.set()
+            self.assertTrue(wait_until(self.pump_idle))
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("disabled", self.window._playtest_button.state())
+        self.assertEqual(self.window.status.get(), "起動しました")
+
+    def test_an_unexpected_start_error_is_shown_and_the_button_comes_back(self) -> None:
+        def broken_start(service: PlaytestService, runtime: str = PYTHON) -> PlaytestResult:
+            raise RuntimeError("検証の途中で失敗")
+
+        with (
+            mock.patch.object(PlaytestService, "start", broken_start),
+            mock.patch.object(playtest_ui, "messagebox") as box,
+        ):
+            self.window._playtest()
+            self.assertTrue(wait_until(self.pump_idle))
+        box.showerror.assert_called_once()
+        self.assertEqual(self.window.status.get(), "プレイテストを起動できませんでした")
+        assert self.window._playtest_button is not None
+        self.assertNotIn("disabled", self.window._playtest_button.state())
+
+    def test_closing_the_window_cancels_the_pending_start_check(self) -> None:
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow_start(service: PlaytestService, runtime: str = PYTHON) -> PlaytestResult:
+            gate.wait(10)
+            return PlaytestResult("started", "起動しました")
+
+        with mock.patch.object(PlaytestService, "start", slow_start):
+            self.window._playtest()
+            self.assertTrue(self.window._state_poll_ids)
+            self.window._cancel_launch_polls(mock.Mock(widget=self.root))
+        self.assertEqual(self.window._state_poll_ids, set())
+
+    def test_a_result_from_a_previous_project_is_ignored_after_switching(self) -> None:
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow_start(service: PlaytestService, runtime: str = PYTHON) -> PlaytestResult:
+            gate.wait(10)
+            return PlaytestResult("started", "起動しました")
+
+        with (
+            mock.patch.object(PlaytestService, "start", slow_start),
+            mock.patch.object(playtest_ui, "report_start_result") as report,
+        ):
+            self.window._playtest()
+            future = self.window._playtest_future
+            assert future is not None
+            self.window._set_project(self.manifest)
+            self.assertIsNone(self.window._playtest_future)
+            gate.set()
+            future.result(timeout=10)
+            # 古い起動の完了を確認しても、結果は画面に出さず、起動監視も予約しない
+            self.window._check_playtest(future)
+        report.assert_not_called()
 
     def test_stop_runs_in_a_worker_and_disables_the_button_until_done(self) -> None:
         """停止はワーカーで行い、完了までボタンを押せず、二重押下も無視する。"""

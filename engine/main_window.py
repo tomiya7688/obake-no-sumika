@@ -10,7 +10,7 @@ from . import playtest_ui, ui_theme
 from .diagnostics_dialog import show_diagnostics, summary_text
 from .godot_runner import GodotInvocation
 from .manifest_loader import load_project_manifest
-from .playtest import GODOT, PYTHON
+from .playtest import GODOT, PYTHON, PlaytestResult
 from .process_launcher import LaunchedProcess, ProcessLauncher
 from .project_creator import DEFAULT_TEMPLATE_ID, ProjectCreator, TemplateError
 from .project_diagnostics import ERROR, diagnose_project
@@ -23,6 +23,8 @@ PLAYTEST_STOPPED_TEXT = "プレイテスト: 停止中"
 PLAYTEST_POLL_MS = 1000
 # 停止の完了を確かめる間隔（ミリ秒）
 STOP_CHECK_MS = 100
+# 起動（検証・再起動・起動）の完了を確かめる間隔（ミリ秒）
+START_CHECK_MS = 100
 
 
 class MainWindow:
@@ -51,6 +53,9 @@ class MainWindow:
         # ワーカーで進めているプレイテストの停止と、そのボタン（停止中は押せない）
         self._stop_future: Future[bool] | None = None
         self._stop_button: ttk.Button | None = None
+        # ワーカーで進めているプレイテストの起動と、そのボタン（起動中は押せない）
+        self._playtest_future: Future[PlaytestResult] | None = None
+        self._playtest_button: ttk.Button | None = None
         ui_theme.apply(self.root)
         self.root.bind("<Destroy>", self._cancel_launch_polls, add="+")
         self._build()
@@ -89,14 +94,18 @@ class MainWindow:
                 text=editor.label,
                 command=functools.partial(self._launch_editor, editor.id),
             ).pack(fill="x", pady=4)
-        ttk.Button(frame, text="プレイテスト（再起動）", command=self._playtest).pack(
-            fill="x", pady=4
+        self._playtest_button = ttk.Button(
+            frame, text="プレイテスト（再起動）", command=self._playtest
         )
+        self._playtest_button.pack(fill="x", pady=4)
+        if self._playtest_future is not None or self._stop_future is not None:
+            # 起動・停止の途中で画面を作り直しても、その間は押せないままにする
+            self._playtest_button.state(["disabled"])
         self._stop_button = ttk.Button(
             frame, text="プレイテストを停止", command=self._stop_playtest
         )
         self._stop_button.pack(fill="x", pady=4)
-        if self._stop_future is not None:
+        if self._stop_future is not None or self._playtest_future is not None:
             # 停止の途中で画面を作り直しても、停止中は押せないままにする
             self._stop_button.state(["disabled"])
         ttk.Label(frame, textvariable=self._playtest_state, style=ui_theme.MUTED_LABEL).pack(
@@ -179,26 +188,81 @@ class MainWindow:
         self._run("ゲーム", self.launcher.launch_game)
 
     # {
-    #   "責務": "開いているプロジェクトを検証してプレイテストを起動し、実行中なら再起動する（エディターと同じ共通導線）",
+    #   "責務": "開いているプロジェクトを検証してプレイテストを起動し、実行中なら再起動する（エディターと同じ共通導線）。画面を止めずにワーカーで行う",
     #   "処理": [
-    #     "1: 押した時点の self.manifest.root を対象にし、取り違えを防ぐ",
-    #     "2: 標準プロジェクトはGodot、それ以外はPythonの実行方法を選ぶ",
-    #     "3: playtest_ui.playtest で検証→（実行中なら停止）→起動を行う",
-    #     "4: 起動できた場合は、既存の起動監視（早期の異常終了の報告）に渡す"
+    #     "1: 起動中（起動・停止のどちらか）なら何もしない（二重起動を防ぐ）",
+    #     "2: 押した時点の self.manifest.root と runtime を固定し、playtest_ui.start_playtest でワーカーに起動を任せる",
+    #     "3: ボタンを無効にして状態を表示し、完了の確認を after に登録する"
     #   ],
     #   "引数": [],
     #   "戻り値": [],
-    #   "副作用": "ゲームの子プロセスを起動し、実行中の前回分を止める",
-    #   "エラー": "検証エラー・起動失敗は playtest_ui が画面に出す。例外は送出しない"
+    #   "副作用": "ワーカーを1つ起動する。完了したらゲームを起動し、前回分を止める（UIスレッドでは待たない）",
+    #   "エラー": "検証エラー・起動失敗は完了時に playtest_ui が画面に出す。例外は送出しない"
     # }
     def _playtest(self) -> None:
+        if self._playtest_future is not None or self._stop_future is not None:
+            return
         runtime = GODOT if self.manifest.project_type == "standard" else PYTHON
-        result = playtest_ui.playtest(self.root, self.manifest.root, self.status, runtime)
-        if result.launched is not None:
+        future = playtest_ui.start_playtest(self.manifest.root, runtime)
+        self._playtest_future = future
+        self._set_playtest_buttons_enabled(False)
+        self.status.set("検証してプレイテストを起動しています")
+        self._schedule_start_check(future)
+
+    # {
+    #   "責務": "ワーカーで進めているプレイテストの起動が終わったかを、UIスレッドで定期的に確かめる",
+    #   "処理": "root.after で _check_playtest を予約し、予約IDは既存の監視と同じ集合で管理する。画面を閉じる時に取り消される",
+    #   "引数": {"future": "確認する起動の Future"},
+    #   "戻り値": [],
+    #   "副作用": "root.after で確認を1つ予約する"
+    # }
+    def _schedule_start_check(self, future: Future[PlaytestResult]) -> None:
+        def check() -> None:
+            self._state_poll_ids.discard(callback_id)
+            self._check_playtest(future)
+
+        callback_id = self.root.after(START_CHECK_MS, check)
+        self._state_poll_ids.add(callback_id)
+
+    # {
+    #   "責務": "起動の完了を受け取り、結果を出し、起動したゲームの終了監視へ渡す（UIスレッドで呼ぶ）",
+    #   "処理": [
+    #     "1: 押し直された古い Future は無視する",
+    #     "2: 未完了なら再予約する",
+    #     "3: 完了なら Future を外してボタンを戻し、playtest_ui.report_start_result で結果を出す",
+    #     "4: 起動できていれば既存の起動監視に渡し、状態表示を今の記録に合わせる"
+    #   ],
+    #   "引数": {"future": "確認する起動の Future"},
+    #   "戻り値": [],
+    #   "副作用": "状態表示・ボタン・診断やエラーの画面を変える。起動監視を予約することがある"
+    # }
+    def _check_playtest(self, future: Future[PlaytestResult]) -> None:
+        if future is not self._playtest_future:
+            return
+        if not future.done():
+            self._schedule_start_check(future)
+            return
+        self._playtest_future = None
+        self._set_playtest_buttons_enabled(True)
+        result = playtest_ui.report_start_result(self.root, self.manifest.root, self.status, future)
+        if result is not None and result.launched is not None:
             self._schedule_launch_poll(
                 f"プレイテスト（{self.manifest.name}）", result.launched, announced=False
             )
         self._refresh_playtest_state()
+
+    # {
+    #   "責務": "プレイテストの起動・停止のボタンを、実行中は押せない状態にする（UIスレッドで呼ぶ）",
+    #   "処理": "ボタンが作られていれば、enabled が True なら有効に、False なら無効にする。停止中の判定は押下側で行う",
+    #   "引数": {"enabled": "ボタンを押せるならTrue"},
+    #   "戻り値": [],
+    #   "副作用": "ボタンの状態を変える"
+    # }
+    def _set_playtest_buttons_enabled(self, enabled: bool) -> None:
+        state = "!disabled" if enabled else "disabled"
+        for button in (self._playtest_button, self._stop_button):
+            if button is not None:
+                button.state([state])
 
     # {
     #   "責務": "起動中のプレイテストを停止し、状態表示を更新する（停止ボタンの操作）",
@@ -213,12 +277,11 @@ class MainWindow:
     #   "エラー": "止められなかった場合は playtest_ui がエラー画面を出す。例外は送出しない"
     # }
     def _stop_playtest(self) -> None:
-        # 停止中の二重実行を防ぐ。停止そのものはワーカーで行い、UIスレッドは完了を待たない
-        if self._stop_future is not None:
+        # 停止中・起動中の二重実行を防ぐ。停止そのものはワーカーで行い、UIスレッドは完了を待たない
+        if self._stop_future is not None or self._playtest_future is not None:
             return
         self._stop_future = playtest_ui.start_stop_playtest(self.manifest.root)
-        if self._stop_button is not None:
-            self._stop_button.state(["disabled"])
+        self._set_playtest_buttons_enabled(False)
         self.status.set("プレイテストを停止しています")
         self._schedule_stop_check(self._stop_future)
 
@@ -255,8 +318,7 @@ class MainWindow:
             self._schedule_stop_check(future)
             return
         self._stop_future = None
-        if self._stop_button is not None:
-            self._stop_button.state(["!disabled"])
+        self._set_playtest_buttons_enabled(True)
         playtest_ui.report_stop_result(self.root, self.status, future)
         self._refresh_playtest_state()
 
@@ -461,6 +523,9 @@ class MainWindow:
             self._godot_future.cancel()
             self._godot_future = None
         self._godot_button = None
+        # 起動中のプレイテストの結果は、古い選択の結果として捨てる（起動監視も予約しない）
+        self._playtest_future = None
+        self._playtest_button = None
         self.manifest = manifest
         self.launcher = ProcessLauncher(manifest)
         for child in self.root.winfo_children():
