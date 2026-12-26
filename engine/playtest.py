@@ -49,7 +49,8 @@ class PlaytestResult:
     restarted: bool = False
 
 
-# Win32 APIで使う定数。SYNCHRONIZEは待機の権限、WAIT_TIMEOUTは「まだ終わっていない」、WAIT_FAILEDは待機の失敗、ERROR_ACCESS_DENIEDはアクセス拒否のエラー番号
+# Win32 APIで使う定数。PROCESS_QUERY_LIMITED_INFORMATIONは作成時刻の取得、SYNCHRONIZEは待機の権限、WAIT_TIMEOUTは「まだ終わっていない」、WAIT_FAILEDは待機の失敗、ERROR_ACCESS_DENIEDはアクセス拒否のエラー番号
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 SYNCHRONIZE = 0x00100000
 WAIT_TIMEOUT = 0x00000102
 ERROR_ACCESS_DENIED = 5
@@ -180,6 +181,75 @@ def _terminate(pid: int) -> None:
         _wait_for_exit(pid)
 
 
+# {
+#   "責務": "プロセスの作成時刻を、PIDの再利用を見分ける識別子として返す（Windows/Linux）",
+#   "処理": [
+#     "Windowsは PROCESS_QUERY_LIMITED_INFORMATION で開き、GetProcessTimes の作成時刻（FILETIME）を文字列にする",
+#     "Linuxは /proc/<pid>/stat の starttime（22番目の項目）を返す",
+#     "他のOSや取得できない場合は None を返す"
+#   ],
+#   "引数": {"pid": "識別子を知りたいプロセスID（int）"},
+#   "戻り値": "作成時刻を表す文字列。取得できなければNone（str | None）",
+#   "副作用": "なし（読み取りだけ）"
+# }
+def _process_identity(pid: int) -> str | None:
+    """プロセスの作成時刻を返す。PIDが別のプロセスに再利用されたかを見分けるために使う。"""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        get_times = kernel32.GetProcessTimes
+        time_ptr = ctypes.POINTER(wintypes.FILETIME)
+        get_times.argtypes = [wintypes.HANDLE, time_ptr, time_ptr, time_ptr, time_ptr]
+        get_times.restype = wintypes.BOOL
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+
+        handle = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return None
+        try:
+            created = wintypes.FILETIME()
+            exited = wintypes.FILETIME()
+            kernel_time = wintypes.FILETIME()
+            user_time = wintypes.FILETIME()
+            ok = get_times(
+                handle,
+                ctypes.byref(created),
+                ctypes.byref(exited),
+                ctypes.byref(kernel_time),
+                ctypes.byref(user_time),
+            )
+            if not ok:
+                return None
+            return str((created.dwHighDateTime << 32) | created.dwLowDateTime)
+        finally:
+            close_handle(handle)
+    else:
+        try:
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        except OSError:
+            return None
+        # 「pid (名前) 状態 ...」。名前に ")" が含まれても最後の ")" で分ける。starttime は状態から数えて20番目
+        fields = text.rsplit(")", 1)[1].split()
+        if len(fields) < 20:
+            return None
+        return fields[19]
+
+
+# {
+#   "責務": "前回のプレイテストを起動したものだと確かめられないときに送出し、止めずに利用者へ知らせる",
+#   "フィールド": {"なし": "メッセージだけを持つ（OSErrorと同じ扱い）"}
+# }
+class PlaytestIdentityError(OSError):
+    """前回のプレイテストを起動したものだと確かめられない、という例外。"""
+
+
 class PlaytestService:
     """
     {
@@ -212,14 +282,43 @@ class PlaytestService:
     #   ]
     # }
     def running_pid(self) -> int | None:
+        found = self._verified_pid()
+        return found[0] if found is not None else None
+
+    # {
+    #   責務: [
+    #     _verified_pid: 記録されたプレイテストが今も動いていて、記録したものと同じかを確かめる
+    #   ]
+    #   処理: [
+    #     1: 記録のpidが生きていなければ記録を削除して None を返す
+    #     2: 作成時刻の識別子が記録と一致すれば確認済みとして返す
+    #     3: 識別子が不一致（PID再利用）なら別プロセスなので記録を削除して None を返す（何も終了しない）
+    #     4: 識別子が無い旧記録、または今の環境で取得できないときは、動いている扱いで未確認として返す
+    #   ]
+    #   戻り値: [
+    #     found: (pid, 確認済みか) のタプル。記録なし・終了済み・別プロセスなら None
+    #   ]
+    #   副作用: [
+    #     終了済み・別プロセスの記録は削除する
+    #   ]
+    # }
+    def _verified_pid(self) -> tuple[int, bool] | None:
         try:
-            pid = json.loads(self.state_path.read_text(encoding="utf-8")).get("pid")
+            record = json.loads(self.state_path.read_text(encoding="utf-8"))
+            pid = record.get("pid")
         except (OSError, ValueError, AttributeError):
             return None
-        if isinstance(pid, int) and not isinstance(pid, bool) and _process_alive(pid):
-            return pid
-        self.state_path.unlink(missing_ok=True)
-        return None
+        if not (isinstance(pid, int) and not isinstance(pid, bool) and _process_alive(pid)):
+            self.state_path.unlink(missing_ok=True)
+            return None
+        recorded = record.get("identity")
+        current = _process_identity(pid)
+        if not isinstance(recorded, str) or not recorded or current is None:
+            return pid, False
+        if current != recorded:
+            self.state_path.unlink(missing_ok=True)
+            return None
+        return pid, True
 
     # {
     #   責務: [
@@ -259,9 +358,16 @@ class PlaytestService:
     #   ]
     # }
     def stop(self) -> bool:
-        pid = self.running_pid()
-        if pid is None:
+        found = self._verified_pid()
+        if found is None:
             return False
+        pid, verified = found
+        if not verified:
+            # 別のプロセスを止めないよう、確かめられないものには停止を要求しない
+            raise PlaytestIdentityError(
+                f"前回のプレイテスト（pid {pid}）を起動したものだと確かめられないため止めませんでした。"
+                "タスクマネージャーなどで確認して止めてください"
+            )
         _terminate(pid)
         if _process_alive(pid):
             raise OSError(f"プレイテストを止められませんでした（pid {pid}）")
@@ -304,9 +410,20 @@ class PlaytestService:
             )
         try:
             launcher = ProcessLauncher(load_project_manifest(self.manifest_path))
-            previous = self.running_pid()
-            if previous is not None:
-                _terminate(previous)
+            found = self._verified_pid()
+            previous: int | None = None
+            if found is not None:
+                pid, verified = found
+                if not verified:
+                    # 確かめられない前回分は止めず、新しい起動もしない（別のプロセスを止めないため）
+                    return PlaytestResult(
+                        "failed",
+                        f"前回のプレイテスト（pid {pid}）を起動したものだと確かめられないため、"
+                        "止めずに起動を中止しました。タスクマネージャーなどで確認してください",
+                        diagnostics,
+                    )
+                _terminate(pid)
+                previous = pid
             launched = (
                 launcher.launch_godot(**self.godot_options)
                 if runtime == GODOT
@@ -316,7 +433,14 @@ class PlaytestService:
             return PlaytestResult("failed", f"起動できませんでした: {error}", diagnostics)
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(
-            json.dumps({"pid": launched.process.pid, "runtime": runtime}), encoding="utf-8"
+            json.dumps(
+                {
+                    "pid": launched.process.pid,
+                    "runtime": runtime,
+                    "identity": _process_identity(launched.process.pid),
+                }
+            ),
+            encoding="utf-8",
         )
         counts = summarize(list(diagnostics))
         note = f"（警告{counts['warning']}件）" if counts.get("warning") else ""

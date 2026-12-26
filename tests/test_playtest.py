@@ -28,7 +28,15 @@ if HAS_TK:
     from engine import playtest_ui
     from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
-from engine.playtest import PYTHON, PlaytestResult, PlaytestService, _process_alive, _terminate
+from engine.playtest import (
+    PYTHON,
+    PlaytestIdentityError,
+    PlaytestResult,
+    PlaytestService,
+    _process_alive,
+    _process_identity,
+    _terminate,
+)
 from engine.process_launcher import LaunchedProcess, ProcessLauncher
 from engine.project_creator import ProjectCreator
 from tests.godot_support import find_test_godot
@@ -133,7 +141,9 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertEqual(self.service.running_pid(), pid)
         self.assertTrue(_process_alive(pid))
         state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
-        self.assertEqual(state, {"pid": pid, "runtime": PYTHON})
+        self.assertEqual(state["pid"], pid)
+        self.assertEqual(state["runtime"], PYTHON)
+        self.assertEqual(state["identity"], _process_identity(pid))
 
     def test_starting_again_stops_the_previous_game_and_runs_only_one(self) -> None:
         first = self.service.start(PYTHON)
@@ -186,7 +196,10 @@ class PlaytestServiceTests(unittest.TestCase):
         """子プロセスをプレイテストの記録として書く（起動したのと同じ形式にする）。"""
         self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.service.state_path.write_text(
-            json.dumps({"pid": child.pid, "runtime": PYTHON}), encoding="utf-8"
+            json.dumps(
+                {"pid": child.pid, "runtime": PYTHON, "identity": _process_identity(child.pid)}
+            ),
+            encoding="utf-8",
         )
 
     def test_stop_is_false_when_nothing_is_recorded(self) -> None:
@@ -218,6 +231,37 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertTrue(self.service.stop())
         self.assertIsNotNone(child.wait(timeout=10))
         self.assertFalse(_process_alive(child.pid))
+
+    def test_a_reused_pid_is_never_terminated(self) -> None:
+        """記録の作成時刻と一致しない（PIDが別プロセスに再利用された）なら、何も終了せず記録だけ消す。"""
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text(
+            json.dumps({"pid": child.pid, "runtime": PYTHON, "identity": "0"}), encoding="utf-8"
+        )
+        self.assertFalse(self.service.stop())
+        self.assertTrue(_process_alive(child.pid))
+        self.assertFalse(self.service.state_path.exists())
+
+    def test_a_record_without_identity_is_running_but_never_stopped(self) -> None:
+        """識別子の無い旧記録は動いている扱いにするが、停止は要求せず利用者へ知らせる。"""
+        child = spawn_child("import time; print('ready', flush=True); time.sleep(60)")
+        self.addCleanup(self.discard_child, child)
+        self.assertEqual(read_ready(child), "ready")
+        self.service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.service.state_path.write_text(
+            json.dumps({"pid": child.pid, "runtime": PYTHON}), encoding="utf-8"
+        )
+        self.assertTrue(self.service.is_running())
+        with self.assertRaises(PlaytestIdentityError):
+            self.service.stop()
+        self.assertTrue(_process_alive(child.pid))
+        result = self.service.start(PYTHON)
+        self.assertEqual(result.status, "failed")
+        self.assertIsNone(result.launched)
+        self.assertTrue(_process_alive(child.pid))
 
     def test_game_exiting_by_itself_turns_the_state_back_to_stopped(self) -> None:
         child = spawn_child("print('ready', flush=True)")
