@@ -158,6 +158,7 @@ class MainWindowTests(TkSupport):
             launched = Mock(log_path=Path("missing.log"))
             launched.poll.return_value = 7
             launched.log_tail.side_effect = OSError("読取不可")
+            launched.consume_engine_stop.return_value = False
             with patch("engine.main_window.messagebox.showerror") as error:
                 window._poll_launch("ゲーム", launched, announced=False)
             self.assertIn("終了コード: 7", error.call_args.args[1])
@@ -206,6 +207,9 @@ class FakeLaunched:
 
     def log_tail(self, max_bytes=8192):
         return ""
+
+    def consume_engine_stop(self):
+        return False
 
 
 class GodotLaunchTests(TkSupport):

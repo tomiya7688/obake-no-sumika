@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import gc
 import os
 import re
 import shutil
@@ -131,6 +132,24 @@ def prepare_godot_invocation(
     return GodotInvocation(tuple(command), manifest)
 
 
+# {
+#   "責務": "Godotの起動準備（検証と引数の組み立て）を、呼び出し側を止めないワーカースレッドで始める",
+#   "処理": [
+#     "1: 相対パスと選択中の定義を呼び出し時点で固定する",
+#     "2: 呼び出し側（画面ではUI）スレッドで gc.collect し、Tkオブジェクトをワーカー側で破棄させない",
+#     "3: デーモンスレッドで prepare_godot_invocation を実行し、結果か例外を Future に入れる"
+#   ],
+#   "引数": {
+#     "project_path": "engine_project.json のパス",
+#     "executable": "Godotの実行ファイル（指定なしは自動検出）",
+#     "headless": "画面なしで実行するか",
+#     "test_frames": "指定フレームで終了する場合のフレーム数",
+#     "seed": "乱数の種",
+#     "expected_manifest": "画面で選択中の定義",
+#     "evaluation_log": "評価ログの出力先"
+#   },
+#   "戻り値": {"future": "GodotInvocation または例外を持つ Future"}
+# }
 def prepare_godot_invocation_async(
     project_path: Path,
     *,
@@ -174,6 +193,8 @@ def prepare_godot_invocation_async(
             future.set_result(invocation)
 
     try:
+        # 循環参照のTkオブジェクトがワーカー側のGCで破棄されると Tcl が異常終了するため、先に回収する
+        gc.collect()
         Thread(target=prepare, name="godot-preparation", daemon=True).start()
     except Exception as exc:
         future.set_exception(exc)
