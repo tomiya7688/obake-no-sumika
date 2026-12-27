@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .atomic_write import write_text_atomic
 from .character_definition import CARRY_STYLES, CharacterDefinition
 
 
@@ -52,9 +53,9 @@ class CharacterRepository:
             serialized.append(self._serialize(definition))
             seen_ids.add(definition.id)
         payload = {"schema_version": 1, "characters": serialized}
-        self.data_path.write_text(
+        write_text_atomic(
+            self.data_path,
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
         )
 
     def _parse(self, raw: object) -> CharacterDefinition:

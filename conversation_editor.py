@@ -11,7 +11,7 @@ from engine.character_repository import CharacterRepository
 from engine.conversation_repository import ConversationRepository
 from engine.event_repository import EventRepository
 from engine.placement_repository import PlacementRepository
-from engine.playtest_ui import save_and_playtest
+from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -111,6 +111,7 @@ class ConversationEditor:
         self.event_var = tk.StringVar(value=EVENT_LABELS.get(DEFAULT_EVENT, ""))
         self.weight_var = tk.IntVar(value=1)
         self.status_var = tk.StringVar(value="発言や動作を上から順に実行します")
+        self._playtest = PlaytestLauncher(self.root, PROJECT_DIR, self.status_var)
 
         self.build_ui()
         self.refresh_conversations(0 if self.data else None)
@@ -522,7 +523,7 @@ class ConversationEditor:
 
     def save_and_playtest(self) -> None:
         """保存に成功したときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
-        save_and_playtest(self.root, PROJECT_DIR, self.save, self.status_var)
+        self._playtest.save_and_playtest(self.save)
 
     def on_close(self) -> None:
         answer = messagebox.askyesnocancel("終了", "変更を保存して終了しますか？")
