@@ -122,5 +122,50 @@ class SpecIndexTests(unittest.TestCase):
                 self.assertEqual(main(["--root", str(root), "--check"]), 0)
 
 
+LOOSE_SAMPLE = """
+# {
+#   責務: [
+#     start: 1行目の責務
+#     2行目の説明
+#   ]
+#   処理: [
+#     1: 最初の処理
+#   ]
+#   戻り値: [
+#     result: 結果
+#   ]
+# }
+def start(value: int) -> int:
+    return value
+
+
+# {
+#   責務: [
+#     broken: 閉じ括弧の無い項目
+# }
+def loose_broken() -> None:
+    pass
+"""
+
+
+class LooseFormatTests(unittest.TestCase):
+    def test_reads_unquoted_loose_format_and_shows_first_line_of_responsibility(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            engine = root / "engine"
+            engine.mkdir(parents=True)
+            (engine / "loose.py").write_text(LOOSE_SAMPLE, encoding="utf-8")
+            text = build_index(root, "engine")
+
+        self.assertIn("- 責務: start: 1行目の責務", text)
+        self.assertNotIn("2行目の説明", text)
+        self.assertIn("  - 1: 最初の処理", text)
+        self.assertIn("- 戻り値:\n  - result: 結果", text)
+        missing = text[text.index("## コメントが無い") :]
+        self.assertIn("`engine.loose.loose_broken`", missing)
+        self.assertIn("書式が壊れている", missing)
+        self.assertNotIn("`engine.loose.start`", missing)
+
+
 if __name__ == "__main__":
     unittest.main()

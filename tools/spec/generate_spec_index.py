@@ -81,13 +81,54 @@ def _read_block(lines: list[str], anchor: int) -> tuple[dict[str, Any] | None, s
     start = next((i for i, text in enumerate(run) if text.lstrip().startswith("{")), None)
     if start is None:
         return None, "コメントが無い"
+    body = run[start:]
     try:
-        value = json.loads("\n".join(run[start:]))
+        value = json.loads("\n".join(body))
     except json.JSONDecodeError as exc:
-        return None, f"JSONが壊れている: {exc.msg}（コメント内の{exc.lineno}行目）"
-    if not isinstance(value, dict):
-        return None, "JSONがオブジェクトではない"
-    return value, None
+        json_error = f"JSONが壊れている: {exc.msg}（コメント内の{exc.lineno}行目）"
+    else:
+        if not isinstance(value, dict):
+            return None, "JSONがオブジェクトではない"
+        return value, None
+    # 既存コメントの書式: 「{」行、「キー: [」…「]」の項目行、「}」行（引用符なしのキー）
+    closing = next((i for i in range(len(body) - 1, -1, -1) if body[i].strip() == "}"), None)
+    if body[0].strip() != "{" or closing is None or closing < 1:
+        return None, json_error
+    try:
+        return _parse_loose(body[1:closing]), None
+    except ValueError as exc:
+        return None, f"書式が壊れている: {exc}"
+
+
+# {"責務": "引用符なしの「キー: 値」「キー: [」…「]」形式のコメント本文を辞書にする",
+#  "処理": ["空行を飛ばす", "「キー: [」で項目一覧を開き、「]」だけの行で閉じる", "「キー: 値」は文字列として入れる", "形が合わない行はValueErrorにする"],
+#  "引数": {"body": "「{」と「}」の間の行（# を外したもの）"},
+#  "戻り値": {"result": "キーと値の辞書"}}
+def _parse_loose(body: list[str]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    key: str | None = None
+    items: list[str] | None = None
+    for raw in body:
+        line = raw.strip()
+        if not line:
+            continue
+        if items is not None:
+            if line == "]":
+                result[key or ""] = items
+                key, items = None, None
+            else:
+                items.append(line)
+            continue
+        if line.endswith(": ["):
+            key, items = line[: -len(": [")].strip(), []
+        elif ": " in line:
+            name, value = line.split(": ", 1)
+            result[name.strip()] = value.strip()
+        else:
+            raise ValueError(f"項目の形が分からない: {line}")
+    if items is not None:
+        raise ValueError("「]」で閉じていない項目がある")
+    return result
 
 
 # {"責務": "1つのモジュールから公開宣言を、クラス→そのメソッド→関数の順で集める",
@@ -143,6 +184,18 @@ def collect_declarations(root: Path, source: str) -> list[Declaration]:
         tree = ast.parse(text, filename=rel)
         declarations.extend(_module_declarations(module, rel, text, tree))
     return declarations
+
+
+# {"責務": "責務の値から1行目だけを取り出す",
+#  "処理": ["一覧なら先頭の項目を使う", "文字列なら最初の行だけを残す", "それ以外はそのまま返す"],
+#  "引数": {"value": "責務の値（文字列または一覧）"},
+#  "戻り値": {"first": "1行目の値"}}
+def _first_line(value: object) -> object:
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    if isinstance(value, str):
+        return value.splitlines()[0] if value.splitlines() else ""
+    return value
 
 
 # {"責務": "JSONの値を仕様索引の1行の文字列にする",
@@ -205,7 +258,9 @@ def render(declarations: list[Declaration], source: str) -> str:
         )
         assert decl.block is not None
         for key, value in decl.block.items():
-            out.extend(_entry_lines(key, value, ""))
+            # 責務は1行目だけを出し、詳細は宣言の直前のコメントで読む
+            shown = _first_line(value) if key == "責務" else value
+            out.extend(_entry_lines(key, shown, ""))
         out.append("")
     out.extend([f"## {MISSING_HEADING}", ""])
     if not bad:
