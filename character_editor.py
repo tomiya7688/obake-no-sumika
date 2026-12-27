@@ -11,7 +11,7 @@ from PIL import Image, ImageTk
 from engine import ui_theme
 from engine.character_definition import CharacterDefinition
 from engine.character_repository import CharacterRepository
-from engine.playtest_ui import save_and_playtest
+from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
 
 PROJECT_DIR = Path(__file__).resolve().parent
@@ -52,6 +52,7 @@ class CharacterEditor:
         self.bubble_y_var = tk.StringVar()
         self.behavior_weights_var = tk.StringVar()
         self.status_var = tk.StringVar(value="キャラクターを選択してください")
+        self._playtest = PlaytestLauncher(self.root, PROJECT_DIR, self.status_var)
 
         self._build_ui()
         self._refresh_list()
@@ -257,7 +258,7 @@ class CharacterEditor:
 
     def _save_and_playtest(self) -> None:
         """保存に成功したときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
-        save_and_playtest(self.root, PROJECT_DIR, self._save, self.status_var)
+        self._playtest.save_and_playtest(self._save)
 
     def _show_preview(self, image_path: Path) -> None:
         try:

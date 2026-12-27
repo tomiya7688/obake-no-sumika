@@ -356,29 +356,41 @@ class SaveAndPlaytestTests(unittest.TestCase):
         except tk.TclError as error:
             self.skipTest(f"Tk を開けません: {error}")
         self.root.withdraw()
-        self.addCleanup(self.root.destroy)
+        self.addCleanup(self.destroy_root)
         self.temp = tempfile.TemporaryDirectory(prefix="playtest ")
         self.addCleanup(remove_temp_dir, self.temp)
         manifest = ProjectCreator().create_project(Path(self.temp.name), "p", "observation")
         self.project = manifest.parent
         self.status = tk.StringVar(master=self.root)
+        self.launcher = playtest_ui.PlaytestLauncher(self.root, self.project, self.status)
+
+    def destroy_root(self) -> None:
+        # テストの中で窓を閉じた後にも呼ばれるため、既に壊れていれば無視する
+        try:
+            self.root.destroy()
+        except tk.TclError:
+            pass
+
+    def wait_until_idle(self, timeout: float = 10.0) -> None:
+        # UIスレッドのイベントを回しながら、起動の完了（結果の画面化まで）を待つ
+        deadline = time.monotonic() + timeout
+        while self.launcher.busy:
+            if time.monotonic() > deadline:
+                self.fail("検証・起動が時間内に終わりませんでした")
+            self.root.update()
+            time.sleep(0.01)
 
     def test_failed_save_never_launches(self) -> None:
-        with mock.patch.object(playtest_ui, "PlaytestService") as service:
-            result = playtest_ui.save_and_playtest(
-                self.root, self.project, lambda: False, self.status
-            )
-        self.assertIsNone(result)
-        service.assert_not_called()
+        with mock.patch.object(playtest_ui, "start_playtest") as start:
+            self.launcher.save_and_playtest(lambda: False)
+        self.assertFalse(self.launcher.busy)
+        start.assert_not_called()
 
     def test_validation_error_shows_the_diagnostics_and_does_not_launch(self) -> None:
         (self.project / "events.json").write_text("{broken", encoding="utf-8")
         with mock.patch.object(playtest_ui, "show_diagnostics") as shown:
-            result = playtest_ui.save_and_playtest(
-                self.root, self.project, lambda: True, self.status
-            )
-        assert result is not None
-        self.assertEqual(result.status, "blocked")
+            self.launcher.save_and_playtest(lambda: True)
+            self.wait_until_idle()
         shown.assert_called_once()
         self.assertIn("検証エラー", self.status.get())
 
@@ -386,9 +398,65 @@ class SaveAndPlaytestTests(unittest.TestCase):
         service = mock.Mock()
         service.start.return_value = mock.Mock(status="started", message="ok")
         with mock.patch.object(playtest_ui, "PlaytestService", return_value=service) as cls:
-            playtest_ui.save_and_playtest(self.root, self.project, lambda: True, self.status)
+            self.launcher.save_and_playtest(lambda: True)
+            self.wait_until_idle()
         cls.assert_called_once_with(self.project / "engine_project.json")
         self.assertEqual(self.status.get(), "ok")
+
+    def test_press_returns_at_once_and_shows_the_status(self) -> None:
+        release = threading.Event()
+        service = mock.Mock()
+        service.start.side_effect = lambda runtime: (
+            release.wait(10),
+            mock.Mock(status="started", message="ok"),
+        )[1]
+        try:
+            with mock.patch.object(playtest_ui, "PlaytestService", return_value=service):
+                self.launcher.save_and_playtest(lambda: True)
+                # 押した直後は、検証・起動の完了を待たずに戻り、状態を出す
+                self.assertTrue(self.launcher.busy)
+                self.assertEqual(self.status.get(), "検証してプレイテストを起動しています")
+        finally:
+            release.set()
+        self.wait_until_idle()
+        self.assertEqual(self.status.get(), "ok")
+
+    def test_a_second_press_while_running_is_ignored(self) -> None:
+        release = threading.Event()
+        service = mock.Mock()
+        service.start.side_effect = lambda runtime: (
+            release.wait(10),
+            mock.Mock(status="started", message="ok"),
+        )[1]
+        saves: list[str] = []
+        try:
+            with mock.patch.object(playtest_ui, "PlaytestService", return_value=service) as cls:
+                self.launcher.save_and_playtest(lambda: record(saves, "save"))
+                self.launcher.save_and_playtest(lambda: record(saves, "save"))
+                self.assertEqual(saves, ["save"])
+                self.assertEqual(cls.call_count, 1)
+        finally:
+            release.set()
+        self.wait_until_idle()
+
+    def test_closing_the_window_cancels_the_check_and_discards_the_result(self) -> None:
+        release = threading.Event()
+        service = mock.Mock()
+        service.start.side_effect = lambda runtime: (
+            release.wait(10),
+            mock.Mock(status="blocked", message="x", diagnostics=[]),
+        )[1]
+        with (
+            mock.patch.object(playtest_ui, "PlaytestService", return_value=service),
+            mock.patch.object(playtest_ui, "show_diagnostics") as shown,
+        ):
+            self.launcher.save_and_playtest(lambda: True)
+            self.root.destroy()
+            self.assertFalse(self.launcher.busy)
+            release.set()
+            # ワーカーが終わっても、閉じた後の画面は更新されない
+            time.sleep(0.2)
+        shown.assert_not_called()
 
     def test_the_conversation_editor_button_saves_then_launches(self) -> None:
         editor = conversation_editor.ConversationEditor(self.root)
@@ -396,11 +464,9 @@ class SaveAndPlaytestTests(unittest.TestCase):
         with (
             mock.patch.object(editor, "save", side_effect=lambda: record(calls, "save")),
             mock.patch.object(
-                conversation_editor,
+                editor._playtest,
                 "save_and_playtest",
-                side_effect=lambda root, directory, save, status: (
-                    calls.append("run") if save() else None
-                ),
+                side_effect=lambda save: calls.append("run") if save() else None,
             ),
         ):
             editor.save_and_playtest()

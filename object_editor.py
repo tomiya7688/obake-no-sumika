@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageTk
 from engine import ui_theme
 from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
-from engine.playtest_ui import save_and_playtest
+from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
 from engine.scroll_frame import ScrollFrame
 
@@ -200,6 +200,7 @@ class ObjectEditor:
         self.tag_var = tk.StringVar(value="")
         self.visible_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="左クリックで描く／右クリックで透明にします")
+        self._playtest = PlaytestLauncher(self.root, PROJECT_DIR, self.status_var)
         self.show_grid_var = tk.BooleanVar(value=True)
         self.brush_size_var = tk.IntVar(value=1)
 
@@ -235,7 +236,7 @@ class ObjectEditor:
 
     def save_and_playtest(self) -> None:
         """配置を保存できたときだけ、検証してゲームを起動する（共通のプレイテスト導線）。"""
-        save_and_playtest(self.root, PROJECT_DIR, self.save_placements, self.status_var)
+        self._playtest.save_and_playtest(self.save_placements)
 
     @staticmethod
     def blank_pixels(size: int) -> list[list[str | None]]:
