@@ -94,6 +94,9 @@ def _read_block(lines: list[str], anchor: int) -> tuple[dict[str, Any] | None, s
     closing = next((i for i in range(len(body) - 1, -1, -1) if body[i].strip() == "}"), None)
     if body[0].strip() != "{" or closing is None or closing < 1:
         return None, json_error
+    # 引用符つきのキーや行は JSON の書き間違い（カンマ抜けなど）とみなし、簡易形式として受理しない
+    if any(line.strip().startswith('"') for line in body[1:closing]):
+        return None, json_error
     try:
         return _parse_loose(body[1:closing]), None
     except ValueError as exc:
@@ -186,6 +189,14 @@ def collect_declarations(root: Path, source: str) -> list[Declaration]:
     return declarations
 
 
+# {"責務": "表のセルに入れる文字列を、Markdownの表が崩れないようにする",
+#  "処理": ["| を \\| に置き換える", "改行は空白にする"],
+#  "引数": {"text": "セルに入れる文字列"},
+#  "戻り値": {"cell": "表のセルとして安全な文字列"}}
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
 # {"責務": "責務の値から1行目だけを取り出す",
 #  "処理": ["一覧なら先頭の項目を使う", "文字列なら最初の行だけを残す", "それ以外はそのまま返す"],
 #  "引数": {"value": "責務の値（文字列または一覧）"},
@@ -269,7 +280,8 @@ def render(declarations: list[Declaration], source: str) -> str:
         out.extend(["| 場所 | 宣言 | 状態 |", "| --- | --- | --- |"])
         for decl in bad:
             out.append(
-                f"| `{decl.path}:{decl.line}` | `{decl.module}.{decl.qualname}` | {decl.error} |"
+                f"| `{decl.path}:{decl.line}` | `{decl.module}.{decl.qualname}` | "
+                f"{_cell(decl.error or '')} |"
             )
         out.append("")
     return "\n".join(out) + "\n"

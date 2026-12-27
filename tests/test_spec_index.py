@@ -167,5 +167,49 @@ class LooseFormatTests(unittest.TestCase):
         self.assertNotIn("`engine.loose.start`", missing)
 
 
+QUOTED_KEY_SAMPLE = """
+# {
+#   "責務": "引用符つきのキー"
+#   "処理": "カンマ抜けの壊れたJSON"
+# }
+def quoted_key() -> None:
+    pass
+
+
+# {
+#   a|b 縦線を含む行
+# }
+def pipe_error() -> None:
+    pass
+"""
+
+
+class RegressionTests(unittest.TestCase):
+    def test_quoted_keys_in_loose_form_are_reported_as_broken_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            engine = root / "engine"
+            engine.mkdir(parents=True)
+            (engine / "quoted.py").write_text(QUOTED_KEY_SAMPLE, encoding="utf-8")
+            text = build_index(root, "engine")
+
+        missing = text[text.index("## コメントが無い") :]
+        self.assertIn("`engine.quoted.quoted_key`", missing)
+        self.assertIn("JSONが壊れている", missing)
+        self.assertNotIn("`engine.quoted.quoted_key`", text[: text.index("## コメントが無い")])
+
+    def test_pipe_in_status_cell_is_escaped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            engine = root / "engine"
+            engine.mkdir(parents=True)
+            (engine / "quoted.py").write_text(QUOTED_KEY_SAMPLE, encoding="utf-8")
+            text = build_index(root, "engine")
+
+        row = next(line for line in text.splitlines() if "`engine.quoted.pipe_error`" in line)
+        self.assertIn("項目の形が分からない: a\\|b 縦線を含む行", row)
+        self.assertEqual(row.count("|") - row.count("\\|"), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
