@@ -4,6 +4,29 @@
 
 対象: `engine/` の公開するクラス・メソッド・関数。コードは import せず、ASTと行の読み取りだけで集めている。
 
+## `engine/atomic_write.py`
+
+### `engine.atomic_write.write_text_atomic`
+
+- 種類: function
+- シグネチャ: `def write_text_atomic(path: Path, text: str, encoding: str='utf-8') -> None`
+- 場所: `engine/atomic_write.py:34`
+- 責務: write_text_atomic: テキストを同じフォルダーの一時ファイルに書き、置き換えで保存先へ差し替える
+- 処理:
+  - 1: 保存先と同じフォルダーに、名前の重ならない一時ファイルを作る
+  - 2: 一時ファイルへ text を書く（改行・エンコードは Path.write_text と同じ）
+  - 3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える
+  - 4: 途中で失敗したら一時ファイルを消して例外をそのまま送出する
+- 引数:
+  - path: 保存先のファイル
+  - text: 書き込む内容
+  - encoding: 文字コード（既定はUTF-8）
+- 戻り値: []
+- 副作用:
+  - 保存先を差し替える。一時ファイルを1つ作り、成功・失敗のどちらでも残さない
+- エラー:
+  - OSError などの書き込み・置き換えの失敗は、そのまま送出する
+
 ## `engine/character_definition.py`
 
 ### `engine.character_definition.CharacterDefinition`
@@ -31,7 +54,7 @@
 
 - 種類: method
 - シグネチャ: `def normalize_step(self, raw: object) -> dict[str, str] | None`
-- 場所: `engine/conversation_repository.py:84`
+- 場所: `engine/conversation_repository.py:83`
 - 責務: 会話の段階1件を実行できる形にそろえる
 - 処理: 種類ごとに必須項目を確認し、台詞の空白をまとめ、対象タグを配置物と同じ規則で整える
 - 引数:
@@ -254,11 +277,58 @@
 
 ## `engine/playtest_ui.py`
 
+### `engine.playtest_ui.PlaytestLauncher.busy`
+
+- 種類: method
+- シグネチャ: `def busy(self) -> bool`
+- 場所: `engine/playtest_ui.py:244`
+- 責務: busy: 検証・起動が進行中かを返す（UIスレッドで呼ぶ）
+- 処理:
+  - 1: 結果の Future を持っているかを返す
+- 引数: []
+- 戻り値:
+  - busy: 進行中ならTrue（bool）
+- 副作用:
+  - なし
+
+### `engine.playtest_ui.PlaytestLauncher.save_and_playtest`
+
+- 種類: method
+- シグネチャ: `def save_and_playtest(self, save: Callable[[], bool]) -> None`
+- 場所: `engine/playtest_ui.py:265`
+- 責務: save_and_playtest: 保存に成功したときだけ、検証してプレイテストを非同期に起動する（UIスレッドで呼ぶ）
+- 処理:
+  - 1: 進行中なら何もせず戻る（二重押しを無視する）
+  - 2: save() を呼び、Falseなら起動しない（保存失敗・取消ではゲームを起動しない）
+  - 3: start_playtest で検証と起動をワーカーに任せ、状態表示を出す
+  - 4: root.after で完了の確認を予約する
+- 引数:
+  - save: 保存処理。成功ならTrueを返す（UIスレッドで実行する）
+- 戻り値: []
+- 副作用:
+  - 保存処理を1回呼ぶ。ワーカーを1つ起動し、after を1つ予約する。エディターの編集状態は変えない
+
+### `engine.playtest_ui.PlaytestLauncher.cancel`
+
+- 種類: method
+- シグネチャ: `def cancel(self) -> None`
+- 場所: `engine/playtest_ui.py:337`
+- 責務: cancel: 進行中の確認を取り消し、結果を捨てる（UIスレッドで呼ぶ）
+- 処理:
+  - 1: 予約があれば after_cancel で取り消す（窓が既に壊れていれば無視する）
+  - 2: 結果の Future を外し、進行中でない状態に戻す
+- 引数: []
+- 戻り値: []
+- 副作用:
+  - after を取り消す。ワーカーで進むプレイテストの起動は止めない（すでに起動したゲームは止めない）
+- エラー:
+  - 窓が既に壊れていた場合の tk.TclError は握りつぶす
+
 ### `engine.playtest_ui.playtest`
 
 - 種類: function
 - シグネチャ: `def playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar, runtime: str=GODOT) -> PlaytestResult`
-- 場所: `engine/playtest_ui.py:71`
+- 場所: `engine/playtest_ui.py:79`
 - 責務: playtest: 検証してプレイテストを起動（実行中なら再起動）し、結果を画面に出す（同期版。エディター用）
 - 処理:
   - 1: PlaytestService で検証→（実行中なら停止）→起動する。UIスレッドで完了まで待つ
@@ -277,7 +347,7 @@
 
 - 種類: function
 - シグネチャ: `def start_playtest(project_dir: Path, runtime: str=GODOT) -> Future[PlaytestResult]`
-- 場所: `engine/playtest_ui.py:105`
+- 場所: `engine/playtest_ui.py:113`
 - 責務: start_playtest: エンジン画面のプレイテスト起動（検証・停止・起動）を、UIスレッドの外（ワーカー）で始める
 - 処理:
   - 1: PlaytestService を呼び出し側スレッドで作り、対象を固定する
@@ -295,8 +365,8 @@
 ### `engine.playtest_ui.report_start_result`
 
 - 種類: function
-- シグネチャ: `def report_start_result(root: tk.Misc, project_dir: Path, status: tk.StringVar, future: Future[PlaytestResult]) -> PlaytestResult | None`
-- 場所: `engine/playtest_ui.py:147`
+- シグネチャ: `def report_start_result(root: tk.Misc, project_dir: Path, status: tk.StringVar, future: Future[PlaytestResult], update_status: bool=True) -> PlaytestResult | None`
+- 場所: `engine/playtest_ui.py:156`
 - 責務: report_start_result: 完了した起動の結果を画面に出す（UIスレッドで呼ぶ）
 - 処理:
   - 1: Future の結果を取り出す。例外（想定外の失敗を含む）はエラー画面で伝え、Noneを返す
@@ -306,6 +376,7 @@
   - project_dir: 対象プロジェクトのフォルダー
   - status: 状態表示の変数
   - future: start_playtest が返した、完了済みの Future
+  - update_status: 状態表示を結果で上書きするか（既定はTrue。Falseなら診断・エラーの画面だけ出す）
 - 戻り値:
   - result: 起動の結果。例外で失敗したときはNone
 - 副作用:
@@ -313,31 +384,11 @@
 - エラー:
   - 例外は送出しない（エラー画面で伝える）
 
-### `engine.playtest_ui.save_and_playtest`
-
-- 種類: function
-- シグネチャ: `def save_and_playtest(root: tk.Misc, project_dir: Path, save: Callable[[], bool], status: tk.StringVar, runtime: str=GODOT) -> PlaytestResult | None`
-- 場所: `engine/playtest_ui.py:185`
-- 責務: save_and_playtest: 保存に成功したときだけ、検証してプレイテストを起動し、結果を画面に出す
-- 処理:
-  - 1: save() を呼び、Falseなら何もしない（保存失敗・取消ではゲームを起動しない）
-  - 2: playtest() で検証→起動する
-- 引数:
-  - root: 親ウィンドウ
-  - project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
-  - save: 保存処理。成功ならTrueを返す
-  - status: 状態表示の変数
-  - runtime: godot または python
-- 戻り値:
-  - result: プレイテストの結果。保存に失敗して起動しなかったときはNone
-- 副作用:
-  - ゲームの子プロセスを起動する。エディターの編集状態は変えない
-
 ### `engine.playtest_ui.playtest_running`
 
 - 種類: function
 - シグネチャ: `def playtest_running(project_dir: Path) -> bool`
-- 場所: `engine/playtest_ui.py:214`
+- 場所: `engine/playtest_ui.py:383`
 - 責務: playtest_running: エンジンが起動したプレイテストが今動いているかを返す（画面の状態表示用）
 - 処理:
   - 1: PlaytestService の記録とpidの生存を確認する。ゲームが自分で終了していれば停止中になる
@@ -352,7 +403,7 @@
 
 - 種類: function
 - シグネチャ: `def start_stop_playtest(project_dir: Path) -> Future[bool]`
-- 場所: `engine/playtest_ui.py:238`
+- 場所: `engine/playtest_ui.py:407`
 - 責務: start_stop_playtest: エンジンが起動したプレイテストを止める処理を、UIスレッドの外（ワーカー）で始める
 - 処理:
   - 1: PlaytestService を作る
@@ -370,7 +421,7 @@
 
 - 種類: function
 - シグネチャ: `def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool]) -> None`
-- 場所: `engine/playtest_ui.py:275`
+- 場所: `engine/playtest_ui.py:444`
 - 責務: report_stop_result: 完了した停止の結果を状態表示に出す（UIスレッドで呼ぶ）
 - 処理:
   - 1: Future の結果を取り出す。完了していることは呼び出し側が確かめている
@@ -567,16 +618,16 @@
 
 | 場所 | 宣言 | 状態 |
 | --- | --- | --- |
-| `engine/character_repository.py:9` | `engine.character_repository.CharacterRepository` | コメントが無い |
-| `engine/character_repository.py:25` | `engine.character_repository.CharacterRepository.load` | コメントが無い |
-| `engine/character_repository.py:43` | `engine.character_repository.CharacterRepository.save` | コメントが無い |
-| `engine/character_repository.py:91` | `engine.character_repository.CharacterRepository.validate` | コメントが無い |
+| `engine/character_repository.py:10` | `engine.character_repository.CharacterRepository` | コメントが無い |
+| `engine/character_repository.py:26` | `engine.character_repository.CharacterRepository.load` | コメントが無い |
+| `engine/character_repository.py:44` | `engine.character_repository.CharacterRepository.save` | コメントが無い |
+| `engine/character_repository.py:92` | `engine.character_repository.CharacterRepository.validate` | コメントが無い |
 | `engine/conversation_definition.py:7` | `engine.conversation_definition.ConversationDefinition` | コメントが無い |
-| `engine/conversation_repository.py:10` | `engine.conversation_repository.ConversationRepository` | コメントが無い |
-| `engine/conversation_repository.py:25` | `engine.conversation_repository.ConversationRepository.load` | コメントが無い |
-| `engine/conversation_repository.py:39` | `engine.conversation_repository.ConversationRepository.load_problems` | コメントが無い |
-| `engine/conversation_repository.py:61` | `engine.conversation_repository.ConversationRepository.load_editable` | コメントが無い |
-| `engine/conversation_repository.py:64` | `engine.conversation_repository.ConversationRepository.save_editable` | コメントが無い |
+| `engine/conversation_repository.py:11` | `engine.conversation_repository.ConversationRepository` | コメントが無い |
+| `engine/conversation_repository.py:26` | `engine.conversation_repository.ConversationRepository.load` | コメントが無い |
+| `engine/conversation_repository.py:40` | `engine.conversation_repository.ConversationRepository.load_problems` | コメントが無い |
+| `engine/conversation_repository.py:62` | `engine.conversation_repository.ConversationRepository.load_editable` | コメントが無い |
+| `engine/conversation_repository.py:65` | `engine.conversation_repository.ConversationRepository.save_editable` | コメントが無い |
 | `engine/evaluation_logger.py:8` | `engine.evaluation_logger.EvaluationLogger` | コメントが無い |
 | `engine/evaluation_logger.py:19` | `engine.evaluation_logger.EvaluationLogger.log_frame` | コメントが無い |
 | `engine/evaluation_logger.py:37` | `engine.evaluation_logger.EvaluationLogger.close` | コメントが無い |
@@ -604,15 +655,16 @@
 | `engine/pixel_object_repository.py:120` | `engine.pixel_object_repository.PixelObjectRepository.source_for_image` | コメントが無い |
 | `engine/pixel_object_repository.py:11` | `engine.pixel_object_repository.safe_object_stem` | コメントが無い |
 | `engine/placement_definition.py:8` | `engine.placement_definition.PlacementDefinition` | コメントが無い |
-| `engine/placement_repository.py:15` | `engine.placement_repository.PlacementRepository` | コメントが無い |
-| `engine/placement_repository.py:31` | `engine.placement_repository.PlacementRepository.load` | コメントが無い |
-| `engine/placement_repository.py:56` | `engine.placement_repository.PlacementRepository.load_problems` | コメントが無い |
-| `engine/placement_repository.py:90` | `engine.placement_repository.PlacementRepository.load_editable` | コメントが無い |
-| `engine/placement_repository.py:93` | `engine.placement_repository.PlacementRepository.save_editable` | コメントが無い |
-| `engine/placement_repository.py:109` | `engine.placement_repository.PlacementRepository.tags` | コメントが無い |
-| `engine/placement_repository.py:10` | `engine.placement_repository.normalize_tag` | コメントが無い |
+| `engine/placement_repository.py:16` | `engine.placement_repository.PlacementRepository` | コメントが無い |
+| `engine/placement_repository.py:32` | `engine.placement_repository.PlacementRepository.load` | コメントが無い |
+| `engine/placement_repository.py:57` | `engine.placement_repository.PlacementRepository.load_problems` | コメントが無い |
+| `engine/placement_repository.py:91` | `engine.placement_repository.PlacementRepository.load_editable` | コメントが無い |
+| `engine/placement_repository.py:94` | `engine.placement_repository.PlacementRepository.save_editable` | コメントが無い |
+| `engine/placement_repository.py:108` | `engine.placement_repository.PlacementRepository.tags` | コメントが無い |
+| `engine/placement_repository.py:11` | `engine.placement_repository.normalize_tag` | コメントが無い |
 | `engine/playtest.py:29` | `engine.playtest.PlaytestResult` | コメントが無い |
 | `engine/playtest.py:257` | `engine.playtest.PlaytestService` | コメントが無い |
+| `engine/playtest_ui.py:193` | `engine.playtest_ui.PlaytestLauncher` | 書式が壊れている: 項目の形が分からない: } |
 | `engine/process_launcher.py:64` | `engine.process_launcher.LaunchedProcess` | コメントが無い |
 | `engine/process_launcher.py:70` | `engine.process_launcher.LaunchedProcess.poll` | コメントが無い |
 | `engine/process_launcher.py:83` | `engine.process_launcher.LaunchedProcess.log_tail` | コメントが無い |
