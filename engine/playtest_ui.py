@@ -15,6 +15,8 @@ from .playtest import GODOT, PlaytestResult, PlaytestService
 
 # 起動の完了を確かめる間隔（ミリ秒）。UIスレッドを止めないための after の周期
 PLAYTEST_CHECK_MS = 100
+# 押した直後に状態表示へ出す文言。完了時はこの文言のままの時だけ結果で上書きする
+LAUNCHING_MESSAGE = "検証してプレイテストを起動しています"
 
 
 # {
@@ -31,6 +33,7 @@ PLAYTEST_CHECK_MS = 100
 #     project_dir: 対象プロジェクトのフォルダー（診断画面の見出しに使う）
 #     status: 状態表示の変数
 #     result: PlaytestService.start の結果
+#     update_status: 状態表示を結果の1行で上書きするか（既定はTrue）
 #   ]
 #   戻り値: []
 #   副作用: [
@@ -42,8 +45,10 @@ def _show_result(
     project_dir: Path,
     status: tk.StringVar,
     result: PlaytestResult,
+    update_status: bool = True,
 ) -> None:
-    status.set(result.message)
+    if update_status:
+        status.set(result.message)
     if result.status == "blocked":
         show_diagnostics(root, project_dir.name, list(result.diagnostics))
     elif result.status == "failed":
@@ -136,6 +141,7 @@ def start_playtest(project_dir: Path, runtime: str = GODOT) -> Future[PlaytestRe
 #     project_dir: 対象プロジェクトのフォルダー
 #     status: 状態表示の変数
 #     future: start_playtest が返した、完了済みの Future
+#     update_status: 状態表示を結果で上書きするか（既定はTrue。Falseなら診断・エラーの画面だけ出す）
 #   ]
 #   戻り値: [
 #     result: 起動の結果。例外で失敗したときはNone
@@ -152,14 +158,16 @@ def report_start_result(
     project_dir: Path,
     status: tk.StringVar,
     future: Future[PlaytestResult],
+    update_status: bool = True,
 ) -> PlaytestResult | None:
     try:
         result = future.result()
     except Exception as error:
-        status.set("プレイテストを起動できませんでした")
+        if update_status:
+            status.set("プレイテストを起動できませんでした")
         messagebox.showerror("起動できません", f"起動できませんでした: {error}", parent=root)
         return None
-    _show_result(root, project_dir, status, result)
+    _show_result(root, project_dir, status, result, update_status)
     return result
 
 
@@ -260,7 +268,7 @@ class PlaytestLauncher:
         if not save():
             return
         self._future = start_playtest(self.project_dir, self.runtime)
-        self.status.set("検証してプレイテストを起動しています")
+        self.status.set(LAUNCHING_MESSAGE)
         self._schedule()
 
     # {
@@ -303,7 +311,11 @@ class PlaytestLauncher:
             self._schedule()
             return
         self._future = None
-        report_start_result(self.root, self.project_dir, self.status, future)
+        # 起動中の表示から変わっていれば（後から「未保存」などが出ていれば）状態表示は上書きしない
+        keep_status = self.status.get() == LAUNCHING_MESSAGE
+        report_start_result(
+            self.root, self.project_dir, self.status, future, update_status=keep_status
+        )
 
     # {
     #   責務: [

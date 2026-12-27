@@ -380,6 +380,34 @@ class SaveAndPlaytestTests(unittest.TestCase):
             self.root.update()
             time.sleep(0.01)
 
+    def make_blocked_start(
+        self, result: object
+    ) -> tuple[mock.Mock, threading.Event, threading.Event, threading.Event]:
+        # ワーカーの start を release 待ちで止める。
+        # entered: ワーカーが待ちに入った印。finished: 待ちから戻った印（release.set() の後にだけ立つ）
+        entered = threading.Event()
+        finished = threading.Event()
+        release = threading.Event()
+        service = mock.Mock()
+
+        def start(runtime: str) -> object:
+            entered.set()
+            released = release.wait(10)
+            finished.set()
+            if not released:
+                raise TimeoutError("release が呼ばれませんでした")
+            return result
+
+        service.start.side_effect = start
+        return service, entered, finished, release
+
+    def assert_worker_still_waiting(
+        self, entered: threading.Event, finished: threading.Event
+    ) -> None:
+        # release.set() の前に、ワーカーが待ちに入ったまま戻っていないことを確かめる
+        self.assertTrue(entered.wait(10), "ワーカーが待ちに入りませんでした")
+        self.assertFalse(finished.is_set(), "release の前にワーカーが戻っています")
+
     def test_failed_save_never_launches(self) -> None:
         with mock.patch.object(playtest_ui, "start_playtest") as start:
             self.launcher.save_and_playtest(lambda: False)
@@ -404,58 +432,80 @@ class SaveAndPlaytestTests(unittest.TestCase):
         self.assertEqual(self.status.get(), "ok")
 
     def test_press_returns_at_once_and_shows_the_status(self) -> None:
-        release = threading.Event()
-        service = mock.Mock()
-        service.start.side_effect = lambda runtime: (
-            release.wait(10),
-            mock.Mock(status="started", message="ok"),
-        )[1]
-        try:
-            with mock.patch.object(playtest_ui, "PlaytestService", return_value=service):
-                self.launcher.save_and_playtest(lambda: True)
-                # 押した直後は、検証・起動の完了を待たずに戻り、状態を出す
-                self.assertTrue(self.launcher.busy)
-                self.assertEqual(self.status.get(), "検証してプレイテストを起動しています")
-        finally:
+        service, entered, finished, release = self.make_blocked_start(
+            mock.Mock(status="started", message="ok")
+        )
+        with mock.patch.object(playtest_ui, "PlaytestService", return_value=service):
+            self.launcher.save_and_playtest(lambda: True)
+            # 押した直後は、検証・起動の完了を待たずに戻り、状態を出す
+            self.assertTrue(self.launcher.busy)
+            self.assertEqual(self.status.get(), "検証してプレイテストを起動しています")
+            self.assert_worker_still_waiting(entered, finished)
             release.set()
-        self.wait_until_idle()
+            self.wait_until_idle()
+        self.assertTrue(finished.is_set())
         self.assertEqual(self.status.get(), "ok")
 
     def test_a_second_press_while_running_is_ignored(self) -> None:
-        release = threading.Event()
-        service = mock.Mock()
-        service.start.side_effect = lambda runtime: (
-            release.wait(10),
-            mock.Mock(status="started", message="ok"),
-        )[1]
+        service, entered, finished, release = self.make_blocked_start(
+            mock.Mock(status="started", message="ok")
+        )
         saves: list[str] = []
-        try:
-            with mock.patch.object(playtest_ui, "PlaytestService", return_value=service) as cls:
-                self.launcher.save_and_playtest(lambda: record(saves, "save"))
-                self.launcher.save_and_playtest(lambda: record(saves, "save"))
-                self.assertEqual(saves, ["save"])
-                self.assertEqual(cls.call_count, 1)
-        finally:
+        with mock.patch.object(playtest_ui, "PlaytestService", return_value=service) as cls:
+            self.launcher.save_and_playtest(lambda: record(saves, "save"))
+            self.assert_worker_still_waiting(entered, finished)
+            self.launcher.save_and_playtest(lambda: record(saves, "save"))
+            self.assertEqual(saves, ["save"])
+            self.assertEqual(cls.call_count, 1)
             release.set()
-        self.wait_until_idle()
+            self.wait_until_idle()
+        self.assertEqual(self.status.get(), "ok")
 
-    def test_closing_the_window_cancels_the_check_and_discards_the_result(self) -> None:
-        release = threading.Event()
-        service = mock.Mock()
-        service.start.side_effect = lambda runtime: (
-            release.wait(10),
-            mock.Mock(status="blocked", message="x", diagnostics=[]),
-        )[1]
+    def test_a_status_changed_while_running_is_not_overwritten(self) -> None:
+        service, entered, finished, release = self.make_blocked_start(
+            mock.Mock(status="blocked", message="検証エラー", diagnostics=[])
+        )
         with (
             mock.patch.object(playtest_ui, "PlaytestService", return_value=service),
             mock.patch.object(playtest_ui, "show_diagnostics") as shown,
         ):
             self.launcher.save_and_playtest(lambda: True)
+            self.assert_worker_still_waiting(entered, finished)
+            # 起動の途中で別の表示（未保存など）に変わったら、完了時に上書きしない
+            self.status.set("未保存の変更があります")
+            release.set()
+            self.wait_until_idle()
+        self.assertEqual(self.status.get(), "未保存の変更があります")
+        # 状態表示は残しても、診断の画面は従来どおり出す
+        shown.assert_called_once()
+
+    def test_closing_the_window_cancels_the_check_and_discards_the_result(self) -> None:
+        service, entered, finished, release = self.make_blocked_start(
+            mock.Mock(status="blocked", message="x", diagnostics=[])
+        )
+        with (
+            mock.patch.object(playtest_ui, "PlaytestService", return_value=service),
+            mock.patch.object(playtest_ui, "show_diagnostics") as shown,
+            mock.patch.object(playtest_ui, "report_start_result") as report,
+        ):
+            self.launcher.save_and_playtest(lambda: True)
+            self.assert_worker_still_waiting(entered, finished)
+            after_id = self.launcher._after_id
+            future = self.launcher._future
+            self.assertIsNotNone(after_id)
+            self.assertIsNotNone(future)
+            self.assertIn(after_id, self.root.tk.splitlist(self.root.tk.call("after", "info")))
             self.root.destroy()
             self.assertFalse(self.launcher.busy)
+            # 予約IDは Tcl 側の予約一覧からも消えている
+            self.assertNotIn(after_id, self.root.tk.splitlist(self.root.tk.call("after", "info")))
             release.set()
-            # ワーカーが終わっても、閉じた後の画面は更新されない
-            time.sleep(0.2)
+            self.assertTrue(finished.wait(10))
+            assert future is not None
+            future.result(timeout=10)
+            # 完了後に確認が呼ばれても、結果は画面に出ない
+            self.launcher._check()
+        report.assert_not_called()
         shown.assert_not_called()
 
     def test_the_conversation_editor_button_saves_then_launches(self) -> None:

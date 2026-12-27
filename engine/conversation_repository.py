@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .atomic_write import write_text_atomic
 from .conversation_definition import ConversationDefinition
 from .placement_repository import normalize_tag
 
@@ -71,12 +72,10 @@ class ConversationRepository:
                 raise ValueError(f"Conversation {index} is invalid")
             definitions.append(definition)
         payload = [self._serialize(definition) for definition in definitions]
-        temporary = self.data_path.with_suffix(self.data_path.suffix + ".tmp")
-        temporary.write_text(
+        write_text_atomic(
+            self.data_path,
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
         )
-        temporary.replace(self.data_path)
 
     # {"責務": "会話の段階1件を実行できる形にそろえる",
     #  "処理": "種類ごとに必須項目を確認し、台詞の空白をまとめ、対象タグを配置物と同じ規則で整える",
