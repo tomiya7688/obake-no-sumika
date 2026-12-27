@@ -38,4 +38,4 @@ Search first, read second。`rg` で対象のsymbol/項目を探し、その周�
 
 `AGENTS.md` は短い入口。[開発契約](../ai-development-contract.md) はゲーム固有の不変条件・Source map・データ例・検証方法、`key_info.md` は現在使える機能の短い一覧。詳細契約や深い仕様は必要になった時だけ対象節を読む。
 
-実行コマンドだけ必要な場合は [CUIコマンドシート](cli_commands.md) を読む。
+実行コマンドだけ必要な場合は [CUIコマンドシート](cli_commands.md) を読む。Issue #22 の完了条件の判定と根拠は [完了条件の判定](completion.md) を読む。
