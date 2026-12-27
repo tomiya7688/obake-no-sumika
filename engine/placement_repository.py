@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+from .atomic_write import write_text_atomic
 from .placement_definition import PlacementDefinition
 
 
@@ -99,12 +100,10 @@ class PlacementRepository:
         if len(tags) != len(set(tags)):
             raise ValueError("Placement tags must be unique")
         payload = {"objects": [self._serialize(definition) for definition in definitions]}
-        temporary = self.data_path.with_suffix(self.data_path.suffix + ".tmp")
-        temporary.write_text(
+        write_text_atomic(
+            self.data_path,
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
         )
-        temporary.replace(self.data_path)
 
     def tags(self) -> list[str]:
         return sorted(definition.tag for definition in self.load() if definition.tag)
