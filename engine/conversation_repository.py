@@ -8,6 +8,17 @@ from .conversation_definition import ConversationDefinition
 from .placement_repository import normalize_tag
 
 
+# {
+#   責務: [
+#     ConversationRepository: 会話デッキを正規化して読み、原子的に保存する
+#   ]
+#   フィールド: [
+#     data_path: 会話JSONの場所
+#     speaker_ids: 有効な話者IDの一覧
+#     actor_ids: 有効な行為者IDの一覧
+#     event_ids: 有効なイベントIDの一覧
+#   ]
+# }
 class ConversationRepository:
     """Normalize, load, and atomically save a conversation deck."""
 
@@ -23,6 +34,20 @@ class ConversationRepository:
         self.actor_ids = actor_ids
         self.event_ids = event_ids
 
+    # {
+    #   責務: [
+    #     load: 会話の一覧をJSONから読み、正規化して返す（壊れた項目は黙って捨てる寛容な読み込み）
+    #   ]
+    #   処理: [
+    #     1: 読めない、または配列でなければ空を返す
+    #     2: 各項目を寛容な規則で _parse_entry にかける
+    #     3: 正規化できない項目は捨てる
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     conversations: 正規化済みの会話定義（順序を保持）
+    #   ]
+    # }
     def load(self) -> tuple[ConversationDefinition, ...]:
         try:
             raw = json.loads(self.data_path.read_text(encoding="utf-8"))
@@ -37,6 +62,19 @@ class ConversationRepository:
                 definitions.append(definition)
         return tuple(definitions)
 
+    # {
+    #   責務: [
+    #     load_problems: load が黙って捨てる内容を、厳格な規則で一覧にする（診断用）
+    #   ]
+    #   処理: [
+    #     1: ファイルの読込・JSON・最上位が配列かを確かめる
+    #     2: 各項目を厳格に検証し、失敗理由を会話番号つきで集める
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     problems: 問題の説明の一覧（問題が無ければ空）
+    #   ]
+    # }
     def load_problems(self) -> list[str]:
         """List what the tolerant load() would silently drop (strict diagnosis)."""
         try:
@@ -59,9 +97,36 @@ class ConversationRepository:
                 problems.append(f"会話{index}: {exc}")
         return problems
 
+    # {
+    #   責務: [
+    #     load_editable: 編集画面用に、正規化した会話を保存形式の辞書の一覧にする
+    #   ]
+    #   処理: [
+    #     1: load で会話を読む
+    #     2: 各会話を保存形式の辞書にする
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     editable: 保存形式の辞書の一覧
+    #   ]
+    # }
     def load_editable(self) -> list[dict[str, object]]:
         return [self._serialize(definition) for definition in self.load()]
 
+    # {
+    #   責務: [
+    #     save_editable: 編集画面の会話を厳格に検証し、原子的に保存する
+    #   ]
+    #   処理: [
+    #     1: 空でないことを確かめる
+    #     2: 各項目を厳格に検証する（不正なら保存しない）
+    #     3: 保存形式のJSONを write_text_atomic で書く
+    #   ]
+    #   引数: [
+    #     editable: 編集画面の会話の辞書の一覧
+    #   ]
+    #   戻り値: []
+    # }
     def save_editable(self, editable: list[dict[str, object]]) -> None:
         if not editable:
             raise ValueError("At least one conversation is required")

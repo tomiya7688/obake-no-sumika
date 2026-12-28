@@ -7,12 +7,34 @@ from pathlib import Path
 from .room_definition import Color, Point, PolygonLayer, RoomDefinition
 
 
+# {
+#   責務: [
+#     RoomRepository: 1つのJSONの部屋定義を読み込み、検証する
+#   ]
+#   フィールド: [
+#     data_path: 部屋JSONの場所
+#   ]
+# }
 class RoomRepository:
     """Load and validate one JSON room definition."""
 
     def __init__(self, data_path: Path) -> None:
         self.data_path = data_path.resolve()
 
+    # {
+    #   責務: [
+    #     load: 部屋の定義を読み、検証して RoomDefinition にする
+    #   ]
+    #   処理: [
+    #     1: schema_version が1か確かめ、NaN などの定数を拒否する
+    #     2: サイズ（16:9・範囲内）と各項目の範囲を検証する
+    #     3: 移動範囲と水辺の範囲が部屋の内側か確かめ、RoomDefinition にまとめる
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     room: 検証済みの部屋の定義
+    #   ]
+    # }
     def load(self) -> RoomDefinition:
         raw = json.loads(
             self.data_path.read_text(encoding="utf-8"), parse_constant=self._reject_constant

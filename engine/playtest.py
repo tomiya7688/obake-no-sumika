@@ -25,6 +25,18 @@ TERMINATE_WAIT_SECONDS = 5.0
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+# {
+#   責務: [
+#     PlaytestResult: プレイテスト開始の結果を、画面に出せる形で持つ
+#   ]
+#   フィールド: [
+#     status: started（起動した）/ blocked（検証エラーで起動しなかった）/ failed（起動に失敗した）
+#     message: 画面に出す1行の説明
+#     diagnostics: 検証で見つかった問題
+#     launched: 起動した子プロセス（起動しなかった時は None）
+#     restarted: 実行中だった前回のプレイテストを止めて起動したか
+#   ]
+# }
 @dataclass(frozen=True)
 class PlaytestResult:
     """
@@ -254,6 +266,17 @@ class PlaytestIdentityError(OSError):
     """前回のプレイテストを起動したものだと確かめられない、という例外。"""
 
 
+# {
+#   責務: [
+#     PlaytestService: 診断で問題がないことを確かめてから、プロジェクトのゲームを1つだけ起動する
+#   ]
+#   フィールド: [
+#     manifest_path: 対象の engine_project.json（取り違え防止のため明示する）
+#     godot_options: Godot起動へ渡す追加指定（executable・headless・test_frames・seed）
+#     root: マニフェストのあるフォルダー
+#     state_path: 起動したプロセスのpidを書く状態記録（tmp 配下）のパス
+#   ]
+# }
 class PlaytestService:
     """
     {

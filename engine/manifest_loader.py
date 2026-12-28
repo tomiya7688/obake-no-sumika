@@ -7,6 +7,26 @@ from .editor_definition import EditorDefinition
 from .project_manifest import ProjectManifest
 
 
+# {
+#   責務: [
+#     resolve_project_path: マニフェストのパスを絶対パスに直し、プロジェクトの外を拒否する
+#   ]
+#   処理: [
+#     1: 空でない文字列か確かめる
+#     2: ルートからの絶対パスに解決する
+#     3: ルートの外・存在しないパスは ValueError にする
+#   ]
+#   引数: [
+#     root: プロジェクトのルート
+#     raw_path: マニフェストに書かれたパス
+#   ]
+#   戻り値: [
+#     path: 解決済みの絶対パス
+#   ]
+#   エラー: [
+#     ValueError: 空・ルートの外・存在しない場合
+#   ]
+# }
 def resolve_project_path(root: Path, raw_path: object) -> Path:
     """Resolve one manifest path while preventing access outside the project."""
     if not isinstance(raw_path, str) or not raw_path.strip():
@@ -98,6 +118,23 @@ def load_editor_definitions(root: Path, raw_editors: object) -> tuple[EditorDefi
     return tuple(editors)
 
 
+# {
+#   責務: [
+#     load_content_paths: 名前つきコンテンツの場所を検証して読む
+#   ]
+#   処理: [
+#     1: object であることを確かめる
+#     2: 各名前の前後の空白を除き、空なら ValueError にする
+#     3: 各パスを resolve_project_path で解決する
+#   ]
+#   引数: [
+#     root: プロジェクトのルート
+#     raw_content: マニフェストの content の値
+#   ]
+#   戻り値: [
+#     content: 名前からパスへの辞書
+#   ]
+# }
 def load_content_paths(root: Path, raw_content: object) -> dict[str, Path]:
     """Validate and load named content locations."""
     if not isinstance(raw_content, dict):
@@ -111,6 +148,24 @@ def load_content_paths(root: Path, raw_content: object) -> dict[str, Path]:
     return content
 
 
+# {
+#   責務: [
+#     load_content_manifest: 任意の外部コンテンツ用マニフェストを読み、その中の content を返す
+#   ]
+#   処理: [
+#     1: 省略なら空の辞書と None を返す
+#     2: 指定されたファイルを読み、schema_version が1か確かめる
+#     3: content を load_content_paths で検証する
+#   ]
+#   引数: [
+#     root: プロジェクトのルート
+#     raw_manifest_path: content_manifest の値（省略可）
+#   ]
+#   戻り値: [
+#     content: 名前からパスへの辞書
+#     manifest_path: 外部マニフェストのパス（無ければ None）
+#   ]
+# }
 def load_content_manifest(
     root: Path, raw_manifest_path: object
 ) -> tuple[dict[str, Path], Path | None]:
@@ -128,6 +183,21 @@ def load_content_manifest(
     return load_content_paths(root, raw.get("content", {})), manifest_path
 
 
+# {
+#   責務: [
+#     load_project_type: プロジェクトの種類（project_type）を読む。省略時は standard
+#   ]
+#   処理: [
+#     1: 省略なら standard を返す
+#     2: 前後の空白を除き、空や空白を含む値は ValueError にする
+#   ]
+#   引数: [
+#     raw_type: マニフェストの project_type の値（省略可）
+#   ]
+#   戻り値: [
+#     project_type: 種類の名前
+#   ]
+# }
 def load_project_type(raw_type: object) -> str:
     """Load a project type label used to keep variants explicit."""
     if raw_type is None:
@@ -140,6 +210,26 @@ def load_project_type(raw_type: object) -> str:
     return project_type
 
 
+# {
+#   責務: [
+#     load_project_manifest: engine_project.json を読み、検証して ProjectManifest にまとめる
+#   ]
+#   処理: [
+#     1: schema_version が1か、名前が空でないか確かめる
+#     2: entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
+#     3: 検証済みの内容を ProjectManifest にまとめる
+#   ]
+#   引数: [
+#     manifest_path: engine_project.json のパス
+#   ]
+#   戻り値: [
+#     manifest: 検証済みのプロジェクト定義
+#   ]
+#   エラー: [
+#     ValueError: 形式が不正な場合
+#     OSError: 読めない場合
+#   ]
+# }
 def load_project_manifest(manifest_path: Path) -> ProjectManifest:
     """Load and validate one engine project manifest."""
     manifest_path = manifest_path.resolve()

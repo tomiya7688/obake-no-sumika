@@ -48,13 +48,147 @@
   - behavior_weights: 行動名と重み
   - carry_style: 物の持ち方
 
+## `engine/character_repository.py`
+
+### `engine.character_repository.CharacterRepository`
+
+- 種類: class
+- シグネチャ: `class CharacterRepository`
+- 場所: `engine/character_repository.py:21`
+- 責務: CharacterRepository: プロジェクト内のキャラクター定義を読み込み、検証して保存する
+- フィールド:
+  - project_root: プロジェクトのルート（解決済み）
+  - data_path: キャラクターJSONの場所（プロジェクト内に限る）
+  - room_width: 部屋の幅（始点の範囲に使う）
+  - room_height: 部屋の高さ（始点の範囲に使う）
+
+### `engine.character_repository.CharacterRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self) -> tuple[CharacterDefinition, ...]`
+- 場所: `engine/character_repository.py:51`
+- 責務: load: キャラクター定義の一覧をJSONから読み、検証して返す
+- 処理:
+  - 1: schema_version が1か、characters が空でない一覧かを確かめる
+  - 2: 各要素を _parse で定義にする
+  - 3: id の重複は ValueError にする
+- 引数: []
+- 戻り値:
+  - definitions: 検証済みのキャラクター定義（順序を保持）
+
+### `engine.character_repository.CharacterRepository.save`
+
+- 種類: method
+- シグネチャ: `def save(self, definitions: list[CharacterDefinition]) -> None`
+- 場所: `engine/character_repository.py:83`
+- 責務: save: キャラクター定義の一覧を検証し、JSONへ原子的に保存する
+- 処理:
+  - 1: 空でないことと id の重複を確かめる
+  - 2: 各定義を validate で確かめ、保存形式にする
+  - 3: write_text_atomic で保存先を置き換える
+- 引数:
+  - definitions: 保存するキャラクター定義の一覧
+- 戻り値: []
+
+### `engine.character_repository.CharacterRepository.validate`
+
+- 種類: method
+- シグネチャ: `def validate(self, definition: CharacterDefinition) -> None`
+- 場所: `engine/character_repository.py:145`
+- 責務: validate: 編集された1件のキャラクター定義が保存できる値か確かめる（書き込みはしない）
+- 処理:
+  - 1: id・表示名が空でなく、画像がプロジェクト内に実在するか確かめる
+  - 2: 始点・表示高さ・性格・向き・吹き出し位置・行動の重みを範囲内か確かめる
+  - 3: carry_style が hands か mouth か確かめる
+- 引数:
+  - definition: 確かめるキャラクター定義
+- 戻り値: []
+
+## `engine/conversation_definition.py`
+
+### `engine.conversation_definition.ConversationDefinition`
+
+- 種類: class
+- シグネチャ: `class ConversationDefinition`
+- 場所: `engine/conversation_definition.py:16`
+- 責務: ConversationDefinition: 会話1件（重みつきの段階の列）を表す
+- フィールド:
+  - weight: 選ばれやすさの重み
+  - steps: 段階の列（say・move・take・put・eat・event のいずれか）
+
 ## `engine/conversation_repository.py`
+
+### `engine.conversation_repository.ConversationRepository`
+
+- 種類: class
+- シグネチャ: `class ConversationRepository`
+- 場所: `engine/conversation_repository.py:22`
+- 責務: ConversationRepository: 会話デッキを正規化して読み、原子的に保存する
+- フィールド:
+  - data_path: 会話JSONの場所
+  - speaker_ids: 有効な話者IDの一覧
+  - actor_ids: 有効な行為者IDの一覧
+  - event_ids: 有効なイベントIDの一覧
+
+### `engine.conversation_repository.ConversationRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self) -> tuple[ConversationDefinition, ...]`
+- 場所: `engine/conversation_repository.py:51`
+- 責務: load: 会話の一覧をJSONから読み、正規化して返す（壊れた項目は黙って捨てる寛容な読み込み）
+- 処理:
+  - 1: 読めない、または配列でなければ空を返す
+  - 2: 各項目を寛容な規則で _parse_entry にかける
+  - 3: 正規化できない項目は捨てる
+- 引数: []
+- 戻り値:
+  - conversations: 正規化済みの会話定義（順序を保持）
+
+### `engine.conversation_repository.ConversationRepository.load_problems`
+
+- 種類: method
+- シグネチャ: `def load_problems(self) -> list[str]`
+- 場所: `engine/conversation_repository.py:78`
+- 責務: load_problems: load が黙って捨てる内容を、厳格な規則で一覧にする（診断用）
+- 処理:
+  - 1: ファイルの読込・JSON・最上位が配列かを確かめる
+  - 2: 各項目を厳格に検証し、失敗理由を会話番号つきで集める
+- 引数: []
+- 戻り値:
+  - problems: 問題の説明の一覧（問題が無ければ空）
+
+### `engine.conversation_repository.ConversationRepository.load_editable`
+
+- 種類: method
+- シグネチャ: `def load_editable(self) -> list[dict[str, object]]`
+- 場所: `engine/conversation_repository.py:113`
+- 責務: load_editable: 編集画面用に、正規化した会話を保存形式の辞書の一覧にする
+- 処理:
+  - 1: load で会話を読む
+  - 2: 各会話を保存形式の辞書にする
+- 引数: []
+- 戻り値:
+  - editable: 保存形式の辞書の一覧
+
+### `engine.conversation_repository.ConversationRepository.save_editable`
+
+- 種類: method
+- シグネチャ: `def save_editable(self, editable: list[dict[str, object]]) -> None`
+- 場所: `engine/conversation_repository.py:130`
+- 責務: save_editable: 編集画面の会話を厳格に検証し、原子的に保存する
+- 処理:
+  - 1: 空でないことを確かめる
+  - 2: 各項目を厳格に検証する（不正なら保存しない）
+  - 3: 保存形式のJSONを write_text_atomic で書く
+- 引数:
+  - editable: 編集画面の会話の辞書の一覧
+- 戻り値: []
 
 ### `engine.conversation_repository.ConversationRepository.normalize_step`
 
 - 種類: method
 - シグネチャ: `def normalize_step(self, raw: object) -> dict[str, str] | None`
-- 場所: `engine/conversation_repository.py:83`
+- 場所: `engine/conversation_repository.py:148`
 - 責務: 会話の段階1件を実行できる形にそろえる
 - 処理: 種類ごとに必須項目を確認し、台詞の空白をまとめ、対象タグを配置物と同じ規則で整える
 - 引数:
@@ -131,13 +265,136 @@
   - script: エディターを起動するスクリプトのパス（プロジェクトルート内）
   - edits: このエディターが直せる内容のキー（content のキー）の一覧。省略時は空
 
+## `engine/evaluation_logger.py`
+
+### `engine.evaluation_logger.EvaluationLogger`
+
+- 種類: class
+- シグネチャ: `class EvaluationLogger`
+- 場所: `engine/evaluation_logger.py:18`
+- 責務: EvaluationLogger: 開発時の挙動確認のため、フレームごとの状態をJSONL形式で書く
+- フィールド:
+  - path: 出力先のファイル
+  - sample_interval: 何フレームごとに書くか（1以上）
+  - file: 開いている出力ファイル
+
+### `engine.evaluation_logger.EvaluationLogger.log_frame`
+
+- 種類: method
+- シグネチャ: `def log_frame(self, frame: int, elapsed: float, ghosts: Iterable[object], objects: Iterable[object]) -> None`
+- 場所: `engine/evaluation_logger.py:46`
+- 責務: log_frame: 1フレーム分の幽霊と配置物の状態を、1行のJSONとして書く
+- 処理:
+  - 1: sample_interval に合わないフレームは書かない
+  - 2: 幽霊と配置物を保存用の辞書にする
+  - 3: 1行のJSONとして書き、すぐ flush する
+- 引数:
+  - frame: フレーム番号
+  - elapsed: 経過秒
+  - ghosts: 幽霊の一覧
+  - objects: 配置物の一覧
+- 戻り値: []
+
+### `engine.evaluation_logger.EvaluationLogger.close`
+
+- 種類: method
+- シグネチャ: `def close(self) -> None`
+- 場所: `engine/evaluation_logger.py:74`
+- 責務: close: 出力ファイルを閉じる
+- 処理:
+  - 1: file を close する
+- 引数: []
+- 戻り値: []
+
+## `engine/event_definition.py`
+
+### `engine.event_definition.EventDefinition`
+
+- 種類: class
+- シグネチャ: `class EventDefinition`
+- 場所: `engine/event_definition.py:18`
+- 責務: EventDefinition: 会話から選べるイベント1件の情報を表す
+- フィールド:
+  - id: イベントID
+  - label: 表示名
+  - terminal: true なら、このイベントで会話を終える
+  - required_tag: このイベントに必要な配置物のタグ（不要なら None）
+
+## `engine/event_repository.py`
+
+### `engine.event_repository.EventRepository`
+
+- 種類: class
+- シグネチャ: `class EventRepository`
+- 場所: `engine/event_repository.py:18`
+- 責務: EventRepository: ゲームツールで共有するイベント一覧を読み、検証する
+- フィールド:
+  - data_path: イベントJSONの場所
+
+### `engine.event_repository.EventRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self) -> tuple[EventDefinition, ...]`
+- 場所: `engine/event_repository.py:38`
+- 責務: load: イベント一覧をJSONから読み、検証して返す
+- 処理:
+  - 1: schema_version が整数の1か、events が空でない一覧かを確かめる
+  - 2: 各イベントの id・label・required_tag・terminal を検証する（重複IDは拒否）
+  - 3: required_tag を配置物のタグと同じ規則で正規化して定義にする
+- 引数: []
+- 戻り値:
+  - events: 検証済みのイベント定義（順序を保持）
+
+### `engine.event_repository.EventRepository.validate_required_tags`
+
+- 種類: method
+- シグネチャ: `def validate_required_tags(events: tuple[EventDefinition, ...], available_tags: list[str]) -> None`
+- 場所: `engine/event_repository.py:102`
+- 責務: validate_required_tags: 必要なタグがすべて配置物にあるかを確かめる
+- 処理:
+  - 1: 配置物のタグを集合にする
+  - 2: 必要なタグのうち配置物にないものを集める
+  - 3: 1つでもあれば ValueError にする
+- 引数:
+  - events: イベント定義の一覧
+  - available_tags: 配置物のタグの一覧
+- 戻り値: []
+
 ## `engine/godot_runner.py`
+
+### `engine.godot_runner.GodotInvocation`
+
+- 種類: class
+- シグネチャ: `class GodotInvocation`
+- 場所: `engine/godot_runner.py:34`
+- 責務: GodotInvocation: 検証済みで変更できない起動引数と、起動時に選んでいたプロジェクトの定義を持つ
+- フィールド:
+  - command: Godotへ渡す実行ファイルと引数の並び
+  - manifest: 起動時に選んでいたプロジェクトの定義
+
+### `engine.godot_runner.resolve_godot`
+
+- 種類: function
+- シグネチャ: `def resolve_godot(executable: Path | None=None) -> Path`
+- 場所: `engine/godot_runner.py:61`
+- 責務: resolve_godot: 使うGodot実行ファイルを決める
+- 処理:
+  - 1: 引数があればそれを、無ければ環境変数 GODOT_BIN を使う
+  - 2: 指定があるのに空や存在しないなら例外にし、自動検出へ戻さない
+  - 3: 指定が無ければ PATH から godot、godot4 の順に探す
+- 引数:
+  - executable: 指定するGodot実行ファイル（省略可）
+- 戻り値:
+  - path: 解決済みのGodot実行ファイルのパス
+- エラー:
+  - ValueError: GODOT_BIN が空の場合
+  - FileNotFoundError: 指定・検出したファイルが無い場合
 
 ### `engine.godot_runner.verify_godot`
 
 - 種類: function
 - シグネチャ: `def verify_godot(executable: Path) -> None`
-- 場所: `engine/godot_runner.py:56`
+- 場所: `engine/godot_runner.py:85`
 - 責務: Godot 4の実行ファイルを起動前に検査し、非対応や失敗なら例外にする
 - 処理: --version を10秒以内に実行し、終了コードと版番号の形式を確かめる。Windowsだけコンソール窓を出さない
 - 引数:
@@ -145,11 +402,35 @@
 - 戻り値: []
 - エラー: 起動失敗・タイムアウト・終了コード非0・版番号不一致でRuntimeError
 
+### `engine.godot_runner.prepare_godot_invocation`
+
+- 種類: function
+- シグネチャ: `def prepare_godot_invocation(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> GodotInvocation`
+- 場所: `engine/godot_runner.py:136`
+- 責務: prepare_godot_invocation: Godotプレイテストの起動引数を、プロジェクトの検証を通してから組み立てる（ゲームは起動しない）
+- 処理:
+  - 1: engine_project.json の標準プロジェクトかを確かめ、マニフェストを読む
+  - 2: フレーム数・種・評価ログの指定を検証する
+  - 3: Godot を解決して verify_godot で確かめ、起動引数を組み立てる
+- 引数:
+  - project_path: engine_project.json のパス
+  - executable: Godotの実行ファイル（省略可）
+  - headless: 画面なしで実行するか
+  - test_frames: 終了するフレーム数（省略可）
+  - seed: 乱数の種（省略可）
+  - expected_manifest: 画面で選択中の定義（違えば ValueError）
+  - evaluation_log: 評価ログの出力先（省略可）
+- 戻り値:
+  - invocation: 起動引数と定義を持つ GodotInvocation
+- エラー:
+  - ValueError: 指定や定義が不正な場合
+  - FileNotFoundError: ランタイムや Godot が無い場合
+
 ### `engine.godot_runner.prepare_godot_invocation_async`
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation_async(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/godot_runner.py:153`
+- 場所: `engine/godot_runner.py:208`
 - 責務: Godotの起動準備（検証と引数の組み立て）を、呼び出し側を止めないワーカースレッドで始める
 - 処理:
   - 1: 相対パスと選択中の定義を呼び出し時点で固定する
@@ -166,13 +447,87 @@
 - 戻り値:
   - future: GodotInvocation または例外を持つ Future
 
+### `engine.godot_runner.run_godot`
+
+- 種類: function
+- シグネチャ: `def run_godot(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> int`
+- 場所: `engine/godot_runner.py:280`
+- 責務: run_godot: Godotを起動し、終了まで待って終了コードを返す
+- 処理:
+  - 1: prepare_godot_invocation で検証と引数の組み立てを行う
+  - 2: プロジェクトのフォルダーを作業ディレクトリにして起動し、終了を待つ
+  - 3: 終了コードを返す
+- 引数:
+  - project_path: engine_project.json のパス
+  - executable: Godotの実行ファイル（省略可）
+  - headless: 画面なしで実行するか
+  - test_frames: 終了するフレーム数（省略可）
+  - seed: 乱数の種（省略可）
+  - evaluation_log: 評価ログの出力先（省略可）
+- 戻り値:
+  - returncode: Godotの終了コード
+
+## `engine/main_window.py`
+
+### `engine.main_window.MainWindow`
+
+- 種類: class
+- シグネチャ: `class MainWindow`
+- 場所: `engine/main_window.py:46`
+- 責務: MainWindow: エンジンの画面を描き、マニフェストで定義された操作（エディター・ゲーム・プレイテスト・プロジェクト作成など）を担当する
+- フィールド:
+  - root: 親のTkウィンドウ
+  - manifest: 現在開いているプロジェクトの定義
+  - launcher: プロセス起動の担当
+  - project_creator: テンプレートからの作成担当
+  - status: 状態表示の変数
+  - _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
+  - _godot_future: Godot起動の準備の結果（無ければ None）
+  - _playtest_future: プレイテスト起動の結果（無ければ None）
+  - _stop_future: プレイテスト停止の結果（無ければ None）
+
+### `engine.main_window.MainWindow.open_project`
+
+- 種類: method
+- シグネチャ: `def open_project(self, manifest_path: Path) -> None`
+- 場所: `engine/main_window.py:555`
+- 責務: open_project: 指定した engine_project.json を読み込み、その定義で画面を作り直す
+- 処理:
+  - 1: load_project_manifest で検証して読む
+  - 2: 画面の選択を切り替える（古い準備や起動の結果は捨てる）
+  - 3: 状態表示を開いたプロジェクトのフォルダーにする
+- 引数:
+  - manifest_path: 開く engine_project.json のパス
+- 戻り値: []
+- エラー:
+  - OSError: 読めない場合
+  - ValueError: 形式が不正な場合（呼び出し側で表示する）
+
 ## `engine/manifest_loader.py`
+
+### `engine.manifest_loader.resolve_project_path`
+
+- 種類: function
+- シグネチャ: `def resolve_project_path(root: Path, raw_path: object) -> Path`
+- 場所: `engine/manifest_loader.py:30`
+- 責務: resolve_project_path: マニフェストのパスを絶対パスに直し、プロジェクトの外を拒否する
+- 処理:
+  - 1: 空でない文字列か確かめる
+  - 2: ルートからの絶対パスに解決する
+  - 3: ルートの外・存在しないパスは ValueError にする
+- 引数:
+  - root: プロジェクトのルート
+  - raw_path: マニフェストに書かれたパス
+- 戻り値:
+  - path: 解決済みの絶対パス
+- エラー:
+  - ValueError: 空・ルートの外・存在しない場合
 
 ### `engine.manifest_loader.load_editor_edits`
 
 - 種類: function
 - シグネチャ: `def load_editor_edits(raw_edits: object) -> tuple[str, ...]`
-- 場所: `engine/manifest_loader.py:42`
+- 場所: `engine/manifest_loader.py:62`
 - 責務: load_editor_edits: エディターの edits（直せる内容のキーの一覧）を検証して読む。省略は空一覧
 - 処理:
   - 1: 省略（None）なら空の一覧を返す
@@ -189,7 +544,7 @@
 
 - 種類: function
 - シグネチャ: `def load_editor_definitions(root: Path, raw_editors: object) -> tuple[EditorDefinition, ...]`
-- 場所: `engine/manifest_loader.py:77`
+- 場所: `engine/manifest_loader.py:97`
 - 責務: load_editor_definitions: マニフェストの editors を検証し、エディター定義の一覧にする
 - 処理:
   - 1: 一覧でなければ読込エラーにする
@@ -203,22 +558,345 @@
 - エラー:
   - ValueError: 形式が不正、ID重複、パスがルート外・存在しない場合
 
+### `engine.manifest_loader.load_content_paths`
+
+- 種類: function
+- シグネチャ: `def load_content_paths(root: Path, raw_content: object) -> dict[str, Path]`
+- 場所: `engine/manifest_loader.py:138`
+- 責務: load_content_paths: 名前つきコンテンツの場所を検証して読む
+- 処理:
+  - 1: object であることを確かめる
+  - 2: 各名前の前後の空白を除き、空なら ValueError にする
+  - 3: 各パスを resolve_project_path で解決する
+- 引数:
+  - root: プロジェクトのルート
+  - raw_content: マニフェストの content の値
+- 戻り値:
+  - content: 名前からパスへの辞書
+
+### `engine.manifest_loader.load_content_manifest`
+
+- 種類: function
+- シグネチャ: `def load_content_manifest(root: Path, raw_manifest_path: object) -> tuple[dict[str, Path], Path | None]`
+- 場所: `engine/manifest_loader.py:169`
+- 責務: load_content_manifest: 任意の外部コンテンツ用マニフェストを読み、その中の content を返す
+- 処理:
+  - 1: 省略なら空の辞書と None を返す
+  - 2: 指定されたファイルを読み、schema_version が1か確かめる
+  - 3: content を load_content_paths で検証する
+- 引数:
+  - root: プロジェクトのルート
+  - raw_manifest_path: content_manifest の値（省略可）
+- 戻り値:
+  - content: 名前からパスへの辞書
+  - manifest_path: 外部マニフェストのパス（無ければ None）
+
+### `engine.manifest_loader.load_project_type`
+
+- 種類: function
+- シグネチャ: `def load_project_type(raw_type: object) -> str`
+- 場所: `engine/manifest_loader.py:201`
+- 責務: load_project_type: プロジェクトの種類（project_type）を読む。省略時は standard
+- 処理:
+  - 1: 省略なら standard を返す
+  - 2: 前後の空白を除き、空や空白を含む値は ValueError にする
+- 引数:
+  - raw_type: マニフェストの project_type の値（省略可）
+- 戻り値:
+  - project_type: 種類の名前
+
+### `engine.manifest_loader.load_project_manifest`
+
+- 種類: function
+- シグネチャ: `def load_project_manifest(manifest_path: Path) -> ProjectManifest`
+- 場所: `engine/manifest_loader.py:233`
+- 責務: load_project_manifest: engine_project.json を読み、検証して ProjectManifest にまとめる
+- 処理:
+  - 1: schema_version が1か、名前が空でないか確かめる
+  - 2: entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
+  - 3: 検証済みの内容を ProjectManifest にまとめる
+- 引数:
+  - manifest_path: engine_project.json のパス
+- 戻り値:
+  - manifest: 検証済みのプロジェクト定義
+- エラー:
+  - ValueError: 形式が不正な場合
+  - OSError: 読めない場合
+
+## `engine/pixel_object_repository.py`
+
+### `engine.pixel_object_repository.PixelObjectRepository`
+
+- 種類: class
+- シグネチャ: `class PixelObjectRepository`
+- 場所: `engine/pixel_object_repository.py:44`
+- 責務: PixelObjectRepository: 透過PNGの書き出しと、編集用のピクセル元データの保存・読込を担当する
+- フィールド:
+  - project_root: プロジェクトのルート
+  - object_dir: オブジェクト画像の保存先（プロジェクト内に限る）
+  - canvas_sizes: 許可するキャンバスの大きさ
+  - export_size: 書き出すPNGの大きさ
+
+### `engine.pixel_object_repository.PixelObjectRepository.paths_for`
+
+- 種類: method
+- シグネチャ: `def paths_for(self, name: str) -> tuple[Path, Path]`
+- 場所: `engine/pixel_object_repository.py:75`
+- 責務: paths_for: オブジェクト名から PNG と元データ（.source.json）のパスを決める
+- 処理:
+  - 1: safe_object_stem で語幹を作る
+  - 2: object_dir の中の .png と .source.json のパスにする
+- 引数:
+  - name: オブジェクトの名前
+- 戻り値:
+  - paths: (PNGのパス, 元データのパス) の組
+
+### `engine.pixel_object_repository.PixelObjectRepository.save`
+
+- 種類: method
+- シグネチャ: `def save(self, name: str, canvas_size: int, pixels: list[list[str | None]]) -> tuple[Path, Path]`
+- 場所: `engine/pixel_object_repository.py:100`
+- 責務: save: ピクセルの絵を透過PNGと元データとして保存する
+- 処理:
+  - 1: image_from_pixels で検証して画像にし、書き出しの大きさへ最近傍で拡大縮小する
+  - 2: 一時ファイルに PNG と元データを書く
+  - 3: 両方を置き換えて保存先にする
+- 引数:
+  - name: オブジェクトの名前
+  - canvas_size: キャンバスの大きさ
+  - pixels: 行ごとの色（#RRGGBB か None）
+- 戻り値:
+  - paths: (PNGのパス, 元データのパス) の組
+
+### `engine.pixel_object_repository.PixelObjectRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self, source_path: Path) -> tuple[int, list[list[str | None]]]`
+- 場所: `engine/pixel_object_repository.py:143`
+- 責務: load: 元データ（.source.json）を読み、検証して返す
+- 処理:
+  - 1: プロジェクト内のパスか、JSONがオブジェクトかを確かめる
+  - 2: image_from_pixels で大きさと色を検証する
+- 引数:
+  - source_path: 元データのパス
+- 戻り値:
+  - result: (キャンバスの大きさ, 行ごとの色) の組
+
+### `engine.pixel_object_repository.PixelObjectRepository.image_from_pixels`
+
+- 種類: method
+- シグネチャ: `def image_from_pixels(self, canvas_size: object, pixels: object) -> Image.Image`
+- 場所: `engine/pixel_object_repository.py:171`
+- 責務: image_from_pixels: ピクセルの色の並びを RGBA 画像にする（検証を含む）
+- 処理:
+  - 1: キャンバスの大きさと行・列の数を確かめる
+  - 2: None は透明、#RRGGBB は不透明の色にする
+  - 3: 形式に合わない色は ValueError にする
+- 引数:
+  - canvas_size: キャンバスの大きさ
+  - pixels: 行ごとの色
+- 戻り値:
+  - image: RGBA のPIL画像
+
+### `engine.pixel_object_repository.PixelObjectRepository.library_images`
+
+- 種類: method
+- シグネチャ: `def library_images(self, extra_images: list[Path]) -> list[Path]`
+- 場所: `engine/pixel_object_repository.py:218`
+- 責務: library_images: ライブラリに出すPNGの一覧を、保存先と追加分から集める
+- 処理:
+  - 1: 保存先の .png を集める
+  - 2: 追加の画像のうち、プロジェクト内で実在する .png を加える
+  - 3: 名前順に並べる
+- 引数:
+  - extra_images: 追加で出す画像のパス
+- 戻り値:
+  - images: 重複なしで並んだPNGのパス
+
+### `engine.pixel_object_repository.PixelObjectRepository.source_for_image`
+
+- 種類: method
+- シグネチャ: `def source_for_image(self, image_path: Path) -> Path`
+- 場所: `engine/pixel_object_repository.py:243`
+- 責務: source_for_image: PNG の隣にある元データ（.source.json）のパスを返す
+- 処理:
+  - 1: プロジェクト内のパスか確かめる
+  - 2: 同じ名前で .source.json に変えたパスにする
+- 引数:
+  - image_path: PNGのパス
+- 戻り値:
+  - source_path: 元データのパス
+
+### `engine.pixel_object_repository.safe_object_stem`
+
+- 種類: function
+- シグネチャ: `def safe_object_stem(name: str) -> str`
+- 場所: `engine/pixel_object_repository.py:27`
+- 責務: safe_object_stem: オブジェクト名から、読みやすく安全なファイル名の語幹を作る
+- 処理:
+  - 1: 英数字・かな・漢字・_ と - 以外の並びを _ に置き換える
+  - 2: 前後の _ と . を取り除く
+  - 3: 空になったら object にする
+- 引数:
+  - name: オブジェクトの名前
+- 戻り値:
+  - stem: ファイル名に使える語幹
+
+## `engine/placement_definition.py`
+
+### `engine.placement_definition.PlacementDefinition`
+
+- 種類: class
+- シグネチャ: `class PlacementDefinition`
+- 場所: `engine/placement_definition.py:24`
+- 責務: PlacementDefinition: 部屋の中の配置物1件（検証済み）を表す
+- フィールド:
+  - id: 配置物のID
+  - name: 表示用の名前
+  - image: 画像のパス
+  - source: 元データのパス（無ければ None）
+  - tag: 会話から参照するタグ
+  - x: 配置のx座標
+  - y: 配置のy座標
+  - width: 表示幅
+  - visible: 表示するかどうか
+
+## `engine/placement_repository.py`
+
+### `engine.placement_repository.PlacementRepository`
+
+- 種類: class
+- シグネチャ: `class PlacementRepository`
+- 場所: `engine/placement_repository.py:42`
+- 責務: PlacementRepository: 部屋の配置物を読み込み、原子的に保存する
+- フィールド:
+  - project_root: プロジェクトのルート
+  - data_path: 配置物JSONの場所（プロジェクト内に限る）
+  - room_width: 部屋の幅（座標の範囲に使う）
+  - room_height: 部屋の高さ（座標の範囲に使う）
+
+### `engine.placement_repository.PlacementRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self) -> tuple[PlacementDefinition, ...]`
+- 場所: `engine/placement_repository.py:72`
+- 責務: load: 配置物の一覧を読み、壊れた項目・重複を捨てて返す（寛容な読み込み）
+- 処理:
+  - 1: 読めない、または objects が無ければ空を返す
+  - 2: 各項目を _parse で検証し、失敗・id重複・タグ重複は捨てる
+  - 3: 残りを順序どおり定義にする
+- 引数: []
+- 戻り値:
+  - placements: 検証済みの配置物（順序を保持）
+
+### `engine.placement_repository.PlacementRepository.load_problems`
+
+- 種類: method
+- シグネチャ: `def load_problems(self) -> list[str]`
+- 場所: `engine/placement_repository.py:110`
+- 責務: load_problems: load が捨てる内容を厳格な規則で一覧にする（診断用）
+- 処理:
+  - 1: 読込・JSON・objects の形を確かめる
+  - 2: 各項目を検証し、id とタグの重複と失敗理由を配置番号つきで集める
+- 引数: []
+- 戻り値:
+  - problems: 問題の説明の一覧（問題が無ければ空）
+
+### `engine.placement_repository.PlacementRepository.load_editable`
+
+- 種類: method
+- シグネチャ: `def load_editable(self) -> list[dict[str, object]]`
+- 場所: `engine/placement_repository.py:157`
+- 責務: load_editable: 編集画面用に、配置物を保存形式の辞書の一覧にする
+- 処理:
+  - 1: load で配置物を読む
+  - 2: 各配置物を保存形式の辞書にする
+- 引数: []
+- 戻り値:
+  - editable: 保存形式の辞書の一覧
+
+### `engine.placement_repository.PlacementRepository.save_editable`
+
+- 種類: method
+- シグネチャ: `def save_editable(self, editable: list[dict[str, object]]) -> None`
+- 場所: `engine/placement_repository.py:174`
+- 責務: save_editable: 編集画面の配置物を厳格に検証し、原子的に保存する
+- 処理:
+  - 1: 各項目を _parse で検証する
+  - 2: id とタグが重複していないか確かめる
+  - 3: objects の形で write_text_atomic により保存する
+- 引数:
+  - editable: 編集画面の配置物の辞書の一覧
+- 戻り値: []
+
+### `engine.placement_repository.PlacementRepository.tags`
+
+- 種類: method
+- シグネチャ: `def tags(self) -> list[str]`
+- 場所: `engine/placement_repository.py:201`
+- 責務: tags: 配置物に付いたタグを名前順に返す
+- 処理:
+  - 1: load の配置物から、空でないタグを集める
+  - 2: 名前順に並べる
+- 引数: []
+- 戻り値:
+  - tags: 並んだタグの一覧
+
+### `engine.placement_repository.normalize_tag`
+
+- 種類: function
+- シグネチャ: `def normalize_tag(tag: str) -> str`
+- 場所: `engine/placement_repository.py:26`
+- 責務: normalize_tag: タグを、前後の空白を除き途中の空白を _ にまとめた形にする
+- 処理:
+  - 1: 前後の空白を除く
+  - 2: 途中の空白の連なりを _ に置き換える
+- 引数:
+  - tag: 正規化前のタグ
+- 戻り値:
+  - normalized: 正規化したタグ
+
 ## `engine/playtest.py`
+
+### `engine.playtest.PlaytestResult`
+
+- 種類: class
+- シグネチャ: `class PlaytestResult`
+- 場所: `engine/playtest.py:41`
+- 責務: PlaytestResult: プレイテスト開始の結果を、画面に出せる形で持つ
+- フィールド:
+  - status: started（起動した）/ blocked（検証エラーで起動しなかった）/ failed（起動に失敗した）
+  - message: 画面に出す1行の説明
+  - diagnostics: 検証で見つかった問題
+  - launched: 起動した子プロセス（起動しなかった時は None）
+  - restarted: 実行中だった前回のプレイテストを止めて起動したか
 
 ### `engine.playtest.PlaytestIdentityError`
 
 - 種類: class
 - シグネチャ: `class PlaytestIdentityError(OSError)`
-- 場所: `engine/playtest.py:253`
+- 場所: `engine/playtest.py:265`
 - 責務: 前回のプレイテストを起動したものだと確かめられないときに送出し、止めずに利用者へ知らせる
 - フィールド:
   - なし: メッセージだけを持つ（OSErrorと同じ扱い）
+
+### `engine.playtest.PlaytestService`
+
+- 種類: class
+- シグネチャ: `class PlaytestService`
+- 場所: `engine/playtest.py:280`
+- 責務: PlaytestService: 診断で問題がないことを確かめてから、プロジェクトのゲームを1つだけ起動する
+- フィールド:
+  - manifest_path: 対象の engine_project.json（取り違え防止のため明示する）
+  - godot_options: Godot起動へ渡す追加指定（executable・headless・test_frames・seed）
+  - root: マニフェストのあるフォルダー
+  - state_path: 起動したプロセスのpidを書く状態記録（tmp 配下）のパス
 
 ### `engine.playtest.PlaytestService.running_pid`
 
 - 種類: method
 - シグネチャ: `def running_pid(self) -> int | None`
-- 場所: `engine/playtest.py:288`
+- 場所: `engine/playtest.py:311`
 - 責務: running_pid: 前回のプレイテストが今も動いていればそのpidを返す
 - 戻り値:
   - pid: 動作中のpid。なければNone（記録も消す）
@@ -229,7 +907,7 @@
 
 - 種類: method
 - シグネチャ: `def is_running(self) -> bool`
-- 場所: `engine/playtest.py:341`
+- 場所: `engine/playtest.py:364`
 - 責務: is_running: このサービスが起動したプレイテストが今動いているかを返す
 - 処理:
   - 1: running_pid で記録されたpidの生存を確認する（ゲームが自分で終了していれば False）
@@ -242,7 +920,7 @@
 
 - 種類: method
 - シグネチャ: `def stop(self) -> bool`
-- 場所: `engine/playtest.py:364`
+- 場所: `engine/playtest.py:387`
 - 責務: stop: このサービスが起動したプレイテストを止める。他のプロセスには触れない
 - 処理:
   - 1: 記録されたpidが動いていなければ何もせず False を返す
@@ -260,7 +938,7 @@
 
 - 種類: method
 - シグネチャ: `def start(self, runtime: str=GODOT) -> PlaytestResult`
-- 場所: `engine/playtest.py:403`
+- 場所: `engine/playtest.py:426`
 - 責務: start: 検証→（実行中なら停止）→起動までを1回で行い、結果を返す
 - 処理:
   - 1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
@@ -276,6 +954,25 @@
   - 起動の失敗は例外にせず failed で返す
 
 ## `engine/playtest_ui.py`
+
+### `engine.playtest_ui.PlaytestLauncher`
+
+- 種類: class
+- シグネチャ: `class PlaytestLauncher`
+- 場所: `engine/playtest_ui.py:193`
+- 責務: PlaytestLauncher: エディターの「保存してテスト」を、検証と起動をUIスレッドの外で行い画面を止めずに進める
+- 処理:
+  - 1: 保存（save）はUIスレッドで行い、失敗・取消なら起動しない
+  - 2: 保存に成功したら start_playtest で検証と起動をワーカーに任せ、root.after で完了を確かめる
+  - 3: 完了したら report_start_result で結果を画面に出す
+  - 4: 起動中の再押しは無視し、窓を閉じたら after を取り消して結果を捨てる
+- フィールド:
+  - root: 親ウィンドウ（閉じた時に後片付けする）
+  - project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
+  - status: 状態表示の変数
+  - runtime: godot または python
+  - _future: 起動中の結果（起動中でなければNone）
+  - _after_id: 次の完了確認の予約ID（予約がなければNone）
 
 ### `engine.playtest_ui.PlaytestLauncher.busy`
 
@@ -439,16 +1136,142 @@
 
 ## `engine/process_launcher.py`
 
+### `engine.process_launcher.LaunchedProcess`
+
+- 種類: class
+- シグネチャ: `class LaunchedProcess`
+- 場所: `engine/process_launcher.py:73`
+- 責務: LaunchedProcess: 待たずに監視できる子プロセスと、その診断ログを持つ
+- フィールド:
+  - process: 起動した子プロセス
+  - log_path: 出力を書いたUTF-8のログファイルのパス
+
+### `engine.process_launcher.LaunchedProcess.poll`
+
+- 種類: method
+- シグネチャ: `def poll(self) -> int | None`
+- 場所: `engine/process_launcher.py:91`
+- 責務: poll: 子プロセスがまだ動いているかを調べる（待たない）
+- 処理:
+  - 1: Popen.poll を呼ぶ
+- 引数: []
+- 戻り値:
+  - returncode: 終了していれば終了コード、動作中なら None
+
 ### `engine.process_launcher.LaunchedProcess.consume_engine_stop`
 
 - 種類: method
 - シグネチャ: `def consume_engine_stop(self) -> bool`
-- 場所: `engine/process_launcher.py:80`
+- 場所: `engine/process_launcher.py:101`
 - 責務: このプロセスがエンジンの再起動・停止で止められたかを返し、記録を消す
 - 処理: pidの停止記録を1回だけ取り出す
 - 引数: {}
 - 戻り値: エンジンが止めたならTrue、勝手に終了したならFalse（bool）
 - 副作用: 停止記録を削除する
+
+### `engine.process_launcher.LaunchedProcess.log_tail`
+
+- 種類: method
+- シグネチャ: `def log_tail(self, max_bytes: int=8192) -> str`
+- 場所: `engine/process_launcher.py:119`
+- 責務: log_tail: ログの末尾だけを読んで返す（大きなログを全部読まない）
+- 処理:
+  - 1: ファイルの末尾から max_bytes 分だけ読む
+  - 2: UTF-8 として読み、不正な文字は置き換える
+- 引数:
+  - max_bytes: 読む最大バイト数（既定は8192）
+- 戻り値:
+  - text: ログの末尾の文字列
+
+### `engine.process_launcher.ProcessLauncher`
+
+- 種類: class
+- シグネチャ: `class ProcessLauncher`
+- 場所: `engine/process_launcher.py:137`
+- 責務: ProcessLauncher: プロジェクトのスクリプトや Godot ランタイムを、診断ログつきで起動する
+- フィールド:
+  - manifest: 起動対象のプロジェクトの定義
+  - log_dir: 診断ログの保存先（既定はプロジェクトの tmp/launch_logs）
+
+### `engine.process_launcher.ProcessLauncher.launch_game`
+
+- 種類: method
+- シグネチャ: `def launch_game(self) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:156`
+- 責務: launch_game: プロジェクトの entrypoint（ゲーム）を起動する
+- 処理:
+  - 1: entrypoint を _launch に渡す
+- 引数: []
+- 戻り値:
+  - launched: 起動したプロセス（LaunchedProcess）
+
+### `engine.process_launcher.ProcessLauncher.launch_editor`
+
+- 種類: method
+- シグネチャ: `def launch_editor(self, editor_id: str) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:174`
+- 責務: launch_editor: 指定したエディターのスクリプトを起動する
+- 処理:
+  - 1: manifest から editor_id のスクリプトを得る
+  - 2: _launch で起動する
+- 引数:
+  - editor_id: エディターのID
+- 戻り値:
+  - launched: 起動したプロセス（LaunchedProcess）
+
+### `engine.process_launcher.ProcessLauncher.launch_godot`
+
+- 種類: method
+- シグネチャ: `def launch_godot(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:197`
+- 責務: launch_godot: 標準プロジェクトを Godot で起動し、終了を待たずに返す
+- 処理:
+  - 1: 標準プロジェクトかを確かめる
+  - 2: prepare_godot_invocation で検証と引数の組み立てを同期的に行う
+  - 3: launch_prepared_godot で起動する
+- 引数:
+  - executable: Godotの実行ファイル（省略可）
+  - headless: 画面なしで実行するか
+  - test_frames: 終了するフレーム数（省略可）
+  - seed: 乱数の種（省略可）
+  - evaluation_log: 評価ログの出力先（省略可）
+- 戻り値:
+  - launched: 起動したプロセス（LaunchedProcess）
+
+### `engine.process_launcher.ProcessLauncher.prepare_godot_async`
+
+- 種類: method
+- シグネチャ: `def prepare_godot_async(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
+- 場所: `engine/process_launcher.py:242`
+- 責務: prepare_godot_async: Godot起動の準備を非同期に行い、結果の Future を返す（起動はしない）
+- 処理:
+  - 1: 引数と選択中の定義を渡して prepare_godot_invocation_async を呼ぶ
+  - 2: 起動するかどうかは呼び出し側が決める
+- 引数:
+  - executable: Godotの実行ファイル（省略可）
+  - headless: 画面なしで実行するか
+  - test_frames: 終了するフレーム数（省略可）
+  - seed: 乱数の種（省略可）
+  - evaluation_log: 評価ログの出力先（省略可）
+- 戻り値:
+  - future: GodotInvocation を持つ Future
+
+### `engine.process_launcher.ProcessLauncher.launch_prepared_godot`
+
+- 種類: method
+- シグネチャ: `def launch_prepared_godot(self, invocation: GodotInvocation) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:284`
+- 責務: launch_prepared_godot: 準備済みの Godot 起動引数で起動する
+- 処理:
+  - 1: 型と選択が準備時から変わっていないか確かめる
+  - 2: _launch_command で起動する
+- 引数:
+  - invocation: 準備済みの GodotInvocation
+- 戻り値:
+  - launched: 起動したプロセス（LaunchedProcess）
+- エラー:
+  - TypeError: 型が違う場合
+  - ValueError: 選択が変わっている場合
 
 ### `engine.process_launcher.mark_intentional_stop`
 
@@ -488,11 +1311,72 @@
 
 ## `engine/project_creator.py`
 
+### `engine.project_creator.TemplateError`
+
+- 種類: class
+- シグネチャ: `class TemplateError(ValueError)`
+- 場所: `engine/project_creator.py:30`
+- 責務: TemplateError: テンプレートの定義が壊れている、または見つからない時の例外を表す
+- フィールド: []
+- 補足:
+  - 独自のフィールドは持たない。説明文は ValueError と同じく str(error) で得る
+
+### `engine.project_creator.ProjectTemplate`
+
+- 種類: class
+- シグネチャ: `class ProjectTemplate`
+- 場所: `engine/project_creator.py:49`
+- 責務: ProjectTemplate: 新規プロジェクトの雛形1つ分の説明と置き場所を持つ
+- フィールド:
+  - id: テンプレートID（フォルダー名と一致）
+  - label: 画面に表示する名前
+  - description: 用途の短い説明
+  - runtime: 必要なランタイム
+  - root: テンプレートのフォルダー
+  - directories: 作成時に空でも用意するフォルダー
+  - text_files: プレースホルダー name を置換する対象ファイル（files からの相対パス）
+
+### `engine.project_creator.ProjectCreator`
+
+- 種類: class
+- シグネチャ: `class ProjectCreator`
+- 場所: `engine/project_creator.py:141`
+- 責務: ProjectCreator: テンプレートの一覧取得と、テンプレートからの新規プロジェクト作成を担当する
+- フィールド:
+  - templates_dir: テンプレートを置いたフォルダー
+
+### `engine.project_creator.ProjectCreator.list_templates`
+
+- 種類: method
+- シグネチャ: `def list_templates(self) -> list[ProjectTemplate]`
+- 場所: `engine/project_creator.py:169`
+- 責務: list_templates: テンプレートフォルダーの中で template.json を持つテンプレートを一覧にする
+- 処理:
+  - 1: テンプレートフォルダーが無ければ TemplateError にする
+  - 2: 名前順に並べ、template.json のあるフォルダーを load_template で読む
+- 引数: []
+- 戻り値:
+  - templates: ProjectTemplate の一覧
+
+### `engine.project_creator.ProjectCreator.get_template`
+
+- 種類: method
+- シグネチャ: `def get_template(self, template_id: str) -> ProjectTemplate`
+- 場所: `engine/project_creator.py:193`
+- 責務: get_template: IDでテンプレートを1件取り出す
+- 処理:
+  - 1: list_templates の結果から template.id が一致するものを探す
+  - 2: 無ければ TemplateError にする
+- 引数:
+  - template_id: テンプレートID
+- 戻り値:
+  - template: 見つかったテンプレート
+
 ### `engine.project_creator.ProjectCreator.create_project`
 
 - 種類: method
 - シグネチャ: `def create_project(self, parent: Path, name: str, template_id: str=DEFAULT_TEMPLATE_ID) -> Path`
-- 場所: `engine/project_creator.py:166`
+- 場所: `engine/project_creator.py:225`
 - 責務: create_project: テンプレートをコピーし、プロジェクト名を埋めて新規プロジェクトを作る
 - 処理:
   - 1: テンプレートを検証し、作成先が未使用か確認する
@@ -515,7 +1399,7 @@
 
 - 種類: function
 - シグネチャ: `def load_template(template_root: Path) -> ProjectTemplate`
-- 場所: `engine/project_creator.py:71`
+- 場所: `engine/project_creator.py:94`
 - 責務: load_template: template.json を検証して ProjectTemplate に変換する
 - 処理:
   - 1: JSONを読み込む
@@ -529,11 +1413,23 @@
 
 ## `engine/project_diagnostics.py`
 
+### `engine.project_diagnostics.Diagnostic`
+
+- 種類: class
+- シグネチャ: `class Diagnostic`
+- 場所: `engine/project_diagnostics.py:42`
+- 責務: Diagnostic: 診断1件（重大度・コード・説明・対象ファイル）を表す
+- フィールド:
+  - severity: error（起動できない・保存できない）/ warning（読み込み時に捨てられる等）/ info
+  - code: 機械で扱う短い識別子
+  - message: 利用者に見せる説明
+  - file: プロジェクトルートからの相対パス（無ければ空）
+
 ### `engine.project_diagnostics.diagnose_project`
 
 - 種類: function
 - シグネチャ: `def diagnose_project(manifest_path: Path) -> list[Diagnostic]`
-- 場所: `engine/project_diagnostics.py:79`
+- 場所: `engine/project_diagnostics.py:90`
 - 責務: diagnose_project: マニフェストから、部屋・キャラクター・イベント・配置物・会話と、その間の参照を診断する
 - 処理:
   - 1: マニフェストを読む。読めなければ、以降は診断できないので1件だけ返す
@@ -551,12 +1447,166 @@
 
 - 種類: function
 - シグネチャ: `def summarize(diagnostics: list[Diagnostic]) -> dict[str, int]`
-- 場所: `engine/project_diagnostics.py:194`
+- 場所: `engine/project_diagnostics.py:205`
 - 責務: summarize: 診断の件数を重大度ごとに数える
 - 引数:
   - diagnostics: 診断の一覧
 - 戻り値:
   - counts: 重大度 → 件数
+
+### `engine.project_diagnostics.to_json`
+
+- 種類: function
+- シグネチャ: `def to_json(diagnostics: list[Diagnostic]) -> str`
+- 場所: `engine/project_diagnostics.py:226`
+- 責務: to_json: 診断の一覧を、CLI・自動評価が読むJSON文字列にする
+- 処理:
+  - 1: summarize で重大度ごとの件数を作る
+  - 2: 件数と診断の一覧を ensure_ascii=False の整形済みJSONにする
+- 引数:
+  - diagnostics: 診断の一覧
+- 戻り値:
+  - text: 整形したJSON文字列
+
+## `engine/project_manifest.py`
+
+### `engine.project_manifest.ProjectManifest`
+
+- 種類: class
+- シグネチャ: `class ProjectManifest`
+- 場所: `engine/project_manifest.py:25`
+- 責務: ProjectManifest: 検証済みのエンジンプロジェクトのパスと名前を持つ
+- フィールド:
+  - schema_version: マニフェストの版
+  - name: プロジェクト名
+  - project_type: プロジェクトの種類（省略時は standard）
+  - root: プロジェクトのフォルダー
+  - entrypoint: 起動するゲームのファイル
+  - editors: エディター定義の一覧
+  - content: 名前つきコンテンツのパス
+  - content_manifest: 外部のコンテンツ用マニフェスト（無ければ None）
+
+### `engine.project_manifest.ProjectManifest.editor`
+
+- 種類: method
+- シグネチャ: `def editor(self, editor_id: str) -> EditorDefinition`
+- 場所: `engine/project_manifest.py:52`
+- 責務: editor: IDでエディター定義を1件取り出す
+- 処理:
+  - 1: editors を先頭から比べ、id が一致するものを返す
+  - 2: 無ければ KeyError にする
+- 引数:
+  - editor_id: エディターのID
+- 戻り値:
+  - editor: 見つかったエディター定義
+
+## `engine/room_definition.py`
+
+### `engine.room_definition.RoomDefinition`
+
+- 種類: class
+- シグネチャ: `class RoomDefinition`
+- 場所: `engine/room_definition.py:28`
+- 責務: RoomDefinition: 検証済みの部屋の形・動作範囲・描画設定を持つ
+- フィールド:
+  - width: 部屋の幅（px）
+  - height: 部屋の高さ（px）
+  - fps: 毎秒のフレーム数
+  - movement_bounds: キャラクターが動ける範囲（部屋の内側）
+  - water_rest_area: 水辺の休憩エリアの範囲（部屋の内側）
+  - conversation_distance: 会話を始める距離
+  - mote_*: 浮遊する粒（数・範囲・速さ・大きさ・色・透明度）
+  - gradient_*: 背景の上から下への色の帯（色・帯の高さ）
+  - polygon_layers: 背景に描く多角形の層（色と頂点の並び）
+  - vignette_*: 周辺の暗い縁の描き方（色・幅・角の丸み・透明度）
+
+## `engine/room_renderer.py`
+
+### `engine.room_renderer.RoomRenderer`
+
+- 種類: class
+- シグネチャ: `class RoomRenderer`
+- 場所: `engine/room_renderer.py:16`
+- 責務: RoomRenderer: 検証済みの部屋の定義から、静止した背景を描く
+- フィールド:
+  - definition: 描画に使う部屋の定義
+
+### `engine.room_renderer.RoomRenderer.render`
+
+- 種類: method
+- シグネチャ: `def render(self) -> pygame.Surface`
+- 場所: `engine/room_renderer.py:36`
+- 責務: render: 背景の画像を1枚作る
+- 処理:
+  - 1: 上から下への色の帯を描く
+  - 2: 多角形の層を順に描く
+  - 3: 周辺の暗い縁を重ねる
+- 引数: []
+- 戻り値:
+  - surface: 背景の pygame.Surface
+
+## `engine/room_repository.py`
+
+### `engine.room_repository.RoomRepository`
+
+- 種類: class
+- シグネチャ: `class RoomRepository`
+- 場所: `engine/room_repository.py:18`
+- 責務: RoomRepository: 1つのJSONの部屋定義を読み込み、検証する
+- フィールド:
+  - data_path: 部屋JSONの場所
+
+### `engine.room_repository.RoomRepository.load`
+
+- 種類: method
+- シグネチャ: `def load(self) -> RoomDefinition`
+- 場所: `engine/room_repository.py:38`
+- 責務: load: 部屋の定義を読み、検証して RoomDefinition にする
+- 処理:
+  - 1: schema_version が1か確かめ、NaN などの定数を拒否する
+  - 2: サイズ（16:9・範囲内）と各項目の範囲を検証する
+  - 3: 移動範囲と水辺の範囲が部屋の内側か確かめ、RoomDefinition にまとめる
+- 引数: []
+- 戻り値:
+  - room: 検証済みの部屋の定義
+
+## `engine/scroll_frame.py`
+
+### `engine.scroll_frame.ScrollFrame`
+
+- 種類: class
+- シグネチャ: `class ScrollFrame(ttk.Frame)`
+- 場所: `engine/scroll_frame.py:31`
+- 責務: ScrollFrame: ウィンドウが小さい時だけスクロールバーを出す枠。中身は body に置く
+- フィールド:
+  - canvas: スクロールさせる描画面
+  - scrollbar: 縦のスクロールバー
+  - hscrollbar: 横のスクロールバー
+  - body: 利用者が部品を置く中身の枠
+
+### `engine.scroll_frame.ScrollFrame.scrollbar_visible`
+
+- 種類: method
+- シグネチャ: `def scrollbar_visible(self) -> bool`
+- 場所: `engine/scroll_frame.py:66`
+- 責務: scrollbar_visible: 縦のスクロールバーが今出ているかを返す
+- 処理:
+  - 1: 表示状態の記録の v を返す
+- 引数: []
+- 戻り値:
+  - visible: 出ていれば True（bool）
+
+### `engine.scroll_frame.ScrollFrame.hscrollbar_visible`
+
+- 種類: method
+- シグネチャ: `def hscrollbar_visible(self) -> bool`
+- 場所: `engine/scroll_frame.py:82`
+- 責務: hscrollbar_visible: 横のスクロールバーが今出ているかを返す
+- 処理:
+  - 1: 表示状態の記録の h を返す
+- 引数: []
+- 戻り値:
+  - visible: 出ていれば True（bool）
 
 ## `engine/template_dialog.py`
 
@@ -614,84 +1664,51 @@
   - root: 配色を適用する親ウィジェット
 - 戻り値: 適用に使ったttk.Style
 
+### `engine.ui_theme.readable_text`
+
+- 種類: function
+- シグネチャ: `def readable_text(background: str) -> str`
+- 場所: `engine/ui_theme.py:183`
+- 責務: readable_text: 背景色の上で読める文字色（コントラスト比4.5以上）を選ぶ
+- 処理:
+  - 1: テーマの文字色と背景色を、背景とのコントラスト比の高い順に並べる
+  - 2: 足りない場合に備えて、純白と純黒を同じ順に並べ、テーマの2色の後ろに加える
+  - 3: 並んだ候補のうち、4.5以上の最初の色を返す
+- 引数:
+  - background: 背景色（#rrggbb）
+- 戻り値:
+  - colour: 文字色（#rrggbb）
+
+### `engine.ui_theme.contrast_ratio`
+
+- 種類: function
+- シグネチャ: `def contrast_ratio(foreground: str, background: str) -> float`
+- 場所: `engine/ui_theme.py:216`
+- 責務: contrast_ratio: 2色の WCAG コントラスト比を求める
+- 処理:
+  - 1: 2色の相対輝度を求める
+  - 2: 明るい方と暗い方から (明+0.05)/(暗+0.05) を計算する
+- 引数:
+  - foreground: 文字色（#rrggbb）
+  - background: 背景色（#rrggbb）
+- 戻り値:
+  - ratio: コントラスト比（1以上）
+
+### `engine.ui_theme.relative_luminance`
+
+- 種類: function
+- シグネチャ: `def relative_luminance(color: str) -> float`
+- 場所: `engine/ui_theme.py:239`
+- 責務: relative_luminance: #rrggbb 色の WCAG 相対輝度を求める
+- 処理:
+  - 1: 各チャンネルを 0〜1 にし、ガンマを戻す
+  - 2: 0.2126・0.7152・0.0722 の重みで合計する
+- 引数:
+  - color: #rrggbb 形式の色
+- 戻り値:
+  - luminance: 相対輝度（0〜1）
+
 ## コメントが無い・JSONが壊れている公開宣言
 
-| 場所 | 宣言 | 状態 |
-| --- | --- | --- |
-| `engine/character_repository.py:10` | `engine.character_repository.CharacterRepository` | コメントが無い |
-| `engine/character_repository.py:26` | `engine.character_repository.CharacterRepository.load` | コメントが無い |
-| `engine/character_repository.py:44` | `engine.character_repository.CharacterRepository.save` | コメントが無い |
-| `engine/character_repository.py:92` | `engine.character_repository.CharacterRepository.validate` | コメントが無い |
-| `engine/conversation_definition.py:7` | `engine.conversation_definition.ConversationDefinition` | コメントが無い |
-| `engine/conversation_repository.py:11` | `engine.conversation_repository.ConversationRepository` | コメントが無い |
-| `engine/conversation_repository.py:26` | `engine.conversation_repository.ConversationRepository.load` | コメントが無い |
-| `engine/conversation_repository.py:40` | `engine.conversation_repository.ConversationRepository.load_problems` | コメントが無い |
-| `engine/conversation_repository.py:62` | `engine.conversation_repository.ConversationRepository.load_editable` | コメントが無い |
-| `engine/conversation_repository.py:65` | `engine.conversation_repository.ConversationRepository.save_editable` | コメントが無い |
-| `engine/evaluation_logger.py:8` | `engine.evaluation_logger.EvaluationLogger` | コメントが無い |
-| `engine/evaluation_logger.py:19` | `engine.evaluation_logger.EvaluationLogger.log_frame` | コメントが無い |
-| `engine/evaluation_logger.py:37` | `engine.evaluation_logger.EvaluationLogger.close` | コメントが無い |
-| `engine/event_definition.py:7` | `engine.event_definition.EventDefinition` | コメントが無い |
-| `engine/event_repository.py:10` | `engine.event_repository.EventRepository` | コメントが無い |
-| `engine/event_repository.py:16` | `engine.event_repository.EventRepository.load` | コメントが無い |
-| `engine/event_repository.py:65` | `engine.event_repository.EventRepository.validate_required_tags` | コメントが無い |
-| `engine/godot_runner.py:25` | `engine.godot_runner.GodotInvocation` | コメントが無い |
-| `engine/godot_runner.py:32` | `engine.godot_runner.resolve_godot` | コメントが無い |
-| `engine/godot_runner.py:81` | `engine.godot_runner.prepare_godot_invocation` | コメントが無い |
-| `engine/godot_runner.py:204` | `engine.godot_runner.run_godot` | コメントが無い |
-| `engine/main_window.py:30` | `engine.main_window.MainWindow` | コメントが無い |
-| `engine/main_window.py:521` | `engine.main_window.MainWindow.open_project` | コメントが無い |
-| `engine/manifest_loader.py:10` | `engine.manifest_loader.resolve_project_path` | コメントが無い |
-| `engine/manifest_loader.py:101` | `engine.manifest_loader.load_content_paths` | コメントが無い |
-| `engine/manifest_loader.py:114` | `engine.manifest_loader.load_content_manifest` | コメントが無い |
-| `engine/manifest_loader.py:131` | `engine.manifest_loader.load_project_type` | コメントが無い |
-| `engine/manifest_loader.py:143` | `engine.manifest_loader.load_project_manifest` | コメントが無い |
-| `engine/pixel_object_repository.py:17` | `engine.pixel_object_repository.PixelObjectRepository` | コメントが無い |
-| `engine/pixel_object_repository.py:33` | `engine.pixel_object_repository.PixelObjectRepository.paths_for` | コメントが無い |
-| `engine/pixel_object_repository.py:40` | `engine.pixel_object_repository.PixelObjectRepository.save` | コメントが無い |
-| `engine/pixel_object_repository.py:68` | `engine.pixel_object_repository.PixelObjectRepository.load` | コメントが無い |
-| `engine/pixel_object_repository.py:79` | `engine.pixel_object_repository.PixelObjectRepository.image_from_pixels` | コメントが無い |
-| `engine/pixel_object_repository.py:110` | `engine.pixel_object_repository.PixelObjectRepository.library_images` | コメントが無い |
-| `engine/pixel_object_repository.py:120` | `engine.pixel_object_repository.PixelObjectRepository.source_for_image` | コメントが無い |
-| `engine/pixel_object_repository.py:11` | `engine.pixel_object_repository.safe_object_stem` | コメントが無い |
-| `engine/placement_definition.py:8` | `engine.placement_definition.PlacementDefinition` | コメントが無い |
-| `engine/placement_repository.py:16` | `engine.placement_repository.PlacementRepository` | コメントが無い |
-| `engine/placement_repository.py:32` | `engine.placement_repository.PlacementRepository.load` | コメントが無い |
-| `engine/placement_repository.py:57` | `engine.placement_repository.PlacementRepository.load_problems` | コメントが無い |
-| `engine/placement_repository.py:91` | `engine.placement_repository.PlacementRepository.load_editable` | コメントが無い |
-| `engine/placement_repository.py:94` | `engine.placement_repository.PlacementRepository.save_editable` | コメントが無い |
-| `engine/placement_repository.py:108` | `engine.placement_repository.PlacementRepository.tags` | コメントが無い |
-| `engine/placement_repository.py:11` | `engine.placement_repository.normalize_tag` | コメントが無い |
-| `engine/playtest.py:29` | `engine.playtest.PlaytestResult` | コメントが無い |
-| `engine/playtest.py:257` | `engine.playtest.PlaytestService` | コメントが無い |
-| `engine/playtest_ui.py:193` | `engine.playtest_ui.PlaytestLauncher` | 書式が壊れている: 項目の形が分からない: } |
-| `engine/process_launcher.py:64` | `engine.process_launcher.LaunchedProcess` | コメントが無い |
-| `engine/process_launcher.py:70` | `engine.process_launcher.LaunchedProcess.poll` | コメントが無い |
-| `engine/process_launcher.py:83` | `engine.process_launcher.LaunchedProcess.log_tail` | コメントが無い |
-| `engine/process_launcher.py:92` | `engine.process_launcher.ProcessLauncher` | コメントが無い |
-| `engine/process_launcher.py:99` | `engine.process_launcher.ProcessLauncher.launch_game` | コメントが無い |
-| `engine/process_launcher.py:102` | `engine.process_launcher.ProcessLauncher.launch_editor` | コメントが無い |
-| `engine/process_launcher.py:105` | `engine.process_launcher.ProcessLauncher.launch_godot` | コメントが無い |
-| `engine/process_launcher.py:131` | `engine.process_launcher.ProcessLauncher.prepare_godot_async` | コメントが無い |
-| `engine/process_launcher.py:154` | `engine.process_launcher.ProcessLauncher.launch_prepared_godot` | コメントが無い |
-| `engine/project_creator.py:21` | `engine.project_creator.TemplateError` | コメントが無い |
-| `engine/project_creator.py:26` | `engine.project_creator.ProjectTemplate` | コメントが無い |
-| `engine/project_creator.py:110` | `engine.project_creator.ProjectCreator` | コメントが無い |
-| `engine/project_creator.py:125` | `engine.project_creator.ProjectCreator.list_templates` | コメントが無い |
-| `engine/project_creator.py:134` | `engine.project_creator.ProjectCreator.get_template` | コメントが無い |
-| `engine/project_diagnostics.py:31` | `engine.project_diagnostics.Diagnostic` | コメントが無い |
-| `engine/project_diagnostics.py:200` | `engine.project_diagnostics.to_json` | コメントが無い |
-| `engine/project_manifest.py:10` | `engine.project_manifest.ProjectManifest` | コメントが無い |
-| `engine/project_manifest.py:22` | `engine.project_manifest.ProjectManifest.editor` | コメントが無い |
-| `engine/room_definition.py:11` | `engine.room_definition.RoomDefinition` | コメントが無い |
-| `engine/room_renderer.py:8` | `engine.room_renderer.RoomRenderer` | コメントが無い |
-| `engine/room_renderer.py:14` | `engine.room_renderer.RoomRenderer.render` | コメントが無い |
-| `engine/room_repository.py:10` | `engine.room_repository.RoomRepository` | コメントが無い |
-| `engine/room_repository.py:16` | `engine.room_repository.RoomRepository.load` | コメントが無い |
-| `engine/scroll_frame.py:20` | `engine.scroll_frame.ScrollFrame` | コメントが無い |
-| `engine/scroll_frame.py:43` | `engine.scroll_frame.ScrollFrame.scrollbar_visible` | コメントが無い |
-| `engine/scroll_frame.py:47` | `engine.scroll_frame.ScrollFrame.hscrollbar_visible` | コメントが無い |
-| `engine/ui_theme.py:167` | `engine.ui_theme.readable_text` | コメントが無い |
-| `engine/ui_theme.py:184` | `engine.ui_theme.contrast_ratio` | コメントが無い |
-| `engine/ui_theme.py:192` | `engine.ui_theme.relative_luminance` | コメントが無い |
+なし。
 

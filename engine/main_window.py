@@ -27,6 +27,22 @@ STOP_CHECK_MS = 100
 START_CHECK_MS = 100
 
 
+# {
+#   責務: [
+#     MainWindow: エンジンの画面を描き、マニフェストで定義された操作（エディター・ゲーム・プレイテスト・プロジェクト作成など）を担当する
+#   ]
+#   フィールド: [
+#     root: 親のTkウィンドウ
+#     manifest: 現在開いているプロジェクトの定義
+#     launcher: プロセス起動の担当
+#     project_creator: テンプレートからの作成担当
+#     status: 状態表示の変数
+#     _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
+#     _godot_future: Godot起動の準備の結果（無ければ None）
+#     _playtest_future: プレイテスト起動の結果（無ければ None）
+#     _stop_future: プレイテスト停止の結果（無ければ None）
+#   ]
+# }
 class MainWindow:
     """Render the project actions exposed by an engine manifest."""
 
@@ -518,6 +534,24 @@ class MainWindow:
         # Preserve the previous behavior: closing the engine does not kill
         # independently running games/editors; their logs remain on disk.
 
+    # {
+    #   責務: [
+    #     open_project: 指定した engine_project.json を読み込み、その定義で画面を作り直す
+    #   ]
+    #   処理: [
+    #     1: load_project_manifest で検証して読む
+    #     2: 画面の選択を切り替える（古い準備や起動の結果は捨てる）
+    #     3: 状態表示を開いたプロジェクトのフォルダーにする
+    #   ]
+    #   引数: [
+    #     manifest_path: 開く engine_project.json のパス
+    #   ]
+    #   戻り値: []
+    #   エラー: [
+    #     OSError: 読めない場合
+    #     ValueError: 形式が不正な場合（呼び出し側で表示する）
+    #   ]
+    # }
     def open_project(self, manifest_path: Path) -> None:
         manifest = load_project_manifest(manifest_path)
         self._set_project(manifest)
