@@ -17,6 +17,17 @@ SHIFT_MASK = 0x1
 CONTROL_MASK = 0x4
 
 
+# {
+#   責務: [
+#     ScrollFrame: ウィンドウが小さい時だけスクロールバーを出す枠。中身は body に置く
+#   ]
+#   フィールド: [
+#     canvas: スクロールさせる描画面
+#     scrollbar: 縦のスクロールバー
+#     hscrollbar: 横のスクロールバー
+#     body: 利用者が部品を置く中身の枠
+#   ]
+# }
 class ScrollFrame(ttk.Frame):
     def __init__(self, master: tk.Misc) -> None:
         super().__init__(master)
@@ -39,10 +50,34 @@ class ScrollFrame(ttk.Frame):
         for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             window.bind(sequence, self._on_wheel, add="+")
 
+    # {
+    #   責務: [
+    #     scrollbar_visible: 縦のスクロールバーが今出ているかを返す
+    #   ]
+    #   処理: [
+    #     1: 表示状態の記録の v を返す
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     visible: 出ていれば True（bool）
+    #   ]
+    # }
     @property
     def scrollbar_visible(self) -> bool:
         return self._shown["v"]
 
+    # {
+    #   責務: [
+    #     hscrollbar_visible: 横のスクロールバーが今出ているかを返す
+    #   ]
+    #   処理: [
+    #     1: 表示状態の記録の h を返す
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     visible: 出ていれば True（bool）
+    #   ]
+    # }
     @property
     def hscrollbar_visible(self) -> bool:
         return self._shown["h"]

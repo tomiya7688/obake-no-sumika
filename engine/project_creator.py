@@ -18,10 +18,32 @@ STARTER_GAME = (DEFAULT_TEMPLATES_DIR / DEFAULT_TEMPLATE_ID / "files" / "game.py
 )
 
 
+# {
+#   責務: [
+#     TemplateError: テンプレートの定義が壊れている、または見つからない時の例外を表す
+#   ]
+#   フィールド: [
+#     message: 例外の説明文（ValueError と同じ扱い）
+#   ]
+# }
 class TemplateError(ValueError):
     """テンプレートの定義が壊れている、または見つからない。"""
 
 
+# {
+#   責務: [
+#     ProjectTemplate: 新規プロジェクトの雛形1つ分の説明と置き場所を持つ
+#   ]
+#   フィールド: [
+#     id: テンプレートID（フォルダー名と一致）
+#     label: 画面に表示する名前
+#     description: 用途の短い説明
+#     runtime: 必要なランタイム
+#     root: テンプレートのフォルダー
+#     directories: 作成時に空でも用意するフォルダー
+#     text_files: プレースホルダー name を置換する対象ファイル（files からの相対パス）
+#   ]
+# }
 @dataclass(frozen=True)
 class ProjectTemplate:
     """
@@ -107,6 +129,14 @@ def load_template(template_root: Path) -> ProjectTemplate:
     )
 
 
+# {
+#   責務: [
+#     ProjectCreator: テンプレートの一覧取得と、テンプレートからの新規プロジェクト作成を担当する
+#   ]
+#   フィールド: [
+#     templates_dir: テンプレートを置いたフォルダー
+#   ]
+# }
 class ProjectCreator:
     """
     {
@@ -122,6 +152,19 @@ class ProjectCreator:
     def __init__(self, templates_dir: Path | None = None) -> None:
         self.templates_dir = templates_dir or DEFAULT_TEMPLATES_DIR
 
+    # {
+    #   責務: [
+    #     list_templates: テンプレートフォルダーの中で template.json を持つテンプレートを一覧にする
+    #   ]
+    #   処理: [
+    #     1: テンプレートフォルダーが無ければ TemplateError にする
+    #     2: 名前順に並べ、template.json のあるフォルダーを load_template で読む
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     templates: ProjectTemplate の一覧
+    #   ]
+    # }
     def list_templates(self) -> list[ProjectTemplate]:
         if not self.templates_dir.is_dir():
             raise TemplateError(f"テンプレートのフォルダーがありません: {self.templates_dir}")
@@ -131,6 +174,21 @@ class ProjectCreator:
             if (path / "template.json").is_file()
         ]
 
+    # {
+    #   責務: [
+    #     get_template: IDでテンプレートを1件取り出す
+    #   ]
+    #   処理: [
+    #     1: list_templates の結果から template.id が一致するものを探す
+    #     2: 無ければ TemplateError にする
+    #   ]
+    #   引数: [
+    #     template_id: テンプレートID
+    #   ]
+    #   戻り値: [
+    #     template: 見つかったテンプレート
+    #   ]
+    # }
     def get_template(self, template_id: str) -> ProjectTemplate:
         for template in self.list_templates():
             if template.id == template_id:

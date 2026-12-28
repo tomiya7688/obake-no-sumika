@@ -164,6 +164,21 @@ def _set_tk_defaults(root: tk.Misc) -> None:
         root.option_add(pattern, value)
 
 
+# {
+#   責務: [
+#     readable_text: 背景色の上で読める文字色（コントラスト比4.5以上）を選ぶ
+#   ]
+#   処理: [
+#     1: テーマの文字色と背景色、純白と純黒を、背景とのコントラスト比の高い順に並べる
+#     2: 4.5以上の最初の候補を返す
+#   ]
+#   引数: [
+#     background: 背景色（#rrggbb）
+#   ]
+#   戻り値: [
+#     colour: 文字色（#rrggbb）
+#   ]
+# }
 def readable_text(background: str) -> str:
     """Text colour that reads at 4.5:1 or better on ``background``.
 
@@ -181,6 +196,22 @@ def readable_text(background: str) -> str:
     return next(c for c in candidates if contrast_ratio(c, background) >= 4.5)
 
 
+# {
+#   責務: [
+#     contrast_ratio: 2色の WCAG コントラスト比を求める
+#   ]
+#   処理: [
+#     1: 2色の相対輝度を求める
+#     2: 明るい方と暗い方から (明+0.05)/(暗+0.05) を計算する
+#   ]
+#   引数: [
+#     foreground: 文字色（#rrggbb）
+#     background: 背景色（#rrggbb）
+#   ]
+#   戻り値: [
+#     ratio: コントラスト比（1以上）
+#   ]
+# }
 def contrast_ratio(foreground: str, background: str) -> float:
     """WCAG contrast ratio between two ``#rrggbb`` colours."""
     lighter, darker = sorted(
@@ -189,6 +220,21 @@ def contrast_ratio(foreground: str, background: str) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+# {
+#   責務: [
+#     relative_luminance: #rrggbb 色の WCAG 相対輝度を求める
+#   ]
+#   処理: [
+#     1: 各チャンネルを 0〜1 にし、ガンマを戻す
+#     2: 0.2126・0.7152・0.0722 の重みで合計する
+#   ]
+#   引数: [
+#     color: #rrggbb 形式の色
+#   ]
+#   戻り値: [
+#     luminance: 相対輝度（0〜1）
+#   ]
+# }
 def relative_luminance(color: str) -> float:
     """WCAG relative luminance of a ``#rrggbb`` colour (the only form used here)."""
     channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]

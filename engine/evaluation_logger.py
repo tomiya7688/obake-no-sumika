@@ -5,6 +5,16 @@ from pathlib import Path
 from typing import Iterable
 
 
+# {
+#   責務: [
+#     EvaluationLogger: 開発時の挙動確認のため、フレームごとの状態をJSONL形式で書く
+#   ]
+#   フィールド: [
+#     path: 出力先のファイル
+#     sample_interval: 何フレームごとに書くか（1以上）
+#     file: 開いている出力ファイル
+#   ]
+# }
 class EvaluationLogger:
     """Write compact JSONL snapshots for development-time behavior checks."""
 
@@ -16,6 +26,23 @@ class EvaluationLogger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.file = self.path.open("w", encoding="utf-8")
 
+    # {
+    #   責務: [
+    #     log_frame: 1フレーム分の幽霊と配置物の状態を、1行のJSONとして書く
+    #   ]
+    #   処理: [
+    #     1: sample_interval に合わないフレームは書かない
+    #     2: 幽霊と配置物を保存用の辞書にする
+    #     3: 1行のJSONとして書き、すぐ flush する
+    #   ]
+    #   引数: [
+    #     frame: フレーム番号
+    #     elapsed: 経過秒
+    #     ghosts: 幽霊の一覧
+    #     objects: 配置物の一覧
+    #   ]
+    #   戻り値: []
+    # }
     def log_frame(
         self,
         frame: int,
@@ -34,6 +61,16 @@ class EvaluationLogger:
         self.file.write(json.dumps(payload, ensure_ascii=False) + "\n")
         self.file.flush()
 
+    # {
+    #   責務: [
+    #     close: 出力ファイルを閉じる
+    #   ]
+    #   処理: [
+    #     1: file を close する
+    #   ]
+    #   引数: []
+    #   戻り値: []
+    # }
     def close(self) -> None:
         self.file.close()
 

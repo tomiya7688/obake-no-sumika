@@ -27,6 +27,17 @@ SEVERITIES = (ERROR, WARNING, INFO)
 OBJECT_STEP_TYPES = ("move", "take", "put")
 
 
+# {
+#   責務: [
+#     Diagnostic: 診断1件（重大度・コード・説明・対象ファイル）を表す
+#   ]
+#   フィールド: [
+#     severity: error（起動できない・保存できない）/ warning（読み込み時に捨てられる等）/ info
+#     code: 機械で扱う短い識別子
+#     message: 利用者に見せる説明
+#     file: プロジェクトルートからの相対パス（無ければ空）
+#   ]
+# }
 @dataclass(frozen=True)
 class Diagnostic:
     """
@@ -197,6 +208,21 @@ def summarize(diagnostics: list[Diagnostic]) -> dict[str, int]:
     }
 
 
+# {
+#   責務: [
+#     to_json: 診断の一覧を、CLI・自動評価が読むJSON文字列にする
+#   ]
+#   処理: [
+#     1: summarize で重大度ごとの件数を作る
+#     2: 件数と診断の一覧を ensure_ascii=False の整形済みJSONにする
+#   ]
+#   引数: [
+#     diagnostics: 診断の一覧
+#   ]
+#   戻り値: [
+#     text: 整形したJSON文字列
+#   ]
+# }
 def to_json(diagnostics: list[Diagnostic]) -> str:
     """CLI・自動評価・他の言語の実装が読む、診断のJSON。"""
     return json.dumps(
