@@ -22,8 +22,9 @@ STARTER_GAME = (DEFAULT_TEMPLATES_DIR / DEFAULT_TEMPLATE_ID / "files" / "game.py
 #   責務: [
 #     TemplateError: テンプレートの定義が壊れている、または見つからない時の例外を表す
 #   ]
-#   フィールド: [
-#     message: 例外の説明文（ValueError と同じ扱い）
+#   フィールド: []
+#   補足: [
+#     独自のフィールドは持たない。説明文は ValueError と同じく str(error) で得る
 #   ]
 # }
 class TemplateError(ValueError):

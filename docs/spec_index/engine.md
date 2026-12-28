@@ -1315,16 +1315,17 @@
 
 - 種類: class
 - シグネチャ: `class TemplateError(ValueError)`
-- 場所: `engine/project_creator.py:29`
+- 場所: `engine/project_creator.py:30`
 - 責務: TemplateError: テンプレートの定義が壊れている、または見つからない時の例外を表す
-- フィールド:
-  - message: 例外の説明文（ValueError と同じ扱い）
+- フィールド: []
+- 補足:
+  - 独自のフィールドは持たない。説明文は ValueError と同じく str(error) で得る
 
 ### `engine.project_creator.ProjectTemplate`
 
 - 種類: class
 - シグネチャ: `class ProjectTemplate`
-- 場所: `engine/project_creator.py:48`
+- 場所: `engine/project_creator.py:49`
 - 責務: ProjectTemplate: 新規プロジェクトの雛形1つ分の説明と置き場所を持つ
 - フィールド:
   - id: テンプレートID（フォルダー名と一致）
@@ -1339,7 +1340,7 @@
 
 - 種類: class
 - シグネチャ: `class ProjectCreator`
-- 場所: `engine/project_creator.py:140`
+- 場所: `engine/project_creator.py:141`
 - 責務: ProjectCreator: テンプレートの一覧取得と、テンプレートからの新規プロジェクト作成を担当する
 - フィールド:
   - templates_dir: テンプレートを置いたフォルダー
@@ -1348,7 +1349,7 @@
 
 - 種類: method
 - シグネチャ: `def list_templates(self) -> list[ProjectTemplate]`
-- 場所: `engine/project_creator.py:168`
+- 場所: `engine/project_creator.py:169`
 - 責務: list_templates: テンプレートフォルダーの中で template.json を持つテンプレートを一覧にする
 - 処理:
   - 1: テンプレートフォルダーが無ければ TemplateError にする
@@ -1361,7 +1362,7 @@
 
 - 種類: method
 - シグネチャ: `def get_template(self, template_id: str) -> ProjectTemplate`
-- 場所: `engine/project_creator.py:192`
+- 場所: `engine/project_creator.py:193`
 - 責務: get_template: IDでテンプレートを1件取り出す
 - 処理:
   - 1: list_templates の結果から template.id が一致するものを探す
@@ -1375,7 +1376,7 @@
 
 - 種類: method
 - シグネチャ: `def create_project(self, parent: Path, name: str, template_id: str=DEFAULT_TEMPLATE_ID) -> Path`
-- 場所: `engine/project_creator.py:224`
+- 場所: `engine/project_creator.py:225`
 - 責務: create_project: テンプレートをコピーし、プロジェクト名を埋めて新規プロジェクトを作る
 - 処理:
   - 1: テンプレートを検証し、作成先が未使用か確認する
@@ -1398,7 +1399,7 @@
 
 - 種類: function
 - シグネチャ: `def load_template(template_root: Path) -> ProjectTemplate`
-- 場所: `engine/project_creator.py:93`
+- 場所: `engine/project_creator.py:94`
 - 責務: load_template: template.json を検証して ProjectTemplate に変換する
 - 処理:
   - 1: JSONを読み込む
@@ -1667,11 +1668,12 @@
 
 - 種類: function
 - シグネチャ: `def readable_text(background: str) -> str`
-- 場所: `engine/ui_theme.py:182`
+- 場所: `engine/ui_theme.py:183`
 - 責務: readable_text: 背景色の上で読める文字色（コントラスト比4.5以上）を選ぶ
 - 処理:
-  - 1: テーマの文字色と背景色、純白と純黒を、背景とのコントラスト比の高い順に並べる
-  - 2: 4.5以上の最初の候補を返す
+  - 1: テーマの文字色と背景色を、背景とのコントラスト比の高い順に並べる
+  - 2: 足りない場合に備えて、純白と純黒を同じ順に並べ、テーマの2色の後ろに加える
+  - 3: 並んだ候補のうち、4.5以上の最初の色を返す
 - 引数:
   - background: 背景色（#rrggbb）
 - 戻り値:
@@ -1681,7 +1683,7 @@
 
 - 種類: function
 - シグネチャ: `def contrast_ratio(foreground: str, background: str) -> float`
-- 場所: `engine/ui_theme.py:215`
+- 場所: `engine/ui_theme.py:216`
 - 責務: contrast_ratio: 2色の WCAG コントラスト比を求める
 - 処理:
   - 1: 2色の相対輝度を求める
@@ -1696,7 +1698,7 @@
 
 - 種類: function
 - シグネチャ: `def relative_luminance(color: str) -> float`
-- 場所: `engine/ui_theme.py:238`
+- 場所: `engine/ui_theme.py:239`
 - 責務: relative_luminance: #rrggbb 色の WCAG 相対輝度を求める
 - 処理:
   - 1: 各チャンネルを 0〜1 にし、ガンマを戻す
