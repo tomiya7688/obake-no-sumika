@@ -8,11 +8,37 @@ from .atomic_write import write_text_atomic
 from .placement_definition import PlacementDefinition
 
 
+# {
+#   責務: [
+#     normalize_tag: タグを、前後の空白を除き途中の空白を _ にまとめた形にする
+#   ]
+#   処理: [
+#     1: 前後の空白を除く
+#     2: 途中の空白の連なりを _ に置き換える
+#   ]
+#   引数: [
+#     tag: 正規化前のタグ
+#   ]
+#   戻り値: [
+#     normalized: 正規化したタグ
+#   ]
+# }
 def normalize_tag(tag: str) -> str:
     """Normalize editable tags without hiding their meaning in JSON."""
     return re.sub(r"\s+", "_", tag.strip())
 
 
+# {
+#   責務: [
+#     PlacementRepository: 部屋の配置物を読み込み、原子的に保存する
+#   ]
+#   フィールド: [
+#     project_root: プロジェクトのルート
+#     data_path: 配置物JSONの場所（プロジェクト内に限る）
+#     room_width: 部屋の幅（座標の範囲に使う）
+#     room_height: 部屋の高さ（座標の範囲に使う）
+#   ]
+# }
 class PlacementRepository:
     """Load and atomically save room object placements."""
 
@@ -29,6 +55,20 @@ class PlacementRepository:
             raise ValueError("Room size must be positive")
         self._inside_project(self.data_path)
 
+    # {
+    #   責務: [
+    #     load: 配置物の一覧を読み、壊れた項目・重複を捨てて返す（寛容な読み込み）
+    #   ]
+    #   処理: [
+    #     1: 読めない、または objects が無ければ空を返す
+    #     2: 各項目を _parse で検証し、失敗・id重複・タグ重複は捨てる
+    #     3: 残りを順序どおり定義にする
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     placements: 検証済みの配置物（順序を保持）
+    #   ]
+    # }
     def load(self) -> tuple[PlacementDefinition, ...]:
         try:
             raw = json.loads(self.data_path.read_text(encoding="utf-8"))
@@ -54,6 +94,19 @@ class PlacementRepository:
                 seen_tags.add(definition.tag)
         return tuple(definitions)
 
+    # {
+    #   責務: [
+    #     load_problems: load が捨てる内容を厳格な規則で一覧にする（診断用）
+    #   ]
+    #   処理: [
+    #     1: 読込・JSON・objects の形を確かめる
+    #     2: 各項目を検証し、id とタグの重複と失敗理由を配置番号つきで集める
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     problems: 問題の説明の一覧（問題が無ければ空）
+    #   ]
+    # }
     def load_problems(self) -> list[str]:
         """List what the tolerant load() would silently drop (strict diagnosis)."""
         try:
@@ -88,9 +141,36 @@ class PlacementRepository:
                 seen_tags.add(definition.tag)
         return problems
 
+    # {
+    #   責務: [
+    #     load_editable: 編集画面用に、配置物を保存形式の辞書の一覧にする
+    #   ]
+    #   処理: [
+    #     1: load で配置物を読む
+    #     2: 各配置物を保存形式の辞書にする
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     editable: 保存形式の辞書の一覧
+    #   ]
+    # }
     def load_editable(self) -> list[dict[str, object]]:
         return [self._serialize(definition) for definition in self.load()]
 
+    # {
+    #   責務: [
+    #     save_editable: 編集画面の配置物を厳格に検証し、原子的に保存する
+    #   ]
+    #   処理: [
+    #     1: 各項目を _parse で検証する
+    #     2: id とタグが重複していないか確かめる
+    #     3: objects の形で write_text_atomic により保存する
+    #   ]
+    #   引数: [
+    #     editable: 編集画面の配置物の辞書の一覧
+    #   ]
+    #   戻り値: []
+    # }
     def save_editable(self, editable: list[dict[str, object]]) -> None:
         definitions = [self._parse(raw_item) for raw_item in editable]
         ids = [definition.id for definition in definitions]
@@ -105,6 +185,19 @@ class PlacementRepository:
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         )
 
+    # {
+    #   責務: [
+    #     tags: 配置物に付いたタグを名前順に返す
+    #   ]
+    #   処理: [
+    #     1: load の配置物から、空でないタグを集める
+    #     2: 名前順に並べる
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     tags: 並んだタグの一覧
+    #   ]
+    # }
     def tags(self) -> list[str]:
         return sorted(definition.tag for definition in self.load() if definition.tag)
 

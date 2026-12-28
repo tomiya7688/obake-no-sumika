@@ -21,6 +21,15 @@ from .project_manifest import ProjectManifest
 RUNTIME_ROOT = Path(__file__).resolve().parents[1] / "godot"
 
 
+# {
+#   責務: [
+#     GodotInvocation: 検証済みで変更できない起動引数と、起動時に選んでいたプロジェクトの定義を持つ
+#   ]
+#   フィールド: [
+#     command: Godotへ渡す実行ファイルと引数の並び
+#     manifest: 起動時に選んでいたプロジェクトの定義
+#   ]
+# }
 @dataclass(frozen=True)
 class GodotInvocation:
     """Validated immutable arguments and the selected project's current definition."""
@@ -29,6 +38,26 @@ class GodotInvocation:
     manifest: ProjectManifest
 
 
+# {
+#   責務: [
+#     resolve_godot: 使うGodot実行ファイルを決める
+#   ]
+#   処理: [
+#     1: 引数があればそれを、無ければ環境変数 GODOT_BIN を使う
+#     2: 指定があるのに空や存在しないなら例外にし、自動検出へ戻さない
+#     3: 指定が無ければ PATH から godot、godot4 の順に探す
+#   ]
+#   引数: [
+#     executable: 指定するGodot実行ファイル（省略可）
+#   ]
+#   戻り値: [
+#     path: 解決済みのGodot実行ファイルのパス
+#   ]
+#   エラー: [
+#     ValueError: GODOT_BIN が空の場合
+#     FileNotFoundError: 指定・検出したファイルが無い場合
+#   ]
+# }
 def resolve_godot(executable: Path | None = None) -> Path:
     """An explicit path overrides GODOT_BIN; an invalid override never falls back."""
     configured = str(executable) if executable is not None else os.environ.get("GODOT_BIN")
@@ -78,6 +107,32 @@ def verify_godot(executable: Path) -> None:
         raise RuntimeError(f"Godot 4 version check failed (exit={probe.returncode}): {detail}")
 
 
+# {
+#   責務: [
+#     prepare_godot_invocation: Godotプレイテストの起動引数を、プロジェクトの検証を通してから組み立てる（ゲームは起動しない）
+#   ]
+#   処理: [
+#     1: engine_project.json の標準プロジェクトかを確かめ、マニフェストを読む
+#     2: フレーム数・種・評価ログの指定を検証する
+#     3: Godot を解決して verify_godot で確かめ、起動引数を組み立てる
+#   ]
+#   引数: [
+#     project_path: engine_project.json のパス
+#     executable: Godotの実行ファイル（省略可）
+#     headless: 画面なしで実行するか
+#     test_frames: 終了するフレーム数（省略可）
+#     seed: 乱数の種（省略可）
+#     expected_manifest: 画面で選択中の定義（違えば ValueError）
+#     evaluation_log: 評価ログの出力先（省略可）
+#   ]
+#   戻り値: [
+#     invocation: 起動引数と定義を持つ GodotInvocation
+#   ]
+#   エラー: [
+#     ValueError: 指定や定義が不正な場合
+#     FileNotFoundError: ランタイムや Godot が無い場合
+#   ]
+# }
 def prepare_godot_invocation(
     project_path: Path,
     *,
@@ -201,6 +256,27 @@ def prepare_godot_invocation_async(
     return future
 
 
+# {
+#   責務: [
+#     run_godot: Godotを起動し、終了まで待って終了コードを返す
+#   ]
+#   処理: [
+#     1: prepare_godot_invocation で検証と引数の組み立てを行う
+#     2: プロジェクトのフォルダーを作業ディレクトリにして起動し、終了を待つ
+#     3: 終了コードを返す
+#   ]
+#   引数: [
+#     project_path: engine_project.json のパス
+#     executable: Godotの実行ファイル（省略可）
+#     headless: 画面なしで実行するか
+#     test_frames: 終了するフレーム数（省略可）
+#     seed: 乱数の種（省略可）
+#     evaluation_log: 評価ログの出力先（省略可）
+#   ]
+#   戻り値: [
+#     returncode: Godotの終了コード
+#   ]
+# }
 def run_godot(
     project_path: Path,
     *,

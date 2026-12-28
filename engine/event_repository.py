@@ -7,12 +7,34 @@ from .event_definition import EventDefinition
 from .placement_repository import normalize_tag
 
 
+# {
+#   責務: [
+#     EventRepository: ゲームツールで共有するイベント一覧を読み、検証する
+#   ]
+#   フィールド: [
+#     data_path: イベントJSONの場所
+#   ]
+# }
 class EventRepository:
     """Load and validate the event catalog shared by game tools."""
 
     def __init__(self, data_path: Path) -> None:
         self.data_path = data_path.resolve()
 
+    # {
+    #   責務: [
+    #     load: イベント一覧をJSONから読み、検証して返す
+    #   ]
+    #   処理: [
+    #     1: schema_version が整数の1か、events が空でない一覧かを確かめる
+    #     2: 各イベントの id・label・required_tag・terminal を検証する（重複IDは拒否）
+    #     3: required_tag を配置物のタグと同じ規則で正規化して定義にする
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     events: 検証済みのイベント定義（順序を保持）
+    #   ]
+    # }
     def load(self) -> tuple[EventDefinition, ...]:
         raw = json.loads(self.data_path.read_text(encoding="utf-8"))
         # 真偽値は1と等しい（True == 1）ため、数値として明示的に区別する
@@ -61,6 +83,21 @@ class EventRepository:
             seen_ids.add(event_id)
         return tuple(events)
 
+    # {
+    #   責務: [
+    #     validate_required_tags: 必要なタグがすべて配置物にあるかを確かめる
+    #   ]
+    #   処理: [
+    #     1: 配置物のタグを集合にする
+    #     2: 必要なタグのうち配置物にないものを集める
+    #     3: 1つでもあれば ValueError にする
+    #   ]
+    #   引数: [
+    #     events: イベント定義の一覧
+    #     available_tags: 配置物のタグの一覧
+    #   ]
+    #   戻り値: []
+    # }
     @staticmethod
     def validate_required_tags(
         events: tuple[EventDefinition, ...],

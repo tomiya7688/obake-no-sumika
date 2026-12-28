@@ -5,12 +5,34 @@ import pygame
 from .room_definition import RoomDefinition
 
 
+# {
+#   責務: [
+#     RoomRenderer: 検証済みの部屋の定義から、静止した背景を描く
+#   ]
+#   フィールド: [
+#     definition: 描画に使う部屋の定義
+#   ]
+# }
 class RoomRenderer:
     """Render a static room background from a validated definition."""
 
     def __init__(self, definition: RoomDefinition) -> None:
         self.definition = definition
 
+    # {
+    #   責務: [
+    #     render: 背景の画像を1枚作る
+    #   ]
+    #   処理: [
+    #     1: 上から下への色の帯を描く
+    #     2: 多角形の層を順に描く
+    #     3: 周辺の暗い縁を重ねる
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     surface: 背景の pygame.Surface
+    #   ]
+    # }
     def render(self) -> pygame.Surface:
         room = self.definition
         background = pygame.Surface((room.width, room.height)).convert()

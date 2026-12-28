@@ -7,6 +7,17 @@ from .atomic_write import write_text_atomic
 from .character_definition import CARRY_STYLES, CharacterDefinition
 
 
+# {
+#   責務: [
+#     CharacterRepository: プロジェクト内のキャラクター定義を読み込み、検証して保存する
+#   ]
+#   フィールド: [
+#     project_root: プロジェクトのルート（解決済み）
+#     data_path: キャラクターJSONの場所（プロジェクト内に限る）
+#     room_width: 部屋の幅（始点の範囲に使う）
+#     room_height: 部屋の高さ（始点の範囲に使う）
+#   ]
+# }
 class CharacterRepository:
     """Load and save editable character definitions inside one project."""
 
@@ -23,6 +34,20 @@ class CharacterRepository:
             raise ValueError("Room size must be positive")
         self._require_inside_project(self.data_path)
 
+    # {
+    #   責務: [
+    #     load: キャラクター定義の一覧をJSONから読み、検証して返す
+    #   ]
+    #   処理: [
+    #     1: schema_version が1か、characters が空でない一覧かを確かめる
+    #     2: 各要素を _parse で定義にする
+    #     3: id の重複は ValueError にする
+    #   ]
+    #   引数: []
+    #   戻り値: [
+    #     definitions: 検証済みのキャラクター定義（順序を保持）
+    #   ]
+    # }
     def load(self) -> tuple[CharacterDefinition, ...]:
         raw = json.loads(self.data_path.read_text(encoding="utf-8"))
         if not isinstance(raw, dict) or raw.get("schema_version") != 1:
@@ -41,6 +66,20 @@ class CharacterRepository:
             seen_ids.add(definition.id)
         return tuple(definitions)
 
+    # {
+    #   責務: [
+    #     save: キャラクター定義の一覧を検証し、JSONへ原子的に保存する
+    #   ]
+    #   処理: [
+    #     1: 空でないことと id の重複を確かめる
+    #     2: 各定義を validate で確かめ、保存形式にする
+    #     3: write_text_atomic で保存先を置き換える
+    #   ]
+    #   引数: [
+    #     definitions: 保存するキャラクター定義の一覧
+    #   ]
+    #   戻り値: []
+    # }
     def save(self, definitions: list[CharacterDefinition]) -> None:
         if not definitions:
             raise ValueError("At least one character is required")
@@ -89,6 +128,20 @@ class CharacterRepository:
         self.validate(definition)
         return definition
 
+    # {
+    #   責務: [
+    #     validate: 編集された1件のキャラクター定義が保存できる値か確かめる（書き込みはしない）
+    #   ]
+    #   処理: [
+    #     1: id・表示名が空でなく、画像がプロジェクト内に実在するか確かめる
+    #     2: 始点・表示高さ・性格・向き・吹き出し位置・行動の重みを範囲内か確かめる
+    #     3: carry_style が hands か mouth か確かめる
+    #   ]
+    #   引数: [
+    #     definition: 確かめるキャラクター定義
+    #   ]
+    #   戻り値: []
+    # }
     def validate(self, definition: CharacterDefinition) -> None:
         """Validate one edited definition without writing it."""
         if not definition.id.strip() or not definition.display_name.strip():

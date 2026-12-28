@@ -181,14 +181,14 @@ def report_start_result(
 #     3: 完了したら report_start_result で結果を画面に出す
 #     4: 起動中の再押しは無視し、窓を閉じたら after を取り消して結果を捨てる
 #   ]
-#   フィールド: {
+#   フィールド: [
 #     root: 親ウィンドウ（閉じた時に後片付けする）
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
 #     status: 状態表示の変数
 #     runtime: godot または python
 #     _future: 起動中の結果（起動中でなければNone）
 #     _after_id: 次の完了確認の予約ID（予約がなければNone）
-#   }
+#   ]
 # }
 class PlaytestLauncher:
     # {
