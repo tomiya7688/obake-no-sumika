@@ -84,7 +84,14 @@ def main() -> int:
                 f"診断: error={counts['error']} warning={counts['warning']} info={counts['info']}"
             )
         return 1 if any(item.severity == ERROR for item in diagnostics) else 0
-    manifest = load_project_manifest(args.project)
+    try:
+        manifest = load_project_manifest(args.project)
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        print(
+            f"プロジェクト定義を読み込めませんでした ({args.project}): {exc}",
+            file=sys.stderr,
+        )
+        return 1
     if args.validate:
         print(
             f"OK: {manifest.name} / editors={len(manifest.editors)} "
