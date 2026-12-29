@@ -123,7 +123,13 @@ class GodotRunnerTests(unittest.TestCase):
     def test_selected_project_root_and_game_flags_are_separate(self) -> None:
         parent = Path(self.temp.name) / "folder with spaces"
         parent.mkdir()
-        selected = ProjectCreator().create_project(parent, "別の 住処")
+        selected = ProjectCreator().create_project(parent, "別の 住処", "observation")
+        characters_path = selected.parent / "characters.json"
+        characters_text = characters_path.read_text(encoding="utf-8")
+        characters_path.write_text(
+            characters_text.replace('"first"', '"kadoka"').replace('"second"', '"maru"'),
+            encoding="utf-8",
+        )
         with patch.object(godot_runner, "verify_godot"):
             with patch.object(
                 godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)
@@ -363,6 +369,20 @@ class GodotRunnerTests(unittest.TestCase):
                 with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                     engine_app.parse_args()
                 self.assertEqual(caught.exception.code, 2)
+
+    def test_supports_godot_runtime_accepts_main_project_and_rejects_templates(self) -> None:
+        from engine.manifest_loader import load_project_manifest
+
+        self.assertTrue(godot_runner.supports_godot_runtime(load_project_manifest(MANIFEST)))
+        for template_id in ("observation", "minimal"):
+            with self.subTest(template_id=template_id):
+                project_path = ProjectCreator().create_project(
+                    Path(self.temp.name) / template_id, template_id, template_id
+                )
+                manifest = load_project_manifest(project_path)
+                self.assertFalse(godot_runner.supports_godot_runtime(manifest))
+                with self.assertRaisesRegex(ValueError, "kadoka.*maru"):
+                    godot_runner.prepare_godot_invocation(project_path)
 
 
 if __name__ == "__main__":

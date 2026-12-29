@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import playtest_ui, ui_theme
 from .diagnostics_dialog import show_diagnostics, summary_text
-from .godot_runner import GodotInvocation
+from .godot_runner import GodotInvocation, supports_godot_runtime
 from .manifest_loader import load_project_manifest
 from .playtest import GODOT, PYTHON, PlaytestResult
 from .process_launcher import LaunchedProcess, ProcessLauncher
@@ -99,7 +99,7 @@ class MainWindow:
             anchor="w", pady=(0, 20)
         )
         ttk.Button(frame, text="ゲームを実行", command=self._launch_game).pack(fill="x", pady=4)
-        if self.manifest.project_type == "standard":
+        if supports_godot_runtime(self.manifest):
             self._godot_button = ttk.Button(
                 frame, text="ゲームを実行（Godot）", command=self._launch_godot
             )
