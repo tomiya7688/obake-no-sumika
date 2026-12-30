@@ -15,6 +15,7 @@ from unittest.mock import patch
 import engine_app
 from engine import godot_runner
 from engine.project_creator import ProjectCreator
+from tests.godot_support import create_godot_test_project
 
 # Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
 if sys.platform == "win32":
@@ -123,13 +124,7 @@ class GodotRunnerTests(unittest.TestCase):
     def test_selected_project_root_and_game_flags_are_separate(self) -> None:
         parent = Path(self.temp.name) / "folder with spaces"
         parent.mkdir()
-        selected = ProjectCreator().create_project(parent, "別の 住処", "observation")
-        characters_path = selected.parent / "characters.json"
-        characters_text = characters_path.read_text(encoding="utf-8")
-        characters_path.write_text(
-            characters_text.replace('"first"', '"kadoka"').replace('"second"', '"maru"'),
-            encoding="utf-8",
-        )
+        selected = create_godot_test_project(parent, "別の 住処")
         with patch.object(godot_runner, "verify_godot"):
             with patch.object(
                 godot_runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)
