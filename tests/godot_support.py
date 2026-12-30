@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 from engine.godot_runner import resolve_godot
+from engine.project_creator import ProjectCreator
+
+
+def create_godot_test_project(directory: Path, name: str) -> Path:
+    """Create a separate project whose character IDs pass Godot launch preparation."""
+    manifest = ProjectCreator().create_project(directory, name, "observation")
+    characters_path = manifest.parent / "characters.json"
+    data = json.loads(characters_path.read_text(encoding="utf-8"))
+    for character, character_id in zip(data["characters"], ("kadoka", "maru"), strict=True):
+        character["id"] = character_id
+    characters_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return manifest
 
 
 def find_test_godot() -> Path | None:
