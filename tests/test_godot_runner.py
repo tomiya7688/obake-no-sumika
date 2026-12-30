@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -378,6 +379,31 @@ class GodotRunnerTests(unittest.TestCase):
                 self.assertFalse(godot_runner.supports_godot_runtime(manifest))
                 with self.assertRaisesRegex(ValueError, "kadoka.*maru"):
                     godot_runner.prepare_godot_invocation(project_path)
+
+    def test_character_ids_use_godot_edge_trimming(self) -> None:
+        from engine.manifest_loader import load_project_manifest
+
+        selected = create_godot_test_project(Path(self.temp.name), "別の住処")
+        manifest = load_project_manifest(selected)
+        path = manifest.content["characters"]
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for raw_id, supported in ((" \tkadoka\r\n", True), ("\u00a0kadoka", False)):
+            with self.subTest(raw_id=raw_id):
+                data["characters"][0]["id"] = raw_id
+                path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertEqual(godot_runner.supports_godot_runtime(manifest), supported)
+
+    def test_non_utf8_character_file_is_rejected_before_probe(self) -> None:
+        from engine.manifest_loader import load_project_manifest
+
+        selected = create_godot_test_project(Path(self.temp.name), "別の住処")
+        manifest = load_project_manifest(selected)
+        manifest.content["characters"].write_bytes(b"\xff")
+        self.assertFalse(godot_runner.supports_godot_runtime(manifest))
+        with patch.object(godot_runner, "verify_godot") as verify:
+            with self.assertRaisesRegex(ValueError, "kadoka.*maru"):
+                godot_runner.prepare_godot_invocation(selected)
+            verify.assert_not_called()
 
 
 if __name__ == "__main__":
