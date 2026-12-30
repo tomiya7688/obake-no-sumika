@@ -21,13 +21,15 @@ from .project_manifest import ProjectManifest
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[1] / "godot"
 GODOT_REQUIRED_CHARACTER_IDS = frozenset({"kadoka", "maru"})
+# Godot's String.strip_edges() strips code points through U+0020.
+GODOT_ID_EDGE_CHARACTERS = "".join(map(chr, range(33)))
 
 
 # {
 #   "責務": "現行のGodotランタイムで実行できるプロジェクト構成かどうかを判定する",
 #   "処理": [
 #     "1: project_type が standard か確認する",
-#     "2: characters のJSONを読み、IDが kadoka と maru の2体ちょうどか確認する"
+#     "2: characters のUTF-8 JSONを読み、IDの前後をGodotと同じ方法で整えて kadoka と maru の2体ちょうどか確認する"
 #   ],
 #   "引数": {"manifest": "判定対象のプロジェクト定義"},
 #   "戻り値": {"supported": "Godot版で起動できる構成なら True"}
@@ -41,15 +43,15 @@ def supports_godot_runtime(manifest: ProjectManifest) -> bool:
         return False
     try:
         data = json.loads(characters_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return False
     characters = data.get("characters") if isinstance(data, dict) else None
     if not isinstance(characters, list) or len(characters) != len(GODOT_REQUIRED_CHARACTER_IDS):
         return False
     ids = {
-        entry.get("id")
+        character_id.strip(GODOT_ID_EDGE_CHARACTERS)
         for entry in characters
-        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
+        if isinstance(entry, dict) and isinstance(character_id := entry.get("id"), str)
     }
     return ids == GODOT_REQUIRED_CHARACTER_IDS
 
