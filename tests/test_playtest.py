@@ -36,6 +36,7 @@ from engine.godot_runner import prepare_godot_invocation_async
 from engine.manifest_loader import load_project_manifest
 from engine.playtest import (
     PYTHON,
+    TERMINATE_WAIT_SECONDS,
     PlaytestIdentityError,
     PlaytestResult,
     PlaytestService,
@@ -685,11 +686,21 @@ class MainWindowPlaytestTests(unittest.TestCase):
         """停止ボタンで止めたゲームは、異常終了の画面を出さない。"""
         launches: list[tuple[str, LaunchedProcess]] = []
         window_patch, start_patch = self.start_capturing_launches(launches)
-        with window_patch, start_patch, mock.patch("engine.main_window.messagebox") as box:
+        with (
+            window_patch,
+            start_patch,
+            mock.patch("engine.main_window.messagebox") as box,
+            mock.patch.object(playtest_ui, "messagebox") as stop_box,
+        ):
             self.window._playtest()
             self.assertTrue(wait_until(self.pump_idle))
             self.window._stop_playtest()
-            self.assertTrue(wait_until(self.stop_idle))
+            # 通常終了と強制終了の各待機に、OSの停止コマンドとTkの通知分を加える。
+            self.assertTrue(
+                wait_until(self.stop_idle, timeout=2 * TERMINATE_WAIT_SECONDS + 10),
+                "停止完了の通知がテストの待機時間内に届きませんでした",
+            )
+            stop_box.showerror.assert_not_called()
             label, launched = launches[0]
             launched.process.wait(timeout=30)
             self.window._poll_launch(label, launched, announced=False)
