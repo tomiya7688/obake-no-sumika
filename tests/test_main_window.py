@@ -230,6 +230,21 @@ class GodotLaunchTests(TkSupport):
         finally:
             root.destroy()
 
+    def test_template_project_hides_the_godot_button(self):
+        from engine.project_creator import ProjectCreator
+
+        root = self.make_root()
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                project_path = ProjectCreator().create_project(
+                    Path(temp_dir), "template_obs", "observation"
+                )
+                manifest = load_project_manifest(project_path)
+                window = MainWindow(root, manifest, FakeGodotLauncher(manifest, Future()))
+                self.assertIsNone(window._godot_button)
+        finally:
+            root.destroy()
+
     def test_game_starts_only_after_preparation_finishes(self):
         root = self.make_root()
         try:

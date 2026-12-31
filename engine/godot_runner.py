@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import gc
+import json
 import os
 import re
 import shutil
@@ -19,6 +20,40 @@ from .manifest_loader import load_project_manifest
 from .project_manifest import ProjectManifest
 
 RUNTIME_ROOT = Path(__file__).resolve().parents[1] / "godot"
+GODOT_REQUIRED_CHARACTER_IDS = frozenset({"kadoka", "maru"})
+# Godot's String.strip_edges() strips code points through U+0020.
+GODOT_ID_EDGE_CHARACTERS = "".join(map(chr, range(33)))
+
+
+# {
+#   "責務": "現行のGodotランタイムで実行できるプロジェクト構成かどうかを判定する",
+#   "処理": [
+#     "1: project_type が standard か確認する",
+#     "2: characters のUTF-8 JSONを読み、IDの前後をGodotと同じ方法で整えて kadoka と maru の2体ちょうどか確認する"
+#   ],
+#   "引数": {"manifest": "判定対象のプロジェクト定義"},
+#   "戻り値": {"supported": "Godot版で起動できる構成なら True"}
+# }
+def supports_godot_runtime(manifest: ProjectManifest) -> bool:
+    """Return True when the current Godot runtime supports the project data."""
+    if manifest.project_type != "standard":
+        return False
+    characters_path = manifest.content.get("characters")
+    if characters_path is None or not characters_path.is_file():
+        return False
+    try:
+        data = json.loads(characters_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    characters = data.get("characters") if isinstance(data, dict) else None
+    if not isinstance(characters, list) or len(characters) != len(GODOT_REQUIRED_CHARACTER_IDS):
+        return False
+    ids = {
+        character_id.strip(GODOT_ID_EDGE_CHARACTERS)
+        for entry in characters
+        if isinstance(entry, dict) and isinstance(character_id := entry.get("id"), str)
+    }
+    return ids == GODOT_REQUIRED_CHARACTER_IDS
 
 
 # {
@@ -150,6 +185,10 @@ def prepare_godot_invocation(
     manifest = load_project_manifest(project_path)
     if manifest.project_type != "standard":
         raise ValueError("Godot playtests currently support standard projects only")
+    if not supports_godot_runtime(manifest):
+        raise ValueError(
+            "Godot版は現在、キャラクターIDが kadoka と maru の2体のプロジェクトのみ対応しています"
+        )
     if expected_manifest is not None and expected_manifest != manifest:
         raise ValueError("Selected project differs from engine_project.json; reload the project")
     if test_frames is not None and (type(test_frames) is not int or test_frames <= 0):

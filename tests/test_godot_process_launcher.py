@@ -15,7 +15,7 @@ if __name__ == "__main__" and not __package__:
 from engine import godot_runner
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
-from engine.project_creator import ProjectCreator
+from tests.godot_support import create_godot_test_project
 
 # Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
 if sys.platform == "win32":
@@ -29,7 +29,7 @@ class GodotProcessLauncherTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="Godot launcher 日本語 ")
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        self.manifest_path = ProjectCreator().create_project(self.root, "別の 住処")
+        self.manifest_path = create_godot_test_project(self.root, "別の 住処")
         self.manifest = load_project_manifest(self.manifest_path)
         self.launcher = ProcessLauncher(self.manifest)
         self.executable = self.root / "Godot with spaces.exe"

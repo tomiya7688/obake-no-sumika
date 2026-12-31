@@ -26,7 +26,8 @@ import tkinter as tk
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
-from tests.godot_support import find_test_godot
+from engine.project_creator import ProjectCreator
+from tests.godot_support import create_godot_test_project, find_test_godot
 
 GODOT = find_test_godot()
 
@@ -97,14 +98,20 @@ class MainWindowRealGodotTests(unittest.TestCase):
         self.assertIn("GODOT_SMOKE_OK frames=120 ghosts=2", output)
         self.assertNotIn("SCRIPT ERROR", output)
 
-    def test_a_project_godot_cannot_run_is_reported_in_the_window(self) -> None:
-        # Godotは2体のキャラクターの通常版だけを実行できる。汎用の雛形（player 1体）は、
-        # 起動はするが、Godotが拒否して異常終了する。画面は成功にせず、終了コードとログを見せる
-        with tempfile.TemporaryDirectory(prefix="Godotが動かせない住処 ") as directory:
-            from engine.project_creator import ProjectCreator
-
+    def test_unsupported_template_has_no_godot_button(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="Godot非対応の住処 ") as directory:
             manifest_path = ProjectCreator().create_project(Path(directory), "雛形", "minimal")
             manifest = load_project_manifest(manifest_path)
+            launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
+            window = MainWindow(self.root, manifest, launcher)
+            self.assertIsNone(window._godot_button)
+
+    def test_a_project_godot_cannot_run_is_reported_in_the_window(self) -> None:
+        # 起動準備を通る構成で、Godotが部屋データを読み込んだときのエラーを確認する。
+        with tempfile.TemporaryDirectory(prefix="Godotが動かせない住処 ") as directory:
+            manifest_path = create_godot_test_project(Path(directory), "雛形")
+            manifest = load_project_manifest(manifest_path)
+            manifest.content["room"].write_text("{", encoding="utf-8")
             launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
             window = MainWindow(self.root, manifest, launcher)
             with patch("engine.main_window.messagebox.showerror") as error:
@@ -112,7 +119,7 @@ class MainWindowRealGodotTests(unittest.TestCase):
                 self.wait_for(lambda: error.called, seconds=60)
             self.assertIn("異常終了しました（終了コード: 1）", window.status.get())
             # ダイアログに、Godotの実際のエラーと、ログの場所が出る
-            self.assertIn("requires two characters", error.call_args.args[1])
+            self.assertRegex(error.call_args.args[1], r"Invalid JSON: .*room\.json")
             self.assertIn("ログ:", error.call_args.args[1])
             logs = list(Path(self.logs.name).glob("godot-*.log"))
             self.assertEqual(len(logs), 1)
