@@ -17,7 +17,7 @@ if __name__ == "__main__" and not __package__:
 from engine import godot_runner
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
-from engine.project_creator import ProjectCreator
+from tests.godot_support import create_godot_test_project
 
 
 class GodotPreparationTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class GodotPreparationTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="Godot preparation 日本語 ")
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        self.manifest_path = ProjectCreator().create_project(self.root, "待ち時間の住処")
+        self.manifest_path = create_godot_test_project(self.root, "待ち時間の住処")
         self.manifest = load_project_manifest(self.manifest_path)
         self.launcher = ProcessLauncher(self.manifest)
         self.executable = self.root / "Godot with spaces.exe"
@@ -170,19 +170,27 @@ class GodotPreparationTests(unittest.TestCase):
             self.assertEqual(first.result(timeout=5), self.invocation())
 
     def test_shared_validation_errors_do_not_create_launch_logs(self):
-        cases: list[tuple[ProcessLauncher, dict[str, Any]]] = [
-            (self.launcher, {"headless": True}),
-            (ProcessLauncher(replace(self.manifest, name="different")), {}),
-            (ProcessLauncher(replace(self.manifest, project_type="special")), {}),
+        cases: list[tuple[ProcessLauncher, dict[str, Any], str]] = [
+            (self.launcher, {"headless": True}, "--headless requires --test-frames"),
+            (
+                ProcessLauncher(replace(self.manifest, name="different")),
+                {},
+                "Selected project differs",
+            ),
+            (
+                ProcessLauncher(replace(self.manifest, project_type="special")),
+                {},
+                "Selected project differs",
+            ),
         ]
-        for launcher, options in cases:
+        for launcher, options, expected_error in cases:
             with (
                 self.subTest(options=options, manifest=launcher.manifest.name),
                 patch.object(godot_runner, "verify_godot") as verify,
                 patch("engine.process_launcher.subprocess.Popen") as popen,
             ):
                 future = launcher.prepare_godot_async(executable=self.executable, **options)
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, expected_error):
                     future.result(timeout=5)
                 verify.assert_not_called()
                 popen.assert_not_called()
