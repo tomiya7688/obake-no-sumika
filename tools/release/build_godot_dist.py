@@ -143,6 +143,21 @@ def build_godot_dist(
     return destination
 
 
+# {
+#   責務: [
+#     main: コマンドラインから Godot版の配布 zip を作る
+#   ]
+#   処理: [
+#     1: 引数を読む（--platform の省略時は linux）
+#     2: zip を作り、SHA256 とファイル名を表示する。失敗は理由を表示する
+#   ]
+#   引数: [
+#     argv: コマンドライン引数（省略時は実行時の引数）
+#   ]
+#   戻り値: [
+#     code: 成功は0、失敗は1
+#   ]
+# }
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", type=Path, required=True, help="Godot 4 の実行ファイル")

@@ -68,6 +68,12 @@ class GodotDistRuleTests(unittest.TestCase):
             self.assertEqual(manifest[key], source[key])
         self.assertNotEqual(source["entrypoint"], manifest["entrypoint"])  # 元は変えない
 
+    # {
+    #   "責務": {"test_manifest_lists_only_shared_data_and_no_python": "配布する一覧と書き出し設定を検査する"},
+    #   "処理": ["Linux と Windows が同じ共有データだけを入れ、Python を含まないことを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_manifest_lists_only_shared_data_and_no_python(self) -> None:
         manifest = load_manifest(DEFAULT_MANIFEST)
         spec = manifest["godot_linux"]
@@ -81,6 +87,12 @@ class GodotDistRuleTests(unittest.TestCase):
         self.assertEqual(windows["preset"], "Windows Desktop")
         self.assertEqual(windows["executable"], "ObakeNoSumika.exe")
 
+    # {
+    #   "責務": {"test_unknown_platform_is_rejected": "未対応の書き出し先を拒否することを検査する"},
+    #   "処理": ["macos を指定して ReleaseBuildError になることを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_unknown_platform_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ReleaseBuildError):
@@ -88,6 +100,12 @@ class GodotDistRuleTests(unittest.TestCase):
                     ROOT, DEFAULT_MANIFEST, Path("godot"), Path(directory), "macos"
                 )
 
+    # {
+    #   "責務": {"test_windows_preset_metadata_matches_version_and_signature": "Windows の書き出し設定を検査する"},
+    #   "処理": ["版が VERSION と一致し、製品名・作者・未署名・アイコンの指定があることを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_windows_preset_metadata_matches_version_and_signature(self) -> None:
         preset = (ROOT / "godot" / "export_presets.cfg").read_text(encoding="utf-8")
         windows = preset[preset.index('name="Windows Desktop"') :]
@@ -109,6 +127,12 @@ class GodotDistRuleTests(unittest.TestCase):
         project = (ROOT / "godot" / "project.godot").read_text(encoding="utf-8")
         self.assertIn('config/name="おばけの住処"\n', project)
 
+    # {
+    #   "責務": {"test_workflow_runs_for_every_shipped_file": "CI の起動条件と権限を検査する"},
+    #   "処理": ["配布に入るファイルが paths にあり、権限が読み取りだけで action が SHA 固定であることを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_workflow_runs_for_every_shipped_file(self) -> None:
         workflow = (ROOT / ".github/workflows/godot-dist.yml").read_text(encoding="utf-8")
         block = workflow[workflow.index("    paths:") : workflow.index("permissions:")]
@@ -189,10 +213,20 @@ class GodotDistBuildTests(unittest.TestCase):
             self.assertNotIn("SCRIPT ERROR", output)
 
 
+# {
+#   "責務": {"GodotWindowsDistBuildTests": "Windows 版の実際の書き出しを検査する"},
+#   "フィールド": {}
+# }
 @unittest.skipUnless(
     has_export_templates("windows"), "Godot or its Windows export templates unavailable"
 )
 class GodotWindowsDistBuildTests(unittest.TestCase):
+    # {
+    #   "責務": {"test_windows_zip_is_reproducible_and_has_the_executable_and_pack": "Windows 版の zip を実際に作って検査する"},
+    #   "処理": ["2回作って一致することと、EXE・pck・README・VERSION があり Python が無いことを確認する"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def test_windows_zip_is_reproducible_and_has_the_executable_and_pack(self) -> None:
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
             one, two = (

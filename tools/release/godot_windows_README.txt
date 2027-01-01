@@ -17,7 +17,7 @@ Windows の警告について:
   入手元が分からないファイルは実行しないでください。
 
 確認:
-  zip に添えた SHA256SUMS の値と、次のコマンドの結果を比べられます。
+  zip に添えた SHA256SUMS-windows の値と、次のコマンドの結果を比べられます。
   certutil -hashfile <zip> SHA256
 
 作者: Tomiya
