@@ -63,6 +63,7 @@ var watched_bath: int = 0 # 最後に眺めた相手の水浴びの番号
 const STARTLE_FIRST_SECONDS := 30.0 # 起動してから最初に驚かせるまでの秒数(乱数は使わない)
 const STARTLE_COOLDOWN_SECONDS := 90.0 # 1回驚かし始めてから、2匹とも次を始められない秒数
 const STARTLE_STILL_SECONDS := 4.0 # ポインターがこの秒数ほぼ動かないと「にんげんが油断している」とみなす
+const STARTLE_REROLL_SECONDS := 30.0 # 静止が続く時に、抽選し直すまでの秒数
 const STARTLE_STILL_TOLERANCE := 6.0 # 静止とみなすポインターのぶれ(px)
 const STARTLE_ABORT_DISTANCE := 40.0 # 近づく途中とためで、ポインターがこれ以上動いたらやめる(px)
 const STARTLE_RANGE := 320.0 # 近づき始める最大の距離(px)
@@ -82,7 +83,7 @@ var pointer_pressed: bool = false # マウスのボタンを押しているか
 var pointer_point := Vector2.ZERO # ポインターの位置(部屋の座標)
 var pointer_anchor := Vector2.ZERO # 静止を測る基準の位置
 var pointer_still: float = 0.0 # ポインターがほぼ動いていない秒数
-var startle_rolled: bool = false # 今の静止で、驚かすかの抽選を済ませたか
+var startle_reroll: float = 0.0 # 静止が続いている時、次に抽選できるまでの残り秒数
 var startle_cooldown: float = STARTLE_FIRST_SECONDS
 var startle_phase: String = "" # ""、approach、charge、boo、end
 var startle_elapsed: float = 0.0
@@ -404,7 +405,7 @@ func rest_after_bath() -> void:
 
 
 # {"責務": "ポインター(にんげん)の状態を受け取る",
-#  "処理": "いるか・押しているか・位置を保存する。いない、押した、大きくぶれた時は静止の秒数を0に戻し、次の抽選を許す。秒数を進めるのはstep",
+#  "処理": "いるか・押しているか・位置を保存する。いない、押した、大きくぶれた時は静止の秒数を0に戻し、4秒静止すればすぐ抽選できるようにする。秒数を進めるのはstep",
 #  "引数": {"present": "部屋の中にいるか", "point": "部屋の座標", "pressed": "マウスのボタンを押しているか"}, "戻り値": []}
 func set_pointer(present: bool, point: Vector2, pressed: bool) -> void:
 	pointer_present = present
@@ -413,7 +414,7 @@ func set_pointer(present: bool, point: Vector2, pressed: bool) -> void:
 	if not present or pressed or point.distance_to(pointer_anchor) > STARTLE_STILL_TOLERANCE:
 		pointer_anchor = point
 		pointer_still = 0.0
-		startle_rolled = false
+		startle_reroll = 0.0
 
 
 # {"責務": "驚かしの途中かを返す",
@@ -424,10 +425,10 @@ func is_startling() -> bool:
 
 
 # {"責務": "条件がそろえば驚かしを始める",
-#  "処理": "手が空いていてポインターが静止している時だけ、1回の静止につき1回、startleの重み(%、未指定は0)で抽選する。当たれば2匹とも待ち時間に入る。条件がそろわない間は乱数を使わない",
+#  "処理": "手が空いていてポインターが静止している時だけ、静止中は30秒に1回まで、startleの重み(%、未指定は0)で抽選する。当たれば2匹とも待ち時間に入る。条件がそろわない間は乱数を使わない",
 #  "引数": {}, "戻り値": ["始めたら真"]}
 func try_startle() -> bool:
-	if startle_cooldown > 0 or startle_rolled or not pointer_present or pointer_pressed or light_on or pointer_still < STARTLE_STILL_SECONDS:
+	if startle_cooldown > 0 or startle_reroll > 0 or not pointer_present or pointer_pressed or light_on or pointer_still < STARTLE_STILL_SECONDS:
 		return false
 	var chance := float(weights.get("startle", 0))
 	if chance <= 0 or conversation_controlled or talk_request or target != null or afterglow > 0 or turning:
@@ -441,7 +442,7 @@ func try_startle() -> bool:
 	var goal := clamp_position(pointer_point + Vector2(side * (half_size.x + STARTLE_GAP), 0))
 	if goal.distance_to(pointer_point) > STARTLE_REACH or position.distance_to(goal) > STARTLE_RANGE:
 		return false
-	startle_rolled = true
+	startle_reroll = STARTLE_REROLL_SECONDS
 	if rng.randf() * 100.0 >= chance:
 		return false
 	# せっかちなほど、近づき過ぎたり、ためずに飛び出したりする。
@@ -592,6 +593,7 @@ func step(delta: float) -> void:
 	afterglow = maxf(0, afterglow - delta)
 	bath_cooldown = maxf(0, bath_cooldown - delta)
 	startle_cooldown = maxf(0, startle_cooldown - delta)
+	startle_reroll = maxf(0, startle_reroll - delta)
 	if pointer_present and not pointer_pressed:
 		pointer_still += delta
 	update_light_state()

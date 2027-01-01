@@ -22,7 +22,7 @@
         "seek_talk": 2,
         "water_stop": 3,
         "flee": 100,
-        "startle": 25
+        "startle": 15
       },
       "carry_style": "hands"
     },
@@ -47,7 +47,7 @@
         "seek_talk": 3,
         "water_stop": 2,
         "flee": 60,
-        "startle": 60
+        "startle": 20
       },
       "carry_style": "mouth"
     }

@@ -99,15 +99,47 @@ func test_without_pointer_nothing_changes() -> void:
 	check(pair[0].position == pair[1].position and pair[0].rng.state == pair[1].rng.state, "Startle weight alone changes nothing")
 
 
-# {"責務": "抽選が1回の静止につき1回であることを確かめる", "処理": "ごく小さい重みで長く静止させ、乱数の状態が2回目以降変わらないことを調べる",
+# {"責務": "静止中の抽選は30秒に1回で、動かすとやり直せることを確かめる", "処理": "ごく小さい重みで静止させ、乱数の状態が30秒までは変わらず、30秒後と動かした後に変わることを調べる",
 #  "引数": {}, "戻り値": []}
-func test_one_roll_per_still() -> void:
+func test_reroll_interval() -> void:
 	var ghost := make_ghost("kadoka", 0.92, 0.000001)
+	ghost.action = "stop"
+	ghost.velocity = Vector2.ZERO
 	ghost.action_timer = 1000.0
 	run(ghost, GhostModel.STARTLE_STILL_SECONDS + 0.2)
 	var state := ghost.rng.state
-	run(ghost, 10.0)
-	check(ghost.startle_rolled and ghost.rng.state == state, "Rolls only once while the pointer stays still")
+	run(ghost, GhostModel.STARTLE_REROLL_SECONDS - 1.0)
+	check(ghost.rng.state == state, "No second roll before the interval")
+	run(ghost, 2.0)
+	check(ghost.rng.state != state, "Rolls again while the pointer stays still")
+	state = ghost.rng.state
+	run(ghost, GhostModel.STARTLE_STILL_SECONDS + 0.2, POINT + Vector2(0, 20))
+	check(ghost.rng.state != state, "Moving the pointer allows a roll after four still seconds")
+
+
+# {"責務": "静止したまま眺めても驚かしが繰り返すことを確かめる", "処理": "同梱データと同じ重みの2匹を10分静止させ、回数・間隔・役を調べる",
+#  "引数": {}, "戻り値": []}
+func test_repeats_while_watching() -> void:
+	var ghosts := [make_ghost("kadoka", 0.92, 15), make_ghost("maru", 1.08, 20)]
+	var controller := ConversationController.new(ghosts, [], 145.0)
+	var starts: Array[float] = []
+	var actors := {}
+	var was := [false, false]
+	for frame in 600 * 60:
+		for index in 2:
+			var ghost: GhostModel = ghosts[index]
+			ghost.set_pointer(true, POINT, false)
+			ghost.step(FRAME)
+			if ghost.is_startling() and not was[index]:
+				starts.append(frame * FRAME)
+				actors[ghost.id] = true
+			was[index] = ghost.is_startling()
+	check(controller.phase == "idle" and starts.size() >= 2, "Startles repeatedly while the pointer rests (%d)" % starts.size())
+	var gap := INF
+	for index in range(1, starts.size()):
+		gap = minf(gap, starts[index] - starts[index - 1])
+	check(gap >= GhostModel.STARTLE_COOLDOWN_SECONDS - 0.1, "At least the cooldown apart (%.1f)" % gap)
+	check(actors.size() == 2, "Both ghosts take the role")
 
 
 # {"責務": "流れと台詞と2匹の差を確かめる", "処理": "最後まで進めて段階の順・台詞・止まる位置・待ち時間・ための長さを調べる",
@@ -240,7 +272,8 @@ func test_main_wiring() -> void:
 func run_tests() -> void:
 	test_conditions()
 	test_without_pointer_nothing_changes()
-	test_one_roll_per_still()
+	test_reroll_interval()
+	test_repeats_while_watching()
 	test_flow()
 	test_look()
 	test_interrupts()
