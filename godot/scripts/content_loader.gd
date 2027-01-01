@@ -124,6 +124,9 @@ func validate_placements(value: Variant, room_width: float = 960.0, room_height:
 	return true
 
 
+# {"責務": "プロジェクトの共有JSONとPNGを読んで検証する",
+#  "処理": "定義・部屋・キャラクター・配置・イベント・会話を順に読み、不正なら error を入れて中断する。会話は読み直し用に相対パスと内容のハッシュも返す",
+#  "引数": {"project_root": "engine_project.json のあるフォルダー"}, "戻り値": ["読込結果。失敗なら空"]}
 func load_project(project_root: String) -> Dictionary:
 	error = ""
 	root = ""
@@ -196,6 +199,9 @@ func load_project(project_root: String) -> Dictionary:
 		if image == null:
 			return {}
 		object_data.append({"definition": definition, "image": image})
+	# 読み直しの基準。読込より先に取るので、間に書き換わった分は次の監視で読み直される。
+	var conversations_path := path_for(content.get("conversations"))
+	var conversations_sha256 := "" if conversations_path.is_empty() else FileAccess.get_file_as_string(conversations_path).sha256_text()
 	var raw_deck: Variant = read_json_value(content.get("conversations"))
 	var raw_events := read_json(content.get("events"))
 	if not error.is_empty():
@@ -206,4 +212,4 @@ func load_project(project_root: String) -> Dictionary:
 	var deck := ConversationDeck.parse(raw_deck, catalog.events)
 	if not deck.error.is_empty():
 		return fail(deck.error)
-	return {"room": room, "characters": ghost_data, "objects": object_data, "conversations": deck.cards, "events": catalog.events, "skipped_conversations": deck.skipped}
+	return {"room": room, "characters": ghost_data, "objects": object_data, "conversations": deck.cards, "events": catalog.events, "skipped_conversations": deck.skipped, "conversations_path": content.get("conversations"), "conversations_sha256": conversations_sha256}

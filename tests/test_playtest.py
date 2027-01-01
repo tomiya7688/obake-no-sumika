@@ -32,7 +32,7 @@ if HAS_TK:
     import conversation_editor
     from engine import playtest_ui
     from engine.main_window import MainWindow
-from engine.godot_runner import prepare_godot_invocation_async
+from engine.godot_runner import GodotInvocation, prepare_godot_invocation_async
 from engine.launch_monitor import LaunchOrigin
 from engine.manifest_loader import load_project_manifest
 from engine.playtest import (
@@ -209,6 +209,32 @@ class PlaytestServiceTests(unittest.TestCase):
         godot.assert_called_once()
         python.assert_not_called()
         self.assertFalse(self.service.state_path.exists())
+
+    # {
+    #   "責務": "プレイテストの起動にだけ --watch-content が付くことを確かめる",
+    #   "処理": "起動準備と起動を差し替え、プレイテスト・自動実行の指定・通常の起動の引数を比べる",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_only_an_interactive_godot_playtest_watches_the_content(self) -> None:
+        manifest = load_project_manifest(self.manifest)
+        invocation = GodotInvocation(("godot", "--", "--content-root", "x"), manifest)
+        launched = mock.Mock(process=mock.Mock(pid=2147480000))
+        with (
+            mock.patch("engine.process_launcher.prepare_godot_invocation", return_value=invocation),
+            mock.patch.object(
+                ProcessLauncher, "launch_prepared_godot", return_value=launched
+            ) as launch,
+        ):
+            self.assertEqual(self.service.start("godot").status, "started")
+            self.assertEqual(
+                launch.call_args.args[0].command, (*invocation.command, "--watch-content")
+            )
+            for options in ({"test_frames": 10}, {"headless": True, "test_frames": 10}):
+                PlaytestService(self.manifest, options).start("godot")
+                self.assertEqual(launch.call_args.args[0].command, invocation.command)
+            ProcessLauncher(manifest).launch_godot()
+            self.assertEqual(launch.call_args.args[0].command, invocation.command)
 
     def test_unknown_runtime_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

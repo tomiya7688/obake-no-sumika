@@ -5,7 +5,12 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
+
+# 置き換えを断られた時の再試行。読み手がファイルを閉じるまでの短い間だけ待つ
+REPLACE_RETRY_SECONDS = 0.5
+REPLACE_RETRY_INTERVAL_SECONDS = 0.02
 
 
 # {
@@ -15,7 +20,8 @@ from pathlib import Path
 #   処理: [
 #     1: 保存先と同じフォルダーに、名前の重ならない一時ファイルを作る
 #     2: 一時ファイルへ text を書く（改行・エンコードは Path.write_text と同じ）
-#     3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える
+#     3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える。
+#        PermissionError（Windowsで別の処理が開いている時など）だけは20ms間隔で最大0.5秒再試行する
 #     4: 途中で失敗したら一時ファイルを消して例外をそのまま送出する
 #   ]
 #   引数: [
@@ -28,7 +34,8 @@ from pathlib import Path
 #     保存先を差し替える。一時ファイルを1つ作り、成功・失敗のどちらでも残さない
 #   ]
 #   エラー: [
-#     OSError などの書き込み・置き換えの失敗は、そのまま送出する
+#     OSError などの書き込み・置き換えの失敗は、そのまま送出する。
+#     PermissionError は再試行の時間内に成功しなければ送出し、元のファイルは残る
 #   ]
 # }
 def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
@@ -41,7 +48,33 @@ def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
             handle.write(text)
         if path.exists():
             os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
-        os.replace(temporary, path)
+        _replace_with_retry(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+# {
+#   責務: [
+#     _replace_with_retry: 保存先が一時的に開かれていても置き換えられるようにする
+#   ]
+#   処理: [
+#     1: os.replace を試し、PermissionError なら短く待って再試行する
+#     2: 期限を過ぎたら最後の PermissionError を送出する。他の例外は再試行しない
+#   ]
+#   引数: [
+#     source: 差し替えに使う一時ファイル
+#     target: 保存先のファイル
+#   ]
+#   戻り値: []
+# }
+def _replace_with_retry(source: Path, target: Path) -> None:
+    deadline = time.monotonic() + REPLACE_RETRY_SECONDS
+    while True:
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(REPLACE_RETRY_INTERVAL_SECONDS)

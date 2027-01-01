@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -36,11 +38,63 @@ class WriteTextAtomicTests(unittest.TestCase):
 
     def test_a_failed_replace_keeps_the_old_file_and_removes_the_temporary(self) -> None:
         self.target.write_text("old\n", encoding="utf-8")
-        with mock.patch.object(os, "replace", side_effect=OSError("置き換えできません")):
+        with mock.patch.object(os, "replace", side_effect=OSError("置き換えできません")) as replace:
             with self.assertRaises(OSError):
                 write_text_atomic(self.target, "new\n")
+        # PermissionError 以外は再試行しない
+        self.assertEqual(replace.call_count, 1)
         self.assertEqual(self.target.read_text(encoding="utf-8"), "old\n")
         self.assertEqual([path.name for path in self.folder.iterdir()], ["data.json"])
+
+    # {"責務": "一時的な拒否の後に保存できることを確かめる",
+    #  "処理": "os.replace を2回 PermissionError にしてから本物を呼ぶ", "引数": {}, "戻り値": []}
+    def test_a_temporarily_denied_replace_is_retried(self) -> None:
+        self.target.write_text("old\n", encoding="utf-8")
+        real = os.replace
+        attempts: list[int] = []
+
+        def flaky(source: Path, target: Path) -> None:
+            attempts.append(1)
+            if len(attempts) <= 2:
+                raise PermissionError("使用中です")
+            real(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=flaky):
+            write_text_atomic(self.target, "new\n")
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "new\n")
+        self.assertEqual([path.name for path in self.folder.iterdir()], ["data.json"])
+
+    # {"責務": "拒否が続けば失敗し、元のファイルが残ることを確かめる",
+    #  "処理": "os.replace を常に PermissionError にする", "引数": {}, "戻り値": []}
+    def test_a_permanently_denied_replace_gives_up_and_keeps_the_old_file(self) -> None:
+        self.target.write_text("old\n", encoding="utf-8")
+        with mock.patch.object(os, "replace", side_effect=PermissionError("使用中です")) as replace:
+            with self.assertRaises(PermissionError):
+                write_text_atomic(self.target, "new\n")
+        self.assertGreater(replace.call_count, 1)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "old\n")
+        self.assertEqual([path.name for path in self.folder.iterdir()], ["data.json"])
+
+    # {"責務": "Windowsで読み手が短時間開いていても保存できることを確かめる",
+    #  "処理": "別スレッドで保存先を0.1秒開き、開いた後に保存する", "引数": {}, "戻り値": []}
+    @unittest.skipUnless(sys.platform == "win32", "開いたファイルの置き換えを拒むのはWindowsだけ")
+    def test_a_file_held_open_briefly_is_still_saved(self) -> None:
+        self.target.write_text("old\n", encoding="utf-8")
+        opened = threading.Event()
+
+        def hold() -> None:
+            with self.target.open(encoding="utf-8"):
+                opened.set()
+                time.sleep(0.1)
+
+        reader = threading.Thread(target=hold)
+        reader.start()
+        self.addCleanup(reader.join)
+        self.assertTrue(opened.wait(timeout=5))
+        write_text_atomic(self.target, "new\n")
+        reader.join()
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "new\n")
 
 
 if __name__ == "__main__":
