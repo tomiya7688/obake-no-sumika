@@ -160,6 +160,31 @@ class EngineManifestTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             manifest.editor("missing")
 
+    def test_main_reports_broken_project_manifest_without_traceback(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            broken = Path(temp_dir) / "engine_project.json"
+            broken.write_text("{broken json", encoding="utf-8")
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", ["engine_app.py", "--project", str(broken)]):
+                with patch("sys.stderr", stderr):
+                    code = engine_app.main()
+            self.assertEqual(code, 1)
+            message = stderr.getvalue()
+            self.assertIn(str(broken), message)
+            self.assertNotIn("Traceback", message)
+
+    def test_main_reports_missing_project_manifest_without_traceback(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing = Path(temp_dir) / "missing.json"
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", ["engine_app.py", "--project", str(missing)]):
+                with patch("sys.stderr", stderr):
+                    code = engine_app.main()
+            self.assertEqual(code, 1)
+            message = stderr.getvalue()
+            self.assertIn(str(missing), message)
+            self.assertNotIn("Traceback", message)
+
 
 if __name__ == "__main__":
     unittest.main()
