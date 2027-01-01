@@ -1,7 +1,7 @@
 extends RefCounted
 ## Simulation only: no scene, texture, window, file writes, or shared RNG.
 
-const ACTIONS := ["stop", "forward", "turn", "loop", "dash", "water_stop", "seek_talk"]
+const ACTIONS := ["stop", "forward", "turn", "loop", "dash", "water_stop", "seek_talk", "bath"]
 var id: String
 var display_name: String
 var native_facing: int
@@ -47,6 +47,19 @@ var fleeing: bool = false # 光から逃げている最中か
 var flee_elapsed: float = 0.0 # 逃走を始めてからの秒数
 var flee_velocity := Vector2.ZERO # 逃走の速度。壁に当たると成分を反転する
 var afterglow: float = 0.0 # 逃走後に浮いて待つ残りの秒数
+const BATH_FIRST_SECONDS := 60.0 # 起動してから最初に水浴びできるまでの秒数(乱数は使わない)
+const BATH_COOLDOWN_SECONDS := 240.0 # 一度水浴びに向かってから次に向かえるまでの秒数(「1日1回」の代わり)
+const BATH_SECONDS := 6.0 # 水浴びの基準の秒数。personalityの2乗で割る
+const WATCH_SECONDS := 3.0 # 相手の水浴びを眺める基準の秒数。personalityの2乗で割る
+const BATH_DIP := 6.0 # 水浴び中に体が沈む深さ(px)
+var bath_point: Variant = null # 水場の置物に浴びに行く位置。置物が無ければnull
+var bath_cooldown: float = BATH_FIRST_SECONDS
+var bathing: bool = false # 水場で浴びている最中か
+var bath_elapsed: float = 0.0
+var bath_count: int = 0 # 浴び始めた回数。相手が同じ水浴びを2回眺めないために使う
+var watching: bool = false # 相手の水浴びを眺めているか
+var watch_elapsed: float = 0.0
+var watched_bath: int = 0 # 最後に眺めた相手の水浴びの番号
 var target: Variant = null
 var navigation_action: String = "click_move"
 var navigation_speed: float = 75
@@ -135,16 +148,21 @@ func begin_loop() -> bool:
 	return true
 
 
+# {"責務": "次の通常行動を重み付きで選んで始める",
+#  "処理": "今選べる行動だけを重みで抽選する。bath は水場の置物があり、待ち時間が明け、相手が会話中でも水浴び中でもない時だけ候補にする",
+#  "引数": [], "戻り値": []}
 func choose_action() -> void:
 	var other: Variant = partner.get_ref() if partner != null else null
 	var available: Array[String] = []
 	var chances: Array[float] = []
 	var total := 0.0
-	var defaults := {"stop": 2.0 if personality < 1 else 1.0, "forward": 4.0, "turn": 1.0, "loop": 1.0, "dash": 2.0 if personality < 1 else 3.0, "water_stop": 2.0, "seek_talk": 2.0}
+	var defaults := {"stop": 2.0 if personality < 1 else 1.0, "forward": 4.0, "turn": 1.0, "loop": 1.0, "dash": 2.0 if personality < 1 else 3.0, "water_stop": 2.0, "seek_talk": 2.0, "bath": 2.0}
 	for candidate in ACTIONS:
 		if candidate == "water_stop" and not water.has_point(position):
 			continue
-		if candidate == "seek_talk" and (not conversation_available or other == null or talk_cooldown > 0 or other.talk_cooldown > 0 or other.conversation_controlled or other.target != null):
+		if candidate == "seek_talk" and (not conversation_available or other == null or talk_cooldown > 0 or other.talk_cooldown > 0 or other.conversation_controlled or other.target != null or other.is_bathing()):
+			continue
+		if candidate == "bath" and (bath_point == null or bath_cooldown > 0 or (other != null and (other.conversation_controlled or other.is_bathing()))):
 			continue
 		var weight := float(weights.get(candidate, defaults[candidate]))
 		if weight > 0:
@@ -167,6 +185,11 @@ func choose_action() -> void:
 		if begin_loop():
 			return
 		selected = "forward"
+	if selected == "bath":
+		bath_cooldown = BATH_COOLDOWN_SECONDS
+		go_to(bath_point, "bath_move", 52)
+		action = "bath_move"
+		return
 	action = selected
 	if action == "seek_talk":
 		talk_request = true
@@ -210,9 +233,11 @@ func react_to_light() -> void:
 
 
 # {"責務": "光の中心から離れる向きへ逃走を始める",
-#  "処理": "進行中の行動・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
+#  "処理": "進行中の行動・水浴び・眺め・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
 #  "引数": [], "戻り値": []}
 func start_flee() -> void:
+	bathing = false
+	watching = false
 	var away := position - light_center
 	if away.length_squared() < 0.0001:
 		away = Vector2(facing, 0)
@@ -273,6 +298,84 @@ func update_light_state() -> void:
 		light_inside = false
 
 
+# {"責務": "水浴びに向かっているか浴びているかを返す",
+#  "処理": "浴びている、または行き先が水浴びの移動である間は真",
+#  "引数": [], "戻り値": ["水浴びの途中なら真"]}
+func is_bathing() -> bool:
+	return bathing or (target != null and navigation_action == "bath_move")
+
+
+# {"責務": "水場で水浴びを始める",
+#  "処理": "その場で止まり、経過を0にして水浴びの番号を進める",
+#  "引数": [], "戻り値": []}
+func start_bath() -> void:
+	bathing = true
+	bath_elapsed = 0.0
+	bath_count += 1
+	action = "bath"
+	velocity = Vector2.ZERO
+	pending_velocity = Vector2.ZERO
+
+
+# {"責務": "水浴びの長さを返す", "処理": "personalityが低いほど長くゆっくり浴びる",
+#  "引数": [], "戻り値": ["秒数"]}
+func bath_seconds() -> float:
+	return BATH_SECONDS / (personality * personality)
+
+
+# {"責務": "水浴びの1フレームを進める",
+#  "処理": "体を左右に揺らす。速さと振れ幅はpersonalityの3乗に比例する。規定の秒数で終える",
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
+func step_bath(delta: float) -> void:
+	bath_elapsed += delta
+	var vigor := personality * personality * personality
+	angle = sin(bath_elapsed * TAU * 1.8 * vigor) * deg_to_rad(6.0 * vigor)
+	if bath_elapsed >= bath_seconds():
+		bathing = false
+		rest_after_bath()
+
+
+# {"責務": "相手の水浴びを眺め始められるか調べて始める",
+#  "処理": "手が空いていて、相手がまだ眺めていない水浴びをしていれば、止まって相手の方を向く。乱数は使わない",
+#  "引数": [], "戻り値": []}
+func update_watching() -> void:
+	var other: Variant = partner.get_ref() if partner != null else null
+	if other == null or not other.bathing or other.bath_count == watched_bath:
+		return
+	if conversation_controlled or talk_request or target != null or action == "loop" or turning:
+		return
+	watched_bath = other.bath_count
+	watching = true
+	watch_elapsed = 0.0
+	action = "watch_bath"
+	face_toward(1 if other.position.x >= position.x else -1)
+
+
+# {"責務": "眺めている間の1フレームを進める",
+#  "処理": "その場に留まる。personalityが1より大きいとそわそわ揺れる。時間切れか相手が浴び終えたら終える",
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
+func step_watching(delta: float) -> void:
+	watch_elapsed += delta
+	velocity = Vector2.ZERO
+	var restless := deg_to_rad(40.0 * maxf(0.0, personality - 1.0))
+	angle = sin(watch_elapsed * TAU * 1.5) * restless
+	var other: Variant = partner.get_ref()
+	if watch_elapsed >= WATCH_SECONDS / (personality * personality) or not other.bathing:
+		watching = false
+		rest_after_bath()
+
+
+# {"責務": "水浴びや眺めを終えて少し休む",
+#  "処理": "停止にして短い待ち時間を置く。乱数は使わない",
+#  "引数": [], "戻り値": []}
+func rest_after_bath() -> void:
+	action = "stop"
+	action_timer = 1.5
+
+
+# {"責務": "指定の場所へ向かわせる",
+#  "処理": "部屋の範囲に収めた目的地と、移動中の行動名・速さを保存する。水浴びや眺めは次のstepで中断される",
+#  "引数": {"point": "目的地", "travel_action": "移動中の行動名", "speed": "速さ"}, "戻り値": []}
 func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 75) -> void:
 	# Finish the current loop/turn before responding; never cancel half a revolution.
 	target = clamp_position(point)
@@ -299,13 +402,14 @@ func follow_angle(goal: float, delta: float) -> void:
 
 
 # {"責務": "1フレーム分の移動・行動・傾きを進める",
-#  "処理": "宙返り・旋回・会話制御・通常移動を処理し、通常時の傾きは速度から決めた目標へ追従させる",
-#  "引数": ["経過秒数"], "戻り値": []}
+#  "処理": "光への反応・宙返り・旋回・水浴びと眺め・会話制御・通常移動を処理する。会話の拘束や新しい目的地が入ると水浴びと眺めをやめる。通常時の傾きは速度から決めた目標へ追従させる",
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func step(delta: float) -> void:
 	delta = maxf(delta, 0)
 	elapsed += delta
 	talk_cooldown = maxf(0, talk_cooldown - delta)
 	afterglow = maxf(0, afterglow - delta)
+	bath_cooldown = maxf(0, bath_cooldown - delta)
 	update_light_state()
 	if fleeing:
 		if conversation_controlled:
@@ -344,6 +448,18 @@ func step(delta: float) -> void:
 			velocity = pending_velocity
 		follow_angle(0.0, delta)
 		return
+	# 会話・イベントの拘束や新しい目的地が入ったら、水浴びも眺めもやめて指示に従う。
+	if conversation_controlled or target != null:
+		bathing = false
+		watching = false
+	if bathing:
+		step_bath(delta)
+		return
+	if not watching:
+		update_watching()
+	if watching:
+		step_watching(delta)
+		return
 	if conversation_controlled and target == null:
 		velocity = Vector2.ZERO
 		follow_angle(0.0, delta)
@@ -353,6 +469,9 @@ func step(delta: float) -> void:
 		if distance.length() <= 3:
 			position = target
 			target = null
+			if navigation_action == "bath_move" and not conversation_controlled:
+				start_bath()
+				return
 			action = "talk_wait" if conversation_controlled else "stop"
 			action_timer = 1.0 if conversation_controlled else rng.randf_range(0.8, 1.8)
 			velocity = Vector2.ZERO
@@ -378,8 +497,14 @@ func step(delta: float) -> void:
 	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
 
 
+# {"責務": "描画する位置を返す",
+#  "処理": "浮遊の上下動を足す。水浴び中は始めと終わりの0.5秒で滑らかに沈む分も足す",
+#  "引数": [], "戻り値": ["描画位置"]}
 func draw_position() -> Vector2:
-	return position + Vector2(0, sin(elapsed * bob_speed * TAU + bob_phase) * bob_height)
+	var dip := 0.0
+	if bathing:
+		dip = BATH_DIP * clampf(minf(bath_elapsed, bath_seconds() - bath_elapsed) * 2.0, 0.0, 1.0)
+	return position + Vector2(0, sin(elapsed * bob_speed * TAU + bob_phase) * bob_height + dip)
 
 
 # {"責務": "持っている物を置く位置を体の中心からのずれで返す",
