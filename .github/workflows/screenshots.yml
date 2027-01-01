@@ -53,6 +53,13 @@ jobs:
         with:
           python-version: "3.10"
 
+      - name: 撮影に必要な道具と日本語フォントを入れる
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 fonts-noto-cjk
+          fc-list | grep -q "Noto Sans CJK JP" || { echo "Noto Sans CJK JP が見つかりません"; exit 1; }
+
       - name: Godot のキャッシュ
         id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
