@@ -13,7 +13,7 @@ from tests.tk_support import require_tk
 
 require_tk()
 
-from engine import scroll_frame
+from engine import godot_runner, scroll_frame
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.user_settings import SettingsStore, UserSettings
@@ -68,7 +68,9 @@ class RecentAndGodotTests(HomeSupport):
     def test_a_missing_godot_choice_is_shown_and_can_be_reset(self):
         self.store.save(UserSettings(godot_path=str(self.temp / "gone.exe")))
         window = MainWindow(self.root)
-        self.assertTrue(any(text.startswith("見つかりません。") for text in self.labels()))
+        self.assertTrue(
+            any(text.startswith("利用者設定の Godot が見つかりません") for text in self.labels())
+        )
         window.reset_godot_path()
         self.assertIsNone(self.store.load()[0].godot_path)
 
@@ -107,6 +109,87 @@ class RecentAndGodotTests(HomeSupport):
             window.show_home()
         self.assertEqual(self.root.bind("<MouseWheel>"), before)
         self.assertEqual(len(scroll_frame._WHEEL_FRAMES[self.root]), 1)
+
+
+# {
+#   "責務": "読めない設定ファイル・読めない定義の一覧項目・Godot の日本語の文・起動時の知らせを、画面の操作で確かめる",
+#   "フィールド": []
+# }
+class RepairTests(HomeSupport):
+    """Regression checks for the reported home-screen problems."""
+
+    def setUp(self):
+        super().setUp()
+        self.store = SettingsStore(self.temp / "settings.json")
+        env = patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("GODOT_BIN", None)
+
+    def labels(self):
+        return [label.cget("text") for label in widgets(self.root, "TLabel")]
+
+    def test_an_undecodable_settings_file_does_not_stop_the_startup(self):
+        self.store.path.write_bytes(b"\x83\x41{")
+        window = MainWindow(self.root)
+        self.assertIn("既定値で動きます", window.status.get())
+        self.assertIsNone(window.failure)
+
+    def test_opening_a_project_keeps_the_broken_file_and_reports_its_name_once(self):
+        self.store.path.write_bytes(b"\x83\x41{")
+        window = MainWindow(self.root)
+        self.assertTrue(window.try_open(BUNDLED))
+        status = window.status.get()
+        self.assertIsNotNone(window.manifest)
+        self.assertIn("既定値で動きます", status)
+        self.assertIn("settings.json.broken", status)
+        self.assertEqual(
+            self.store.path.with_name("settings.json.broken").read_bytes(), b"\x83\x41{"
+        )
+        window.open_project(BUNDLED)
+        self.assertNotIn("既定値で動きます", window.status.get())
+
+    def test_a_broken_settings_notice_is_shown_once_when_a_project_starts_the_window(self):
+        from engine.process_launcher import ProcessLauncher
+
+        self.store.path.write_bytes(b"\x83\x41{")
+        manifest = load_project_manifest(BUNDLED)
+        window = MainWindow(self.root, manifest, ProcessLauncher(manifest))
+        status = window.status.get()
+        self.assertEqual(status.count("既定値で動きます"), 1)
+        self.assertEqual(status.count("退避しました"), 1)
+        self.assertIn("settings.json.broken", status)
+        self.assertTrue(status.startswith("準備できました。"))
+
+    def test_an_unreadable_definition_stays_a_button_that_shows_the_failure(self):
+        folder = self.temp / "broken-game"
+        folder.mkdir()
+        project = folder / "engine_project.json"
+        project.write_text("{", encoding="utf-8")
+        self.store.save(UserSettings(recent_projects=(str(project),)))
+        window = MainWindow(self.root)
+        self.assertIn("（読み込めません）broken-game", texts(self.root))
+        self.assertNotIn("見つかりません", self.labels())
+        self.assertFalse(window.try_open(project))
+        self.assertIsNotNone(window.failure)
+        self.assertIn("プロジェクトの定義を読み込めませんでした", self.labels())
+
+    def test_missing_automatic_godot_is_explained_in_japanese(self):
+        with patch.object(godot_runner.shutil, "which", return_value=None):
+            MainWindow(self.root)
+        texts_shown = self.labels()
+        self.assertIn(
+            "見つかりません。「変更」から Godot 4 の実行ファイルを選んでください", texts_shown
+        )
+        self.assertFalse(any("not found" in text for text in texts_shown))
+
+    def test_a_missing_godot_bin_file_is_named_in_japanese(self):
+        missing = self.temp / "nope.exe"
+        with patch.dict(os.environ, {"GODOT_BIN": str(missing)}):
+            MainWindow(self.root)
+        self.assertIn(
+            f"環境変数 GODOT_BIN が指すファイルがありません: {missing.resolve()}", self.labels()
+        )
 
 
 if __name__ == "__main__":

@@ -169,6 +169,26 @@ class StoreTests(SettingsTestCase):
 
 
 # {
+#   "責務": "UTF-8 として読めない設定ファイルを、壊れた設定として扱い退避することを確かめる",
+#   "フィールド": []
+# }
+class UndecodableTests(SettingsTestCase):
+    def test_bytes_that_are_not_utf8_are_reported_and_kept_aside_on_save(self):
+        self.path.write_bytes(b"\x83\x41{")
+        settings, problem = self.store.load()
+        self.assertEqual(settings, UserSettings())
+        self.assertIn("UTF-8", problem or "")
+        moved = self.store.save(UserSettings(recent_projects=("x",)))
+        self.assertEqual(moved, self.path.with_name("settings.json.broken"))
+        self.assertIsNotNone(moved)
+        self.assertEqual((moved or self.path).read_bytes(), b"\x83\x41{")
+        self.assertEqual(self.store.load()[0].recent_projects, ("x",))
+
+    def test_a_normal_save_reports_no_moved_file(self):
+        self.assertIsNone(self.store.save(UserSettings()))
+
+
+# {
 #   "責務": "Godot の優先順（引数・環境変数・利用者設定・自動検出）と、消えた設定で落ちないことを確かめる",
 #   "フィールド": []
 # }

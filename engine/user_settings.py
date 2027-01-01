@@ -212,7 +212,10 @@ class SettingsStore:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return UserSettings(), None
-        except (OSError, UnicodeDecodeError) as exc:
+        except UnicodeDecodeError:
+            # 文字として読めないファイルは壊れた設定と同じ扱いにする（保存時に退避される）
+            return UserSettings(), "設定ファイルが UTF-8 の文字列として読めません"
+        except OSError as exc:
             return UserSettings(), f"設定ファイルを読めませんでした: {exc}"
         try:
             return _parse(text), None
@@ -228,26 +231,30 @@ class SettingsStore:
     #     "4: 原子的な書き込みで保存する"
     #   ],
     #   "引数": {"settings": "保存する設定"},
-    #   "戻り値": [],
+    #   "戻り値": "壊れたファイルを退避した先のパス（退避しなかった時は None）",
     #   "副作用": "設定ファイルを書き換える。壊れたファイルを退避する",
     #   "エラー": "OSError: 保存・退避・読込の失敗（呼び出し側が理由を表示する）"
     # }
-    def save(self, settings: UserSettings) -> None:
-        """Persist settings, keeping a broken file aside first."""
+    def save(self, settings: UserSettings) -> Path | None:
+        """Persist settings; report where a broken file was kept aside, if any."""
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True)
+        moved: Path | None = None
         if path.exists():
-            text = path.read_text(encoding="utf-8")
             try:
-                _parse(text)
+                _parse(path.read_text(encoding="utf-8"))
+            except UnicodeDecodeError:
+                # UTF-8 として読めないファイルも壊れた設定として退避する
+                moved = _move_aside(path)
             except ValueError:
-                _move_aside(path)
+                moved = _move_aside(path)
         payload = {
             "schema_version": SCHEMA_VERSION,
             "recent_projects": list(settings.recent_projects),
             "godot_path": settings.godot_path,
         }
         write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        return moved
 
 
 # {

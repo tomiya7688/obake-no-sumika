@@ -5,7 +5,7 @@ import tkinter as tk
 from pathlib import Path
 
 from . import ui_theme
-from .godot_runner import choose_godot
+from .godot_runner import GodotNotFoundError, choose_godot
 from .home_view import GodotChoice, HomeView, LoadFailure, RecentEntry, describe_load_error
 from .launch_monitor import LaunchMonitor
 from .manifest_loader import load_project_manifest
@@ -83,9 +83,11 @@ class MainWindow:
         self.project_creator = project_creator or ProjectCreator()
         self.status = tk.StringVar(value="準備できました")
         self._store = settings_store or SettingsStore()
+        self._notices: list[str] = []
         self.settings, problem = self._store.load()
         if problem is not None:
-            self.status.set(f"設定を読めなかったため既定値で動きます: {problem}")
+            # 状態表示は基になる文（準備できました）に残し、知らせは最後に1回だけ足す
+            self._notices.append(f"設定を読めなかったため既定値で動きます: {problem}")
         self._monitor = LaunchMonitor(root, self.status)
         ui_theme.apply(self.root)
         self.root.bind("<Destroy>", self._monitor.cancel_on_destroy, add="+")
@@ -102,13 +104,14 @@ class MainWindow:
         )
         if manifest is None or launcher is None:
             self.show_home()
+            # ホームで出す知らせは、次に開いた時の状態表示にも1回だけ足すため保留のまま残す
+            if self._notices:
+                self.status.set("。".join([self.status.get(), *self._notices]))
         else:
             path = (manifest_path or manifest.root / "engine_project.json").resolve()
             self._home.initial_dir = manifest.root.parent
             self._workspace.show(manifest, launcher, path)
-            error = self._remember(path)
-            if error is not None:
-                self.status.set(error)
+            self.status.set(self._status(self.status.get(), self._remember(path)))
 
     # {
     #     "責務": "指定した定義を読み込み、その作業画面にして最近のプロジェクトへ入れる",
@@ -132,8 +135,7 @@ class MainWindow:
         path = manifest_path.resolve()
         self._set_project(manifest, path)
         error = self._remember(path)
-        message = f"プロジェクトを開きました: {manifest.root}"
-        self.status.set(message if error is None else f"{message}。{error}")
+        self.status.set(self._status(f"プロジェクトを開きました: {manifest.root}", error))
 
     # {
     #   "責務": "定義を開き、読めなければホームにパスと理由を出す（起動時・開く・再読込の共通入口）",
@@ -185,7 +187,7 @@ class MainWindow:
         if not self.settings.recent_projects:
             return (RecentEntry(BUNDLED_MANIFEST, _read_name(BUNDLED_MANIFEST), True),)
         return tuple(
-            RecentEntry(Path(item), _read_name(Path(item)))
+            RecentEntry(Path(item), _read_name(Path(item)), exists=Path(item).is_file())
             for item in self.settings.recent_projects
         )
 
@@ -199,7 +201,17 @@ class MainWindow:
         env_override = os.environ.get("GODOT_BIN") is not None
         try:
             source, path = choose_godot()
-        except (OSError, ValueError) as exc:
+        except GodotNotFoundError as exc:
+            return GodotChoice(None, "", _missing_godot_text(exc), env_override)
+        except ValueError:
+            # GODOT_BIN が空の時だけ ValueError になる
+            return GodotChoice(
+                None,
+                "",
+                "環境変数 GODOT_BIN が空です。設定を消すか、実行ファイルのパスを入れてください",
+                env_override,
+            )
+        except OSError as exc:
             return GodotChoice(None, "", str(exc), env_override)
         return GodotChoice(str(path), source, None, env_override)
 
@@ -223,7 +235,7 @@ class MainWindow:
     def forget_recent(self, path_text: str) -> None:
         self.settings = self.settings.forget_project(path_text)
         error = self._save_settings()
-        self.status.set("一覧から外しました" if error is None else f"一覧から外しました。{error}")
+        self.status.set(self._status("一覧から外しました", error))
         self._render_home()
 
     # {
@@ -242,7 +254,7 @@ class MainWindow:
         self.settings = self.settings.with_godot_path(str(path.resolve()))
         error = self._save_settings()
         message = "Godot の場所を変えました"
-        self.status.set(message if error is None else f"{message}。{error}")
+        self.status.set(self._status(message, error))
         self._render_home()
 
     # {
@@ -256,7 +268,7 @@ class MainWindow:
         self.settings = self.settings.with_godot_path(None)
         error = self._save_settings()
         message = "Godot を自動検出に戻しました"
-        self.status.set(message if error is None else f"{message}。{error}")
+        self.status.set(self._status(message, error))
         self._render_home()
 
     # {
@@ -267,10 +279,30 @@ class MainWindow:
     # }
     def _save_settings(self) -> str | None:
         try:
-            self._store.save(self.settings)
+            moved = self._store.save(self.settings)
         except OSError as exc:
             return f"設定を保存できませんでした（{exc}）。エンジンの操作は続けられます"
+        if moved is not None:
+            self._notices.append(f"壊れた設定を {moved.name} に退避しました")
         return None
+
+    # {
+    #   "責務": "状態表示の文を作り、まだ出していない通知（設定の読込の失敗・退避の知らせ）を1回だけ添える",
+    #   "処理": "メッセージと保存の失敗の文を「。」でつなぎ、保留中の通知を加えて、保留を空にする",
+    #   "引数": {
+    #     "message": "この操作の結果の文",
+    #     "error": "設定の保存の失敗の文（無ければ None）"
+    #   },
+    #   "戻り値": "状態表示に出す文"
+    # }
+    def _status(self, message: str, error: str | None = None) -> str:
+        """Join the result with any notice that has not been shown yet."""
+        parts = [message]
+        if error is not None:
+            parts.append(error)
+        parts.extend(self._notices)
+        self._notices.clear()
+        return "。".join(parts)
 
     # {
     #   "責務": "開くプロジェクトを切り替え、作業画面を作り直す",
@@ -301,3 +333,20 @@ class MainWindow:
     def _clear(self) -> None:
         for child in self.root.winfo_children():
             child.destroy()
+
+
+# {
+#   "責務": "見つからなかった Godot の理由を、ホームに出す日本語の文にする",
+#   "処理": "例外の種類（kind）で分け、自動検出は「変更」での指定を、GODOT_BIN は指すファイルが無いことを示す。他の種類は例外の文を使う",
+#   "引数": {"exc": "choose_godot が投げた GodotNotFoundError"},
+#   "戻り値": "表示する日本語の文"
+# }
+def _missing_godot_text(exc: GodotNotFoundError) -> str:
+    """Explain the missing Godot by its kind, never by matching the message text."""
+    if exc.kind == "auto":
+        return "見つかりません。「変更」から Godot 4 の実行ファイルを選んでください"
+    if exc.kind == "env":
+        return f"環境変数 GODOT_BIN が指すファイルがありません: {exc.path}"
+    if exc.kind == "settings":
+        return f"利用者設定の Godot が見つかりません: {exc.path}（「自動検出に戻す」で直せます）"
+    return str(exc)

@@ -386,32 +386,11 @@
 - 戻り値:
   - supported: Godot版で起動できる構成なら True
 
-### `engine.godot_runner.choose_godot`
-
-- 種類: function
-- シグネチャ: `def choose_godot(executable: Path | None=None, *, use_user_settings: bool=True) -> tuple[str, Path]`
-- 場所: `engine/godot_runner.py:100`
-- 責務: choose_godot: 使うGodot実行ファイルと、それを選んだ根拠（引数・環境変数・利用者設定・自動検出）を決める
-- 処理:
-  - 1: 引数があればそれを、無ければ環境変数 GODOT_BIN を使う
-  - 2: 指定があるのに空や存在しないなら例外にし、別の候補へ落とさない
-  - 3: 指定が無く use_user_settings が真なら、利用者設定の godot_path を使う。そのファイルが無ければ例外にする
-  - 4: どれも無ければ PATH から godot、godot4 の順に探す
-- 引数:
-  - executable: 指定するGodot実行ファイル（省略可）
-  - use_user_settings: 利用者設定を見るか（テストや評価の検査では False にして設定に左右されないようにする）
-- 戻り値:
-  - source: 選んだ根拠の文字列（"引数"・"環境変数 GODOT_BIN"・"利用者設定"・"自動検出"）
-  - path: 解決済みのGodot実行ファイルのパス
-- エラー:
-  - ValueError: GODOT_BIN が空の場合
-  - FileNotFoundError: 指定・設定・検出したファイルが無い場合
-
 ### `engine.godot_runner.resolve_godot`
 
 - 種類: function
 - シグネチャ: `def resolve_godot(executable: Path | None=None, *, use_user_settings: bool=True) -> Path`
-- 場所: `engine/godot_runner.py:146`
+- 場所: `engine/godot_runner.py:175`
 - 責務: resolve_godot: 使うGodot実行ファイルのパスを決める（choose_godot の結果のパスだけを返す）
 - 処理:
   - 1: choose_godot に渡して、根拠は捨てる
@@ -428,7 +407,7 @@
 
 - 種類: function
 - シグネチャ: `def verify_godot(executable: Path) -> None`
-- 場所: `engine/godot_runner.py:184`
+- 場所: `engine/godot_runner.py:216`
 - 責務: Godot 4の実行ファイルを起動前に検査し、非対応や失敗なら例外にする
 - 処理: --version を10秒以内に実行し、終了コードと版番号の形式を確かめる。Windowsだけコンソール窓を出さない
 - 引数:
@@ -440,7 +419,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> GodotInvocation`
-- 場所: `engine/godot_runner.py:235`
+- 場所: `engine/godot_runner.py:267`
 - 責務: prepare_godot_invocation: Godotプレイテストの起動引数を、プロジェクトの検証を通してから組み立てる（ゲームは起動しない）
 - 処理:
   - 1: engine_project.json の標準プロジェクトかを確かめ、マニフェストを読む
@@ -464,7 +443,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation_async(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/godot_runner.py:311`
+- 場所: `engine/godot_runner.py:343`
 - 責務: Godotの起動準備（検証と引数の組み立て）を、呼び出し側を止めないワーカースレッドで始める
 - 処理:
   - 1: 相対パスと選択中の定義を呼び出し時点で固定する
@@ -485,7 +464,7 @@
 
 - 種類: function
 - シグネチャ: `def run_godot(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> int`
-- 場所: `engine/godot_runner.py:383`
+- 場所: `engine/godot_runner.py:415`
 - 責務: run_godot: Godotを起動し、終了まで待って終了コードを返す
 - 処理:
   - 1: prepare_godot_invocation で検証と引数の組み立てを行う
@@ -517,18 +496,19 @@
 
 - 種類: class
 - シグネチャ: `class RecentEntry`
-- 場所: `engine/home_view.py:46`
+- 場所: `engine/home_view.py:47`
 - 責務: 最近のプロジェクトの1行を表す
 - フィールド:
   - path: 定義ファイルの絶対パス
-  - name: 定義から読んだ名前（今読めない・無い時は None）
+  - name: 定義から読んだ名前（読めない時は None）
   - is_bundled: 一覧が空の時に出す同梱のプロジェクトかどうか（外すボタンを出さない）
+  - exists: 定義ファイルが今あるかどうか（無ければ「見つかりません」、あって読めなければ開いて診断できる）
 
 ### `engine.home_view.GodotChoice`
 
 - 種類: class
 - シグネチャ: `class GodotChoice`
-- 場所: `engine/home_view.py:64`
+- 場所: `engine/home_view.py:66`
 - 責務: ホームに出す Godot の場所と、その根拠を持つ
 - フィールド:
   - path: 使われる実行ファイルのパス（見つからない時は None）
@@ -540,7 +520,7 @@
 
 - 種類: class
 - シグネチャ: `class HomeView`
-- 場所: `engine/home_view.py:110`
+- 場所: `engine/home_view.py:112`
 - 責務: ホーム画面を描き、開く・新規作成・最近のプロジェクト・Godotの場所・読込失敗の表示と診断を担当する。プロジェクト固有の操作は出さない
 - フィールド:
   - root: 親のTkウィンドウ
@@ -557,7 +537,7 @@
 
 - 種類: method
 - シグネチャ: `def show(self, failure: LoadFailure | None, recent: tuple[RecentEntry, ...], godot: GodotChoice) -> None`
-- 場所: `engine/home_view.py:160`
+- 場所: `engine/home_view.py:162`
 - 責務: ホームの部品を組み立てる。最近のプロジェクト・Godotの場所・読込の失敗（あれば）を出す
 - 処理: 題名と最小サイズを設定し、新規作成・開く・最近のプロジェクト・Godotの場所・失敗の表示・状態表示を置く。全体が画面に入らない時はスクロールできる
 - 引数:
@@ -571,7 +551,7 @@
 
 - 種類: function
 - シグネチャ: `def describe_load_error(exc: Exception) -> str`
-- 場所: `engine/home_view.py:83`
+- 場所: `engine/home_view.py:85`
 - 責務: 読込の例外を、利用者に分かる日本語の文にする
 - 処理:
   - 1: JSON の解析失敗なら、行と列を付けた文にする
@@ -737,7 +717,7 @@
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:130`
+- 場所: `engine/main_window.py:133`
 - 責務: 指定した定義を読み込み、その作業画面にして最近のプロジェクトへ入れる
 - 処理:
   - 1: load_project_manifest で検証して読む
@@ -755,7 +735,7 @@
 
 - 種類: method
 - シグネチャ: `def try_open(self, manifest_path: Path) -> bool`
-- 場所: `engine/main_window.py:144`
+- 場所: `engine/main_window.py:146`
 - 責務: 定義を開き、読めなければホームにパスと理由を出す（起動時・開く・再読込の共通入口）
 - 処理: open_project を呼び、OSError と ValueError は日本語の理由にして失敗として保持し、ホームを表示する
 - 引数:
@@ -766,7 +746,7 @@
 
 - 種類: method
 - シグネチャ: `def show_home(self) -> None`
-- 場所: `engine/main_window.py:161`
+- 場所: `engine/main_window.py:163`
 - 責務: 作業画面を離れてホームを表示する
 - 処理: 作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残して、ホームを作り直す
 - 引数: []
@@ -777,7 +757,7 @@
 
 - 種類: method
 - シグネチャ: `def forget_recent(self, path_text: str) -> None`
-- 場所: `engine/main_window.py:223`
+- 場所: `engine/main_window.py:235`
 - 責務: 最近のプロジェクトの一覧から1件を外す
 - 処理: 設定を更新して保存し、ホームを出し直す。定義のファイルには触れない
 - 引数:
@@ -789,7 +769,7 @@
 
 - 種類: method
 - シグネチャ: `def set_godot_path(self, path: Path) -> None`
-- 場所: `engine/main_window.py:236`
+- 場所: `engine/main_window.py:248`
 - 責務: 利用者が選んだ Godot の実行ファイルを、使う場所として保存する
 - 処理: ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定し、保存してホームを出し直す
 - 引数:
@@ -801,7 +781,7 @@
 
 - 種類: method
 - シグネチャ: `def reset_godot_path(self) -> None`
-- 場所: `engine/main_window.py:255`
+- 場所: `engine/main_window.py:267`
 - 責務: Godot の場所の指定を消し、自動検出へ戻す
 - 処理: godot_path を未指定にして保存し、ホームを出し直す
 - 引数: []
@@ -2185,8 +2165,8 @@
 ### `engine.user_settings.SettingsStore.save`
 
 - 種類: method
-- シグネチャ: `def save(self, settings: UserSettings) -> None`
-- 場所: `engine/user_settings.py:235`
+- シグネチャ: `def save(self, settings: UserSettings) -> Path | None`
+- 場所: `engine/user_settings.py:238`
 - 責務: 設定を保存する。壊れたファイルは上書きせず退避してから保存する
 - 処理:
   - 1: 保存先のフォルダーを作る
@@ -2195,7 +2175,7 @@
   - 4: 原子的な書き込みで保存する
 - 引数:
   - settings: 保存する設定
-- 戻り値: []
+- 戻り値: 壊れたファイルを退避した先のパス（退避しなかった時は None）
 - 副作用: 設定ファイルを書き換える。壊れたファイルを退避する
 - エラー: OSError: 保存・退避・読込の失敗（呼び出し側が理由を表示する）
 
@@ -2225,5 +2205,8 @@
 
 ## コメントが無い・JSONが壊れている公開宣言
 
-なし。
+| 場所 | 宣言 | 状態 |
+| --- | --- | --- |
+| `engine/godot_runner.py:107` | `engine.godot_runner.GodotNotFoundError` | JSONが壊れている: Expecting property name enclosed in double quotes（コメント内の2行目） |
+| `engine/godot_runner.py:126` | `engine.godot_runner.choose_godot` | コメントが無い |
 

@@ -38,8 +38,9 @@ class LoadFailure:
 #   "責務": "最近のプロジェクトの1行を表す",
 #   "フィールド": [
 #     "path: 定義ファイルの絶対パス",
-#     "name: 定義から読んだ名前（今読めない・無い時は None）",
-#     "is_bundled: 一覧が空の時に出す同梱のプロジェクトかどうか（外すボタンを出さない）"
+#     "name: 定義から読んだ名前（読めない時は None）",
+#     "is_bundled: 一覧が空の時に出す同梱のプロジェクトかどうか（外すボタンを出さない）",
+#     "exists: 定義ファイルが今あるかどうか（無ければ「見つかりません」、あって読めなければ開いて診断できる）"
 #   ]
 # }
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class RecentEntry:
     path: Path
     name: str | None
     is_bundled: bool = False
+    exists: bool = True
 
 
 # {
@@ -210,7 +212,7 @@ class HomeView:
     #   "責務": "最近のプロジェクトの一覧を出す。名前のボタンで開き、外すボタンで一覧から消す",
     #   "処理": [
     #     "1: 見出しを置き、同梱の項目だけの時は、その理由を1行で添える",
-    #     "2: 名前が読めた項目はボタンにし、読めない項目は「見つかりません」と出す",
+    #     "2: 名前が読めた項目と、ファイルはあるが読めない項目はボタンにし、ファイルが無い項目だけ「見つかりません」と出す",
     #     "3: 同梱以外の項目には「一覧から外す」を置く（ファイルは消さない）"
     #   ],
     #   "引数": {
@@ -232,10 +234,16 @@ class HomeView:
         for entry in recent:
             row = ttk.Frame(frame)
             row.pack(fill="x", pady=(2, 0))
-            if entry.name is not None:
+            if entry.name is not None or entry.exists:
+                # ファイルはあるが読めない項目もボタンのまま残し、押すと読込失敗の表示（原因・診断・再読込）へ進む
+                label = (
+                    entry.name
+                    if entry.name is not None
+                    else f"（読み込めません）{entry.path.parent.name}"
+                )
                 ttk.Button(
                     row,
-                    text=entry.name,
+                    text=label,
                     command=functools.partial(self._open_path, entry.path),
                 ).pack(side="left", fill="x", expand=True)
             else:
@@ -267,7 +275,8 @@ class HomeView:
         if godot.path is not None:
             text = f"使用中: {godot.path}（{godot.source}）"
         else:
-            text = f"見つかりません。{godot.reason}"
+            # reason は利用者向けの日本語の文（見つからない理由と直し方）
+            text = godot.reason or "見つかりません"
         ttk.Label(frame, text=text, style=ui_theme.MUTED_LABEL, wraplength=WRAP_WIDTH).pack(
             anchor="w", pady=(0, 4)
         )

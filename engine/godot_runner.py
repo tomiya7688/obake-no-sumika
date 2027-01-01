@@ -97,6 +97,32 @@ class GodotInvocation:
 #     FileNotFoundError: 指定・設定・検出したファイルが無い場合
 #   ]
 # }
+# {
+#   "責務": "Godot 実行ファイルが見つからない理由を、文字列を照合せずに種類で区別できるようにする",
+#   "フィールド": [
+#     "kind: 見つからなかった指定の種類（auto: 自動検出, env: GODOT_BIN, arg: 引数, settings: 利用者設定）",
+#     "path: 確かめたパス（自動検出の時は None）"
+#   ]
+# }
+class GodotNotFoundError(FileNotFoundError):
+    """A FileNotFoundError that also says which kind of choice was missing."""
+
+    # {
+    #   "責務": "見つからなかった理由の例外を作る",
+    #   "処理": "メッセージを FileNotFoundError に渡し、種類とパスを属性に保持する",
+    #   "引数": {
+    #     "message": "従来どおりの英語の文（CLI の表示に使う）",
+    #     "kind": "auto・env・arg・settings のいずれか",
+    #     "path": "確かめたパス（省略可）"
+    #   },
+    #   "戻り値": []
+    # }
+    def __init__(self, message: str, *, kind: str, path: Path | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.path = path
+
+
 def choose_godot(
     executable: Path | None = None, *, use_user_settings: bool = True
 ) -> tuple[str, Path]:
@@ -106,22 +132,25 @@ def choose_godot(
         source = "引数" if executable is not None else "環境変数 GODOT_BIN"
         if not configured.strip():
             raise ValueError("GODOT_BIN must be a non-empty executable path")
-        return source, _existing_file(Path(configured))
+        kind = "arg" if executable is not None else "env"
+        return source, _existing_file(Path(configured), kind)
     if use_user_settings:
         saved = SettingsStore().load()[0].godot_path
         if saved is not None:
             try:
-                return "利用者設定", _existing_file(Path(saved))
-            except FileNotFoundError as exc:
+                return "利用者設定", _existing_file(Path(saved), "settings")
+            except GodotNotFoundError as exc:
                 # 保存された場所が消えた時は PATH などへ黙って落とさず、直し方を示して止める
-                raise FileNotFoundError(
-                    f"利用者設定の Godot が見つかりません: {saved}（「自動検出に戻す」で直せます）"
+                raise GodotNotFoundError(
+                    f"利用者設定の Godot が見つかりません: {saved}（「自動検出に戻す」で直せます）",
+                    kind="settings",
+                    path=exc.path,
                 ) from exc
     for name in ("godot", "godot4"):
         found = shutil.which(name)
         if found:
             return "自動検出", Path(found).resolve()
-    raise FileNotFoundError("Godot 4 not found; set GODOT_BIN or pass --godot-bin")
+    raise GodotNotFoundError("Godot 4 not found; set GODOT_BIN or pass --godot-bin", kind="auto")
 
 
 # {
@@ -158,19 +187,22 @@ def resolve_godot(executable: Path | None = None, *, use_user_settings: bool = T
 #   ]
 #   引数: [
 #     candidate: 指定されたパス
+#     kind: 指定の種類（GodotNotFoundError に渡す）
 #   ]
 #   戻り値: [
 #     path: 存在するファイルの絶対パス
 #   ]
 #   エラー: [
-#     FileNotFoundError: ファイルが無い場合
+#     GodotNotFoundError: ファイルが無い場合（FileNotFoundError の一種）
 #   ]
 # }
-def _existing_file(candidate: Path) -> Path:
+def _existing_file(candidate: Path, kind: str) -> Path:
     """Reject a missing file instead of falling back to another Godot."""
     resolved = candidate.resolve()
     if not resolved.is_file():
-        raise FileNotFoundError(f"Godot executable does not exist: {resolved}")
+        raise GodotNotFoundError(
+            f"Godot executable does not exist: {resolved}", kind=kind, path=resolved
+        )
     return resolved
 
 
