@@ -10,12 +10,13 @@
 
 - 種類: function
 - シグネチャ: `def write_text_atomic(path: Path, text: str, encoding: str='utf-8') -> None`
-- 場所: `engine/atomic_write.py:34`
+- 場所: `engine/atomic_write.py:41`
 - 責務: write_text_atomic: テキストを同じフォルダーの一時ファイルに書き、置き換えで保存先へ差し替える
 - 処理:
   - 1: 保存先と同じフォルダーに、名前の重ならない一時ファイルを作る
   - 2: 一時ファイルへ text を書く（改行・エンコードは Path.write_text と同じ）
-  - 3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える
+  - 3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える。
+  - PermissionError（Windowsで別の処理が開いている時など）だけは20ms間隔で最大0.5秒再試行する
   - 4: 途中で失敗したら一時ファイルを消して例外をそのまま送出する
 - 引数:
   - path: 保存先のファイル
@@ -25,7 +26,8 @@
 - 副作用:
   - 保存先を差し替える。一時ファイルを1つ作り、成功・失敗のどちらでも残さない
 - エラー:
-  - OSError などの書き込み・置き換えの失敗は、そのまま送出する
+  - OSError などの書き込み・置き換えの失敗は、そのまま送出する。
+  - PermissionError は再試行の時間内に成功しなければ送出し、元のファイルは残る
 
 ## `engine/character_definition.py`
 
@@ -1245,12 +1247,13 @@
 
 - 種類: method
 - シグネチャ: `def start(self, runtime: str | None=None) -> PlaytestResult`
-- 場所: `engine/playtest.py:427`
+- 場所: `engine/playtest.py:428`
 - 責務: start: 検証→（実行中なら停止）→起動までを1回で行い、結果を返す
 - 処理:
   - 1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
   - 2: 前回のプレイテストが動いていれば止める（常に最新の1つだけを動かす）
-  - 3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する
+  - 3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する。
+  - 画面で遊ぶ Godot版（headless・test_frames・evaluation_log なし）には会話の監視を付ける
 - 引数:
   - runtime: godot または python。None（省略）なら定義の runtimes の先頭
 - 戻り値:
@@ -1531,19 +1534,21 @@
 ### `engine.process_launcher.ProcessLauncher.launch_godot`
 
 - 種類: method
-- シグネチャ: `def launch_godot(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> LaunchedProcess`
-- 場所: `engine/process_launcher.py:197`
+- シグネチャ: `def launch_godot(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None, watch_content: bool=False) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:199`
 - 責務: launch_godot: 標準プロジェクトを Godot で起動し、終了を待たずに返す
 - 処理:
   - 1: 標準プロジェクトかを確かめる
   - 2: prepare_godot_invocation で検証と引数の組み立てを同期的に行う
-  - 3: launch_prepared_godot で起動する
+  - 3: watch_content が真なら、ゲーム側の引数（-- の後ろ）の末尾へ --watch-content を足す
+  - 4: launch_prepared_godot で起動する
 - 引数:
   - executable: Godotの実行ファイル（省略可）
   - headless: 画面なしで実行するか
   - test_frames: 終了するフレーム数（省略可）
   - seed: 乱数の種（省略可）
   - evaluation_log: 評価ログの出力先（省略可）
+  - watch_content: 起動中に会話データの変更を読み直させるか（プレイテストだけが使う）
 - 戻り値:
   - launched: 起動したプロセス（LaunchedProcess）
 
@@ -1551,7 +1556,7 @@
 
 - 種類: method
 - シグネチャ: `def prepare_godot_async(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/process_launcher.py:242`
+- 場所: `engine/process_launcher.py:247`
 - 責務: prepare_godot_async: Godot起動の準備を非同期に行い、結果の Future を返す（起動はしない）
 - 処理:
   - 1: 引数と選択中の定義を渡して prepare_godot_invocation_async を呼ぶ
@@ -1569,7 +1574,7 @@
 
 - 種類: method
 - シグネチャ: `def launch_prepared_godot(self, invocation: GodotInvocation) -> LaunchedProcess`
-- 場所: `engine/process_launcher.py:284`
+- 場所: `engine/process_launcher.py:289`
 - 責務: launch_prepared_godot: 準備済みの Godot 起動引数で起動する
 - 処理:
   - 1: 型と選択が準備時から変わっていないか確かめる
