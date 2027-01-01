@@ -282,7 +282,7 @@ func step(delta: float) -> void:
 
 
 # {"責務": "会話を終了・中断して2匹を通常行動へ戻す",
-#  "処理": "イベント片付け、かじった食べ物の収納、持っている物を置く、拘束と進行状態の解除", "引数": [], "戻り値": []}
+#  "処理": "イベント片付け、かじった食べ物の収納、持っている物を置く、拘束と進行状態の解除。会話の後の停止の間は驚かしを始めさせない", "引数": {}, "戻り値": []}
 func cancel() -> void:
 	events.cancel()
 	# かじった後の食べ物は床へ置かずに片付ける。まだ口を付けていなければ普通に置く。
@@ -298,6 +298,7 @@ func cancel() -> void:
 		ghost.talk_text = ""
 		ghost.talk_cooldown = ghost.rng.randf_range(12, 24)
 		ghost.target = null
+		ghost.startle_cooldown = maxf(ghost.startle_cooldown, AFTERGLOW_STOP_SECONDS)
 		if ghost.action != "loop":
 			ghost.action = "stop"
 			ghost.velocity = Vector2.ZERO

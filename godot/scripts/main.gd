@@ -37,6 +37,9 @@ var light_active: bool = false # 右ボタンを押している間だけ true
 var light_layer := Node2D.new() # 光の円を生き物より上に描く
 var pointer_inside_window: bool = true
 var pointer_window_position := Vector2.ZERO
+var pointer_seen: bool = false # 実際のマウス入力を受け取ったか。起動直後の既定位置は「にんげん」とみなさない
+var pointer_pressed: bool = false # 左・右・中のいずれかのボタンを押しているか
+var pointer_buttons: int = 0 # 押しているボタンのビット(左・右・中を個別に持つ)
 
 
 func option(name: String, fallback: String = "") -> String:
@@ -167,7 +170,7 @@ func refresh_views() -> void:
 		views[index].position = model.draw_position()
 		views[index].rotation = model.angle
 		views[index].flip_h = model.facing != model.native_facing
-		views[index].scale = Vector2(model.turn_scale, 1)
+		views[index].scale = Vector2(model.turn_scale, 1) * model.startle_scale()
 		var bubble = bubbles[index]
 		bubble.set_message(model.talk_text)
 		var point: Vector2 = model.draw_position() + Vector2(-bubble.extent.x * 0.5, -model.half_size.y - bubble.extent.y - 10 + model.bubble_y_offset)
@@ -184,12 +187,20 @@ func draw_light() -> void:
 		light_layer.draw_circle(pointer_world_position(), GhostModel.LIGHT_RADIUS, Color(1.0, 0.97, 0.78, 0.28))
 
 
+# {"責務": "マウス入力からポインターの状態を覚える",
+#  "処理": "位置と、実際の入力を受けたこと、左・右・中の押下を個別に保存し、1つでも押していれば押下中とする。右ボタンはライトの状態にも反映する。ホイールは押下に数えない",
+#  "引数": {"event": "入力イベント"}, "戻り値": []}
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		# Keep window pixels so resizing/fullscreen can remap a stationary pointer.
 		# Unlike polling the OS pointer, this also supports viewport-forwarded input.
 		pointer_window_position = get_viewport().get_final_transform() * event.position
 		pointer_inside_window = true
+		pointer_seen = true
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		var bit: int = 1 << event.button_index
+		pointer_buttons = pointer_buttons | bit if event.pressed else pointer_buttons & ~bit
+		pointer_pressed = pointer_buttons != 0
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		# 右ボタンは光だけに使う。左クリックの send_click() は変えない。
 		light_active = event.pressed and pointer_inside_window
@@ -199,10 +210,16 @@ func pointer_world_position() -> Vector2:
 	return get_global_transform_with_canvas().affine_inverse() * (get_viewport().get_final_transform().affine_inverse() * pointer_window_position)
 
 
+# {"責務": "ポインターがウィンドウに出入りしたことを反映する",
+#  "処理": "外へ出たらライトと押下を消し、次のマウス入力まで「にんげん」を居ないものにする。名前の表示も更新する",
+#  "引数": {"inside": "ウィンドウ内にあるか"}, "戻り値": []}
 func set_pointer_inside(inside: bool) -> void:
 	pointer_inside_window = inside
 	if not inside:
 		light_active = false # 窓の外では離したボタンを受け取れないことがあるため、ライトを消す
+		pointer_buttons = 0
+		pointer_pressed = false
+		pointer_seen = false
 	if inside:
 		pointer_window_position = get_viewport().get_final_transform() * get_viewport().get_mouse_position()
 	update_hover(pointer_world_position(), inside)
@@ -233,6 +250,16 @@ func update_hover(point: Vector2, inside: bool = true) -> void:
 		name_view.place_below(rendered_bounds(views[selected]), Rect2(6, 6, 948, 528))
 
 
+# {"責務": "おばけが「にんげん」を見つけられるかを返す",
+#  "処理": "実際のマウス入力があり、ウィンドウと部屋の中にある時だけ真。フレーム数指定の自動実行では常に偽で、評価の結果を変えない",
+#  "引数": {"point": "部屋の座標のポインター"}, "戻り値": ["居れば真"]}
+func pointer_present(point: Vector2) -> bool:
+	return test_frames == 0 and pointer_seen and pointer_inside_window and Rect2(0, 0, 960, 540).has_point(point)
+
+
+# {"責務": "1フレーム分の進行",
+#  "処理": "粒子・おばけ・会話を進めて画面へ反映し、評価ログと自動終了を処理する",
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func _process(delta: float) -> void:
 	if ghosts.is_empty():
 		return
@@ -241,6 +268,7 @@ func _process(delta: float) -> void:
 	var light_point := pointer_world_position()
 	for model in ghosts:
 		model.set_light(light_active, light_point)
+		model.set_pointer(pointer_present(light_point), light_point, pointer_pressed)
 		model.step(fixed_delta)
 	conversations.step(fixed_delta)
 	refresh_views()

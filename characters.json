@@ -21,7 +21,8 @@
         "dash": 2,
         "seek_talk": 2,
         "water_stop": 3,
-        "flee": 100
+        "flee": 100,
+        "startle": 15
       },
       "carry_style": "hands"
     },
@@ -45,7 +46,8 @@
         "dash": 4,
         "seek_talk": 3,
         "water_stop": 2,
-        "flee": 60
+        "flee": 60,
+        "startle": 20
       },
       "carry_style": "mouth"
     }
