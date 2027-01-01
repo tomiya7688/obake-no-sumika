@@ -18,6 +18,7 @@
 | [venv起動機能説明書](venv起動機能説明書.md) | 仮想環境の準備と起動 |
 | [配布手順](配布手順.md) | 版・タグ・Release Notes・GitHub Release の更新順と配布 zip の作り方 |
 | [配布物の検証手順](配布物の検証手順.md) | 配布zipのSHA-256・Artifact Attestation の確認方法 |
+| [配布前スクリーンショット](配布前スクリーンショット.md) | 配布前CIで UI・アニメーションの代表フレームを PNG の Artifact にする道具と撮影内容（#53） |
 | [同梱素材の出所とライセンス確認](同梱素材の出所とライセンス確認.md) | 同梱画像14件の出所・表記の一覧（未確認14件）とテンプレートへの混入確認 |
 | [エンジンの仕様索引](spec_index/engine.md) | `engine/` の公開宣言のJSON風コメントから `tools/spec/generate_spec_index.py` で生成した索引（自動生成、直接編集しない） |
 | [ワークフロー](ワークフロー/ワークフロー.md) | 1回分の開発手順。main と work の統合は [main_work統合](ワークフロー/main_work統合.md) |

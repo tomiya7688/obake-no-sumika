@@ -1,0 +1,100 @@
+name: Screenshots
+
+# 目視確認用の代表フレームを Godot から書き出し、Artifact にだけ置く（14日保存）。
+# 撮影は tools/screenshots/capture_godot.py が行い、全面単色などの異常は失敗にする。
+# 画像の最終判断は人間が Artifact を見て行う。外部へのアップロード・Release は作らない。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "godot/**"
+      - "assets/**"
+      - "objects/**"
+      - "characters.json"
+      - "conversations.json"
+      - "events.json"
+      - "game_content.json"
+      - "placed_objects.json"
+      - "room.json"
+      - "engine_project.json"
+      - "tools/screenshots/**"
+      - ".github/workflows/screenshots.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  # godot-dist.yml と同じ公式 Release の SHA512（Linux 版の zip）。書き出しテンプレートは取得しない。
+  GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+
+jobs:
+  capture:
+    name: Capture review screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python をセットアップ
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+
+      - name: Godot のキャッシュ
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/godot-download
+          key: screenshots-godot-${{ env.GODOT_SHA512 }}
+
+      - name: 公式の Godot を取得して SHA512 を照合する
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/godot-download"
+          cd "$RUNNER_TEMP/godot-download"
+          file="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          if [ ! -f "$file" ]; then
+            curl --fail --location --retry 3 --output "$file" \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$file"
+          fi
+          printf '%s  %s\n' "$GODOT_SHA512" "$file" | sha512sum --check -
+          unzip -q "$file" -d "$RUNNER_TEMP/godot"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: 素材を取り込む
+        run: |
+          chmod +x "$GODOT_BIN"
+          "$GODOT_BIN" --version | grep '^4\.7\.2\.'
+          "$GODOT_BIN" --headless --path godot --import
+
+      - name: 代表フレームを撮影する（xvfb とソフトウェア描画）
+        run: |
+          set -eu
+          xvfb-run -a python -I -B tools/screenshots/capture_godot.py \
+            --godot "$GODOT_BIN" \
+            --output-dir "$GITHUB_WORKSPACE/screenshots" \
+            --work-dir "$RUNNER_TEMP/screenshot-work" \
+            --seed 4 \
+            --quit-after 1300 \
+            --pick 100,205,425,483,540,598,655,1055,1100,1140,1180
+
+      - name: 撮影結果を Artifact として保存する（14日）
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: obake-screenshots-${{ github.run_id }}
+          path: screenshots/
+          if-no-files-found: error
+          retention-days: 14
