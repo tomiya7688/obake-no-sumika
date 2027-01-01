@@ -112,8 +112,8 @@ class MainWindowDiagnoseTests(unittest.TestCase):
     def test_the_main_window_has_a_validate_button_wired_to_the_diagnosis(self):
         labels = [b.cget("text") for b in find(self.root, "TButton")]
         self.assertIn("プロジェクトを検証", labels)
-        with patch("engine.main_window.show_diagnostics") as shown:
-            self.window._diagnose_project()
+        with patch("engine.project_workspace.show_diagnostics") as shown:
+            self.window._workspace._diagnose_project()
         shown.assert_called_once()
         self.assertEqual(shown.call_args.args[2], [])
         self.assertEqual(self.window.status.get(), "診断: 問題は見つかりませんでした")
@@ -128,8 +128,8 @@ class MainWindowDiagnoseTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        with patch("engine.main_window.show_diagnostics") as shown:
-            self.window._diagnose_project()
+        with patch("engine.project_workspace.show_diagnostics") as shown:
+            self.window._workspace._diagnose_project()
         self.assertEqual([d.code for d in shown.call_args.args[2]], ["event_tag_missing"])
         self.assertIn("起動前に直してください", self.window.status.get())
 

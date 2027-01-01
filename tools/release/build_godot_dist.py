@@ -1,7 +1,8 @@
-"""Godot版（Linux x86_64）の配布 zip を、同じ内容で再生成する。
+"""Godot版（Linux / Windows の x86_64）の配布 zip を、同じ内容で再生成する。
 
 使い方:
     python tools/release/build_godot_dist.py --godot /path/to/Godot --output-dir dist
+    python tools/release/build_godot_dist.py --godot /path/to/Godot --platform windows
 
 Godot 4.x の実行ファイルと、同じ版のエクスポートテンプレートが必要。
 書き出した実行ファイル・パッケージ（.pck）と、共有データ（JSON/PNG）だけを入れる。
@@ -31,7 +32,7 @@ from build_release import (  # noqa: E402
     sha256_of,
 )
 
-README_NAME = "godot_linux_README.txt"
+PLATFORMS = ("linux", "windows")
 
 
 # {
@@ -84,13 +85,14 @@ def run_export(godot: Path, root: Path, preset: str, destination: Path) -> None:
 #   処理: [
 #     1: 一時フォルダーに、書き出した実行ファイルとパッケージを作る
 #     2: 共有データ・ライセンス・VERSION・READMEを置き、配布用の engine_project.json を生成する
-#     3: ファイル順・時刻・権限を固定して zip にする（実行ファイルだけ実行権限つき）
+#     3: ファイル順・時刻・権限を固定して zip にする（Linuxの実行ファイルだけ実行権限つき）
 #   ]
 #   引数: [
 #     root: リポジトリのルート
 #     manifest_path: release_manifest.json
 #     godot: Godot 4 の実行ファイル
 #     output_dir: zip の出力先
+#     platform: 書き出し先（linux または windows。省略時は linux）
 #   ]
 #   戻り値: [
 #     archive: 作った zip のパス
@@ -102,14 +104,19 @@ def run_export(godot: Path, root: Path, preset: str, destination: Path) -> None:
 #     ReleaseBuildError: 設定が不正、書き出しに失敗したとき
 #   ]
 # }
-def build_godot_dist(root: Path, manifest_path: Path, godot: Path, output_dir: Path) -> Path:
+def build_godot_dist(
+    root: Path, manifest_path: Path, godot: Path, output_dir: Path, platform: str = "linux"
+) -> Path:
+    if platform not in PLATFORMS:
+        raise ReleaseBuildError(f"未対応の platform です: {platform}")
     manifest = load_manifest(manifest_path)
-    spec = manifest.get("godot_linux")
+    key = f"godot_{platform}"
+    spec = manifest.get(key)
     if not isinstance(spec, dict) or not spec.get("executable") or not spec.get("preset"):
-        raise ReleaseBuildError("manifest に godot_linux の設定がありません")
+        raise ReleaseBuildError(f"manifest に {key} の設定がありません")
     executable = spec["executable"]
     version = read_version(root)
-    prefix = f"obake-no-sumika-godot-linux-v{version}"
+    prefix = f"obake-no-sumika-godot-{platform}-v{version}"
     with tempfile.TemporaryDirectory(prefix="godot-dist-") as directory:
         staging = Path(directory)
         run_export(godot, root, spec["preset"], staging / executable)
@@ -123,7 +130,7 @@ def build_godot_dist(root: Path, manifest_path: Path, godot: Path, output_dir: P
             encoding="utf-8",
             newline="\n",
         )
-        shutil.copyfile(Path(__file__).with_name(README_NAME), staging / "README.txt")
+        shutil.copyfile(Path(__file__).with_name(f"{key}_README.txt"), staging / "README.txt")
         pack = Path(executable).with_suffix(".pck").name
         if not (staging / pack).is_file():
             raise ReleaseBuildError(f"書き出しに {pack} がありません")
@@ -131,20 +138,41 @@ def build_godot_dist(root: Path, manifest_path: Path, godot: Path, output_dir: P
             path.relative_to(staging).as_posix() for path in staging.rglob("*") if path.is_file()
         )
         destination = output_dir / f"{prefix}.zip"
-        build_archive(staging, files, prefix, destination, executable=frozenset({executable}))
+        runnable = frozenset({executable}) if platform == "linux" else frozenset()
+        build_archive(staging, files, prefix, destination, executable=runnable)
     return destination
 
 
+# {
+#   責務: [
+#     main: コマンドラインから Godot版の配布 zip を作る
+#   ]
+#   処理: [
+#     1: 引数を読む（--platform の省略時は linux）
+#     2: zip を作り、SHA256 とファイル名を表示する。失敗は理由を表示する
+#   ]
+#   引数: [
+#     argv: コマンドライン引数（省略時は実行時の引数）
+#   ]
+#   戻り値: [
+#     code: 成功は0、失敗は1
+#   ]
+# }
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", type=Path, required=True, help="Godot 4 の実行ファイル")
     parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "dist")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT)
+    parser.add_argument("--platform", choices=PLATFORMS, default="linux")
     args = parser.parse_args(argv)
     try:
         archive = build_godot_dist(
-            args.root.resolve(), args.manifest, args.godot.resolve(), args.output_dir
+            args.root.resolve(),
+            args.manifest,
+            args.godot.resolve(),
+            args.output_dir,
+            args.platform,
         )
     except (ReleaseBuildError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"godot dist build failed: {error}", file=sys.stderr)

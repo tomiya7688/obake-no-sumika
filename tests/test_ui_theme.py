@@ -166,6 +166,12 @@ class WindowThemeTests(unittest.TestCase):
         MainWindow(self.root, manifest, ProcessLauncher(manifest))
         self.assert_dark(self.root)
 
+    def test_home_view(self) -> None:
+        window = MainWindow(self.root)
+        self.assert_dark(self.root)
+        window.try_open(PROJECT_DIR / "missing.json")
+        self.assert_dark(self.root)
+
     def test_object_editor(self) -> None:
         with mock.patch.object(object_editor, "messagebox"):
             editor = object_editor.ObjectEditor(self.root)

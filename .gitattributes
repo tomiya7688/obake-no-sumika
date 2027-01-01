@@ -1,3 +1,5 @@
 # cmd.exe misreads batch files with LF-only line endings; always check them out as CRLF.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Notepad で読む Windows 配布物の README
+tools/release/godot_windows_README.txt text eol=crlf

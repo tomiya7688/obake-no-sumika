@@ -38,6 +38,7 @@
 | `godot/tests/test_hover.gd` | 回転・振り返り・重なり・画面端・入力変換・全画面の検証 | シーン、名前表示、注入したマウス/キー入力 |
 | `godot/tests/test_ghost_sway.gd` | 移動・旋回・宙返りを含む長時間シミュレーションで、1フレームの傾きの変化が0.02rad以下であることを検証 | ゴーストモデル |
 | `godot/tests/test_ghost_light.gd` | ライトの外の無反応、入場時1回の抽選、逃走の時間と速さ、flee 0と既定値、会話中の無反応、行動抽選への非混入、余韻の浮遊を検証 | ゴーストモデル |
+| `godot/tests/test_ghost_startle.gd` | 驚かしのきっかけ、30秒ごとの再抽選と10分間の繰り返し、ポインター無しでの乱数不変、流れと2匹の差、拡縮、中断、画面側の配線を検証 | ゴーストモデル、シーン |
 | `godot/tests/test_shadows.gd` | 影の画像、宙返り終了時の連続性、床と岩の描画順を検証 | モデル、影、実描画のピクセル比較 |
 | `godot/tests/test_vignette.gd` | 減光設定と画像、前景保護、画面サイズ・入力非干渉の検証 | 検証関数、読込アダプター、シーン、実描画のピクセル比較 |
 | `godot/tests/test_motes.gd` | 粒子設定と時間更新、再出現、乱数独立性、描画・入力の検証 | 粒子モデル、シーン、実描画のピクセル比較 |
@@ -74,6 +75,7 @@ flowchart LR
 - 宙返りは5.8〜8.2秒の一周。直進を加えた楕円軌道で進行方向へ離脱する。Godotは時計回りが正なので回転符号はpygameとは逆。空間が足りない時は前進に戻る。
 - 左クリックで左右に60pxずつ間隔を取った位置へ寄る。宙返りや振り返りは中断せず完了してから向かい、到着後は通常AIへ戻る。
 - 右ボタンを押している間だけ、カーソル位置に半径80pxの光の円を出す（時間は止めない）。円へ入った瞬間に `flee` の重み（%、未指定は100）で1回抽選し、当たればその向きへ最長1.2秒逃げる。逃げ終わると0.8秒その場で浮き、会話・イベント中は反応しない。設計は [0002-light-reaction](decisions/0002-light-reaction.md)。
+- ポインターが約4秒静止すると、手の空いた1匹が `startle` の重み（%、未指定は0）で抽選し（静止中は30秒ごと）、そっと近づいて「ばあ！」と跳ねる。クリック、光、会話の開始、ポインターの退出で中断する。設計は [0005-startle-behavior](decisions/0005-startle-behavior.md)。
 - F11 / Alt+Enterで全画面切替、Escで終了。共有配置の `visible` を尊重しゲーム機は初期非表示。
 
 ## 通常会話
@@ -241,7 +243,7 @@ Pythonと共有39ケースで比較し、整数値の小数表記の違いは別
 
 読込アダプターはJSONの各パスフィールドにプロジェクト相対パスだけを許可する。ルート外参照、絶対フィールドパス、リンク経由、欠落画像を拒否し、エラーで終了する。リンクは `..` を正規化する前にも拒否する。絶対パス・リンク・非文字列の互換変換や、部屋/キャラクターを含むPythonの全検証条件との一致はまだ対象外。Godotの起動シーンは `main.tscn` であり、Pythonマニフェストの `game.py` を実行しない。読込で共有JSONを書き換えない。
 
-Godotの書き出し（Linux x86_64）は、実行ファイルとパッケージを共有データと並べる形で対応済み。書き出した版は、`--content-root` が無ければ実行ファイルのあるフォルダーを読む（ソース起動は従来どおり `godot/` の親）。組み立て・再現性・展開しただけの起動は `tools/release/build_godot_dist.py` と `tests/test_godot_dist.py` で確認する。Windows版（コード署名が必要、#100）、CIでの自動生成、実画面での確認は未対応。手順は [配布物の検証手順](配布物の検証手順.md)、起動コマンドとGodot実行ファイルの指定は [Godot版README](../godot/README.md) を参照。
+Godotの書き出し（Linux / Windows x86_64）は、実行ファイルとパッケージを共有データと並べる形で対応済み。書き出した版は、`--content-root` が無ければ実行ファイルのあるフォルダーを読む（ソース起動は従来どおり `godot/` の親）。組み立て・再現性・展開しただけの起動は `tools/release/build_godot_dist.py` と `tests/test_godot_dist.py` で確認する。CI（`.github/workflows/godot-dist.yml`）が両方の zip を作り、Windows 版は起動まで確認する。コード署名（#100）と実画面での確認は未対応。手順は [配布物の検証手順](配布物の検証手順.md)、起動コマンドとGodot実行ファイルの指定は [Godot版README](../godot/README.md) を参照。
 
 背景ポリゴン座標は [基本契約](../spec/map/polygon_geometry.md) の35ケースでPythonと比較する。3点以上・各点のXY整数値を全層で画像読込前に確認する。Godotの共有範囲は絶対値2^53-1以下、整数値の小数表記やPythonの任意精度整数との差は専用テストで明記する。画面外・負座標、重複/共線は許可し、形の描画可能性や画素一致は保証しない。読込でJSONを変更せず、失敗後の再利用も確認する。
 
@@ -326,6 +328,6 @@ GUIへ接続する時は未完了でresultを待たず、main threadのafter等�
 
 ## 未移植
 
-Windows版・CI・実画面を除く配布構成は対応済み（上の配布の節）。Python/Godot評価ログの比較は、形と範囲を比べる `tools/evaluation_compare/` を追加済み（値は比べない）。`--require-godot` の評価が、Godotのログを作ってPythonのログと比べる。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
+実画面での確認とコード署名を除く配布構成は対応済み（上の配布の節）。Python/Godot評価ログの比較は、形と範囲を比べる `tools/evaluation_compare/` を追加済み（値は比べない）。`--require-godot` の評価が、Godotのログを作ってPythonのログと比べる。準備workerと子プロセス/ログ取得APIは上記の範囲で実装済み。エンジンGUIの「ゲームを実行（Godot）」ボタンは次節のとおり接続済み（Godot実行ファイルの選択画面は未実装で、`GODOT_BIN`・PATHの順に検出する）。システムに日本語フォントがない環境や配布時のフォント同梱は後続対応。
 
 評価ログは10フレームごとに `frame`、`ghosts`（name/x/y/vx/vy/facing/action/turning/spin/target/talk）、`conversation`（phase/initiator/step/completed/movers/event/last_event）、`objects`（id/tag/x/y/visible/glowing）をJSONLに記録する。eventにはid/phase/timerを含む。Python版の評価ログとの完全互換ではない。

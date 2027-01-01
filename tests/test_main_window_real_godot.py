@@ -60,8 +60,8 @@ class MainWindowRealGodotTests(unittest.TestCase):
 
     def godot_button(self, window: MainWindow):
         """Godot版を選んだ状態の実行ボタンを返す。"""
-        window._runtime.set("godot")
-        button = window._run_button
+        window._workspace._runtime.set("godot")
+        button = window._workspace._run_button
         self.assertIsNotNone(button)
         assert button is not None
         return button
@@ -77,12 +77,17 @@ class MainWindowRealGodotTests(unittest.TestCase):
         window = self.window()
         statuses: list[str] = []
         window.status.trace_add("write", lambda *_: statuses.append(window.status.get()))
-        with patch("engine.main_window.messagebox.showerror") as error:
+        # 準備の失敗（作業画面）と、起動後の異常終了（監視）の両方を見る。モジュールごと差し替えて取り違えを防ぐ
+        with (
+            patch("engine.project_workspace.messagebox") as workspace_box,
+            patch("engine.launch_monitor.messagebox") as monitor_box,
+        ):
             self.godot_button(window).invoke()
             self.assertEqual(window.status.get(), "Godot版を準備しています")
             self.assertTrue(self.godot_button(window).instate(["disabled"]))
             self.wait_for(lambda: "が終了しました" in window.status.get())
-            error.assert_not_called()
+            workspace_box.showerror.assert_not_called()
+            monitor_box.showerror.assert_not_called()
         # 準備 → 起動の確認 → 終了の順に、状態が進む
         order = [
             next(i for i, text in enumerate(statuses) if key in text)
@@ -90,7 +95,7 @@ class MainWindowRealGodotTests(unittest.TestCase):
         ]
         self.assertEqual(order, sorted(order))
         self.assertTrue(self.godot_button(window).instate(["!disabled"]))
-        self.assertEqual(window._launch_poll_ids, set())
+        self.assertEqual(window._monitor._launch_poll_ids, set())
         # Godotが実際に動いた証拠: ログに、会話の読込と、指定フレームでの正常終了が残る
         logs = sorted(Path(self.logs.name).glob("godot-*.log"))
         self.assertEqual(len(logs), 1)
@@ -105,8 +110,8 @@ class MainWindowRealGodotTests(unittest.TestCase):
             manifest = load_project_manifest(manifest_path)
             launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
             window = MainWindow(self.root, manifest, launcher)
-            self.assertEqual(window._runtime_buttons, {})
-            self.assertEqual(window._runtime.get(), "python")
+            self.assertEqual(window._workspace._runtime_buttons, {})
+            self.assertEqual(window._workspace._runtime.get(), "python")
 
     def test_a_project_godot_cannot_run_is_reported_in_the_window(self) -> None:
         # 起動準備を通る構成で、Godotが部屋データを読み込んだときのエラーを確認する。
@@ -116,7 +121,7 @@ class MainWindowRealGodotTests(unittest.TestCase):
             manifest.content["room"].write_text("{", encoding="utf-8")
             launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
             window = MainWindow(self.root, manifest, launcher)
-            with patch("engine.main_window.messagebox.showerror") as error:
+            with patch("engine.launch_monitor.messagebox.showerror") as error:
                 self.godot_button(window).invoke()
                 self.wait_for(lambda: error.called, seconds=60)
             self.assertIn("異常終了しました（終了コード: 1）", window.status.get())

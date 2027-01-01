@@ -71,5 +71,22 @@
       "LICENSE.md",
       "VERSION"
     ]
+  },
+  "godot_windows": {
+    "description": "Godot版（Windows x86_64）。書き出した実行ファイルと、同じフォルダーの共有データ（JSON/PNG）だけを入れる。Pythonは含めない",
+    "executable": "ObakeNoSumika.exe",
+    "preset": "Windows Desktop",
+    "include": [
+      "game_content.json",
+      "characters.json",
+      "conversations.json",
+      "events.json",
+      "placed_objects.json",
+      "room.json",
+      "assets",
+      "objects",
+      "LICENSE.md",
+      "VERSION"
+    ]
   }
 }

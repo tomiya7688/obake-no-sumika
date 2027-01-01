@@ -13,7 +13,8 @@ DEFAULT_MANIFEST = Path(__file__).resolve().parent / "engine_project.json"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="プロジェクト統合エンジン")
-    parser.add_argument("--project", type=Path, default=DEFAULT_MANIFEST)
+    # 省略（None）はGUIではホーム、CLIの各操作では同梱の定義を使う
+    parser.add_argument("--project", type=Path)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--validate", action="store_true")
     action.add_argument("--describe", action="store_true", help="プロジェクト構成をJSONで表示")
@@ -50,6 +51,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    project = args.project or DEFAULT_MANIFEST
+    if not (args.validate or args.describe or args.diagnose or args.playtest_godot):
+        return run_gui(args.project)
     if args.playtest_godot:
         from engine.godot_runner import run_godot
 
@@ -59,7 +63,7 @@ def main() -> int:
         )
         try:
             return run_godot(
-                args.project,
+                project,
                 executable=args.godot_bin,
                 headless=args.headless,
                 test_frames=args.test_frames,
@@ -72,7 +76,7 @@ def main() -> int:
     if args.diagnose:
         from engine.project_diagnostics import ERROR, diagnose_project, summarize, to_json
 
-        diagnostics = diagnose_project(args.project)
+        diagnostics = diagnose_project(project)
         if args.json:
             print(to_json(diagnostics))
         else:
@@ -85,10 +89,10 @@ def main() -> int:
             )
         return 1 if any(item.severity == ERROR for item in diagnostics) else 0
     try:
-        manifest = load_project_manifest(args.project)
+        manifest = load_project_manifest(project)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(
-            f"プロジェクト定義を読み込めませんでした ({args.project}): {exc}",
+            f"プロジェクト定義を読み込めませんでした ({project}): {exc}",
             file=sys.stderr,
         )
         return 1
@@ -98,23 +102,32 @@ def main() -> int:
             f"/ content={len(manifest.content)}"
         )
         return 0
-    if args.describe:
 
-        def relative(path: Path) -> str:
-            return path.relative_to(manifest.root).as_posix()
+    def relative(path: Path) -> str:
+        return path.relative_to(manifest.root).as_posix()
 
-        description = {
-            "name": manifest.name,
-            "project_type": manifest.project_type,
-            "entrypoint": relative(manifest.entrypoint),
-            "editors": [
-                {"id": editor.id, "label": editor.label, "script": relative(editor.script)}
-                for editor in manifest.editors
-            ],
-            "content": {name: relative(path) for name, path in manifest.content.items()},
-        }
-        print(json.dumps(description, ensure_ascii=True, indent=2))
-        return 0
+    description = {
+        "name": manifest.name,
+        "project_type": manifest.project_type,
+        "entrypoint": relative(manifest.entrypoint),
+        "editors": [
+            {"id": editor.id, "label": editor.label, "script": relative(editor.script)}
+            for editor in manifest.editors
+        ],
+        "content": {name: relative(path) for name, path in manifest.content.items()},
+    }
+    print(json.dumps(description, ensure_ascii=True, indent=2))
+    return 0
+
+
+# {
+#   "責務": "GUIを起動する。--project が無ければホーム、あれば作業画面（読めなければ理由を出したホーム）",
+#   "処理": "Tkを読み込み、MainWindow を作り、指定があれば try_open で開いてからイベントループに入る",
+#   "引数": {"project": "--project の値（省略時は None）"},
+#   "戻り値": "終了コード",
+#   "エラー": "Tkinterが無い場合は RuntimeError"
+# }
+def run_gui(project: Path | None) -> int:
     try:
         import tkinter as tk
     except ModuleNotFoundError as exc:
@@ -122,10 +135,11 @@ def main() -> int:
             "GUIの起動にはTkinterが必要です。--validate はTkinterなしで実行できます。"
         ) from exc
     from engine.main_window import MainWindow
-    from engine.process_launcher import ProcessLauncher
 
     root = tk.Tk()
-    MainWindow(root, manifest, ProcessLauncher(manifest))
+    window = MainWindow(root)
+    if project is not None:
+        window.try_open(project)
     root.mainloop()
     return 0
 

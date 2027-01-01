@@ -70,7 +70,7 @@
 - `id` は会話・イベントとの接続に使うため、現在のゲームでは `kadoka` と `maru` を維持する。
 - 画像はプロジェクト内の相対パスだけを許可する。
 - 2匹を同じ身長・横並びにするときは `display_height` と開始位置Yを同じにする。
-- `behavior_weights` は任意の `{行動名: 重み}`。未指定行動は共通AIの既定重みを使い、`0` はその行動を選ばない。既知の行動は `stop`、`forward`、`turn`、`loop`、`dash`、`seek_talk`、`water_stop`。
+- `behavior_weights` は任意の `{行動名: 重み}`。未指定行動は共通AIの既定重みを使い、`0` はその行動を選ばない。既知の行動は `stop`、`forward`、`turn`、`loop`、`dash`、`seek_talk`、`water_stop`。Godot版だけが使うキーは `bath`（重み、未指定は2）、`flee`（光に反応する確率%、未指定は100）、`startle`（静止したポインターを驚かす確率%、未指定は0）。
 
 会話1件:
 
