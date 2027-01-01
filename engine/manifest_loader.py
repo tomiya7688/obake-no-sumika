@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from .editor_definition import EditorDefinition
-from .project_manifest import ProjectManifest
+from .project_manifest import GODOT, PYTHON, RUNTIMES, ProjectManifest
 
 
 # {
@@ -212,11 +212,47 @@ def load_project_type(raw_type: object) -> str:
 
 # {
 #   責務: [
+#     load_runtimes: 省略できる runtimes（選べる実行方式の一覧）を検証して読む
+#   ]
+#   処理: [
+#     1: 省略（None）なら python だけの一覧を返す
+#     2: 一覧でない・空・文字列でない要素・python と godot 以外の値・重複は読込エラーにする
+#     3: project_type が standard でないのに godot を含む場合は読込エラーにする
+#   ]
+#   引数: [
+#     raw_runtimes: マニフェストの runtimes の値（省略時は None）
+#     project_type: 検証済みのプロジェクトの種類
+#   ]
+#   戻り値: [
+#     runtimes: 検証済みの実行方式の一覧（順序を保持し、先頭が既定）
+#   ]
+#   エラー: [
+#     ValueError: 値が不正な場合
+#   ]
+# }
+def load_runtimes(raw_runtimes: object, project_type: str) -> tuple[str, ...]:
+    """Validate the optional runtimes list."""
+    if raw_runtimes is None:
+        return (PYTHON,)
+    if not isinstance(raw_runtimes, list) or not raw_runtimes:
+        raise ValueError("runtimes must be a non-empty list")
+    # 表記違い（Godot や前後の空白）は直さずに拒否する
+    if not all(isinstance(value, str) and value in RUNTIMES for value in raw_runtimes):
+        raise ValueError(f"runtimes values must be one of {RUNTIMES}")
+    if len(set(raw_runtimes)) != len(raw_runtimes):
+        raise ValueError("runtimes must not contain duplicates")
+    if GODOT in raw_runtimes and project_type != "standard":
+        raise ValueError("runtimes can contain godot only when project_type is standard")
+    return tuple(raw_runtimes)
+
+
+# {
+#   責務: [
 #     load_project_manifest: engine_project.json を読み、検証して ProjectManifest にまとめる
 #   ]
 #   処理: [
 #     1: schema_version が1か、名前が空でないか確かめる
-#     2: entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
+#     2: runtimes・entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
 #     3: 検証済みの内容を ProjectManifest にまとめる
 #   ]
 #   引数: [
@@ -242,6 +278,7 @@ def load_project_manifest(manifest_path: Path) -> ProjectManifest:
     if not name:
         raise ValueError("Project name is required")
     project_type = load_project_type(raw.get("project_type"))
+    runtimes = load_runtimes(raw.get("runtimes"), project_type)
     root = manifest_path.parent
     entrypoint = resolve_project_path(root, raw.get("entrypoint"))
     if not entrypoint.is_file():
@@ -251,5 +288,5 @@ def load_project_manifest(manifest_path: Path) -> ProjectManifest:
     inline_content = load_content_paths(root, raw.get("content", {}))
     content = {**external_content, **inline_content}
     return ProjectManifest(
-        1, name, project_type, root, entrypoint, editors, content, content_manifest
+        1, name, project_type, root, entrypoint, editors, content, content_manifest, runtimes
     )

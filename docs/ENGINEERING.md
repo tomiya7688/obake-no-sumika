@@ -6,7 +6,7 @@ AIエージェント(Claude/Codex)が安全に作業を繰り返し、結果を�
 
 | 項目 | 内容 |
 |---|---|
-| 検証コマンド | `python -m pytest` (`.venv` がある場合は `.\.venv\Scripts\python.exe -m pytest`) と `scripts/evaluate_project.py` |
+| 検証コマンド | `python -m unittest discover -s tests -v` (`.venv` がある場合は `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`) と `scripts/evaluate_project.py` |
 | 整形 | `E:/projects/FORMATTER_OPERATIONS.md` に従う(変更ファイルだけ) |
 | CI | あり(.github/workflows) |
 | 危険操作の制限 | グローバルのフック(`~/.claude/hooks/guard.py`)と権限設定に従う。迂回しない |

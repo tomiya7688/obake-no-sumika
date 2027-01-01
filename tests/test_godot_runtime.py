@@ -258,6 +258,11 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertIn("failures=0", output)
         self.assertIn("GODOT_GHOST_LIGHT_TESTS", output)
 
+    def test_ghost_bathes_and_partner_watches(self) -> None:
+        output = self.run_godot("--script", "res://tests/test_ghost_bath.gd")
+        self.assertIn("failures=0", output)
+        self.assertIn("GODOT_GHOST_BATH_TESTS", output)
+
     def test_background_vignette_and_layering(self) -> None:
         output = self.run_godot("--script", "res://tests/test_vignette.gd")
         self.assertIn("failures=0", output)

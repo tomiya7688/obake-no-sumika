@@ -11,7 +11,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 from .diagnostics_dialog import show_diagnostics
-from .playtest import GODOT, PlaytestResult, PlaytestService
+from .playtest import PlaytestResult, PlaytestService
 
 # 起動の完了を確かめる間隔（ミリ秒）。UIスレッドを止めないための after の周期
 PLAYTEST_CHECK_MS = 100
@@ -67,7 +67,7 @@ def _show_result(
 #     root: 親ウィンドウ
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
 #     status: 状態表示の変数
-#     runtime: godot または python
+#     runtime: godot または python。None（省略）なら定義の runtimes の先頭
 #   ]
 #   戻り値: [
 #     result: プレイテストの結果
@@ -80,7 +80,7 @@ def playtest(
     root: tk.Misc,
     project_dir: Path,
     status: tk.StringVar,
-    runtime: str = GODOT,
+    runtime: str | None = None,
 ) -> PlaytestResult:
     status.set("検証してプレイテストを起動しています")
     root.update_idletasks()
@@ -101,7 +101,7 @@ def playtest(
 #   ]
 #   引数: [
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
-#     runtime: godot または python
+#     runtime: godot または python。None（省略）なら定義の runtimes の先頭
 #   ]
 #   戻り値: [
 #     future: PlaytestResult を持つ Future（例外は結果として持つ）
@@ -110,7 +110,7 @@ def playtest(
 #     ワーカースレッドを1つ起動する。Tkの操作はしない
 #   ]
 # }
-def start_playtest(project_dir: Path, runtime: str = GODOT) -> Future[PlaytestResult]:
+def start_playtest(project_dir: Path, runtime: str | None = None) -> Future[PlaytestResult]:
     future: Future[PlaytestResult] = Future()
     service = PlaytestService(project_dir / "engine_project.json")
 
@@ -185,7 +185,7 @@ def report_start_result(
 #     root: 親ウィンドウ（閉じた時に後片付けする）
 #     project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
 #     status: 状態表示の変数
-#     runtime: godot または python
+#     runtime: godot または python。None（省略）なら定義の runtimes の先頭
 #     _future: 起動中の結果（起動中でなければNone）
 #     _after_id: 次の完了確認の予約ID（予約がなければNone）
 #   ]
@@ -203,7 +203,7 @@ class PlaytestLauncher:
     #     root: 親ウィンドウ
     #     project_dir: 対象プロジェクトのフォルダー
     #     status: 状態表示の変数
-    #     runtime: godot または python
+    #     runtime: godot または python。None（省略）なら定義の runtimes の先頭
     #   ]
     #   戻り値: []
     #   副作用: [
@@ -215,7 +215,7 @@ class PlaytestLauncher:
         root: tk.Misc,
         project_dir: Path,
         status: tk.StringVar,
-        runtime: str = GODOT,
+        runtime: str | None = None,
     ) -> None:
         self.root = root
         self.project_dir = project_dir

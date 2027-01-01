@@ -16,10 +16,11 @@ from .manifest_loader import load_project_manifest
 from .process_launcher import LaunchedProcess, ProcessLauncher, mark_intentional_stop
 from .project_diagnostics import ERROR, Diagnostic, diagnose_project, summarize
 
+# PYTHON はこのモジュールからも参照できるように再公開する
+from .project_manifest import GODOT, RUNTIMES
+from .project_manifest import PYTHON as PYTHON
+
 STATE_FILE_NAME = "playtest.json"
-GODOT = "godot"
-PYTHON = "python"
-RUNTIMES = (GODOT, PYTHON)
 TERMINATE_WAIT_SECONDS = 5.0
 # Windowsだけにある定数。他の環境では0（指定なし）
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -408,10 +409,10 @@ class PlaytestService:
     #   処理: [
     #     1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
     #     2: 前回のプレイテストが動いていれば止める（常に最新の1つだけを動かす）
-    #     3: 指定ランタイムで起動し、pidを記録する
+    #     3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する
     #   ]
     #   引数: [
-    #     runtime: godot または python
+    #     runtime: godot または python。None（省略）なら定義の runtimes の先頭
     #   ]
     #   戻り値: [
     #     result: PlaytestResult
@@ -423,8 +424,8 @@ class PlaytestService:
     #     起動の失敗は例外にせず failed で返す
     #   ]
     # }
-    def start(self, runtime: str = GODOT) -> PlaytestResult:
-        if runtime not in RUNTIMES:
+    def start(self, runtime: str | None = None) -> PlaytestResult:
+        if runtime is not None and runtime not in RUNTIMES:
             raise ValueError(f"runtime must be one of {RUNTIMES}: {runtime}")
         diagnostics = tuple(diagnose_project(self.manifest_path))
         errors = [item for item in diagnostics if item.severity == ERROR]
@@ -436,7 +437,10 @@ class PlaytestService:
                 diagnostics,
             )
         try:
-            launcher = ProcessLauncher(load_project_manifest(self.manifest_path))
+            manifest = load_project_manifest(self.manifest_path)
+            # 省略時は定義の先頭の方式を使う。起動できなくても別の方式へは切り替えない
+            selected = runtime or manifest.runtimes[0]
+            launcher = ProcessLauncher(manifest)
             found = self._verified_pid()
             previous: int | None = None
             if found is not None:
@@ -453,7 +457,7 @@ class PlaytestService:
                 previous = pid
             launched = (
                 launcher.launch_godot(**self.godot_options)
-                if runtime == GODOT
+                if selected == GODOT
                 else launcher.launch_game()
             )
         except (OSError, ValueError) as error:
@@ -463,7 +467,7 @@ class PlaytestService:
             json.dumps(
                 {
                     "pid": launched.process.pid,
-                    "runtime": runtime,
+                    "runtime": selected,
                     "identity": _process_identity(launched.process.pid),
                 }
             ),
@@ -473,7 +477,7 @@ class PlaytestService:
         note = f"（警告{counts['warning']}件）" if counts.get("warning") else ""
         return PlaytestResult(
             "started",
-            f"{'Godot版' if runtime == GODOT else 'Python版'}を起動しました{note}",
+            f"{'Godot版' if selected == GODOT else 'Python版'}を起動しました{note}",
             diagnostics,
             launched,
             restarted=previous is not None,

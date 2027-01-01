@@ -186,6 +186,29 @@ class PlaytestServiceTests(unittest.TestCase):
         self.service.state_path.write_text("not json", encoding="utf-8")
         self.assertIsNone(self.service.running_pid())
 
+    def test_omitted_runtime_uses_the_first_runtime_of_the_manifest(self) -> None:
+        result = self.service.start()
+        self.assertEqual(result.status, "started", result.message)
+        state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state["runtime"], PYTHON)
+
+    def test_a_godot_first_manifest_never_falls_back_to_python(self) -> None:
+        manifest = json.loads(self.service.manifest_path.read_text(encoding="utf-8"))
+        manifest["runtimes"] = ["godot", "python"]
+        self.service.manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        with (
+            mock.patch.object(
+                ProcessLauncher, "launch_godot", side_effect=FileNotFoundError("Godotがありません")
+            ) as godot,
+            mock.patch.object(ProcessLauncher, "launch_game") as python,
+        ):
+            result = self.service.start()
+        self.assertEqual(result.status, "failed")
+        self.assertIn("Godotがありません", result.message)
+        godot.assert_called_once()
+        python.assert_not_called()
+        self.assertFalse(self.service.state_path.exists())
+
     def test_unknown_runtime_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             self.service.start("flash")
@@ -562,14 +585,14 @@ class MainWindowPlaytestTests(unittest.TestCase):
         self.root.update()
         return self.window._playtest_future is None
 
-    def test_button_targets_the_open_project_with_the_runtime_for_its_type(self) -> None:
+    def test_button_targets_the_open_project_with_the_selected_runtime(self) -> None:
         done: Future[PlaytestResult] = Future()
         done.set_result(PlaytestResult("started", "ok"))
         with mock.patch.object(playtest_ui, "start_playtest", return_value=done) as start:
             self.window._playtest()
             self.assertTrue(wait_until(self.pump_idle))
-        expected = playtest_ui.GODOT if self.manifest.project_type == "standard" else PYTHON
-        start.assert_called_once_with(self.manifest.root, expected)
+        # テンプレートの定義には runtimes がないため、Python版になる
+        start.assert_called_once_with(self.manifest.root, PYTHON)
         self.assertEqual(self.window.status.get(), "ok")
 
     def test_click_starts_once_and_a_second_click_restarts(self) -> None:
