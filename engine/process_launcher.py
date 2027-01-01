@@ -6,7 +6,7 @@ import sys
 import tempfile
 import threading
 from concurrent.futures import Future
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -181,7 +181,8 @@ class ProcessLauncher:
     #   処理: [
     #     1: 標準プロジェクトかを確かめる
     #     2: prepare_godot_invocation で検証と引数の組み立てを同期的に行う
-    #     3: launch_prepared_godot で起動する
+    #     3: watch_content が真なら、ゲーム側の引数（-- の後ろ）の末尾へ --watch-content を足す
+    #     4: launch_prepared_godot で起動する
     #   ]
     #   引数: [
     #     executable: Godotの実行ファイル（省略可）
@@ -189,6 +190,7 @@ class ProcessLauncher:
     #     test_frames: 終了するフレーム数（省略可）
     #     seed: 乱数の種（省略可）
     #     evaluation_log: 評価ログの出力先（省略可）
+    #     watch_content: 起動中に会話データの変更を読み直させるか（プレイテストだけが使う）
     #   ]
     #   戻り値: [
     #     launched: 起動したプロセス（LaunchedProcess）
@@ -202,6 +204,7 @@ class ProcessLauncher:
         test_frames: int | None = None,
         seed: int | None = None,
         evaluation_log: Path | None = None,
+        watch_content: bool = False,
     ) -> LaunchedProcess:
         """Prepare synchronously; then return without waiting for Godot to exit."""
         if self.manifest.project_type != "standard":
@@ -218,6 +221,8 @@ class ProcessLauncher:
             expected_manifest=self.manifest,
             **extra,
         )
+        if watch_content:
+            invocation = replace(invocation, command=(*invocation.command, "--watch-content"))
         return self.launch_prepared_godot(invocation)
 
     # {

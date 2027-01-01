@@ -278,6 +278,41 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertIn("failures=0", output)
         self.assertIn("GODOT_MOTE_TESTS", output)
 
+    # {
+    #   "責務": "会話の読み直しを、書き換えてよい写しの上で実Godotに確かめさせる",
+    #   "処理": "--watch-content の有無で2回起動し、引数が無ければ監視しないことも確かめる",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_conversation_reload(self) -> None:
+        for extra in (["--watch-content"], []):
+            with tempfile.TemporaryDirectory(prefix="reload 日本語 ") as directory:
+                root = Path(directory)
+                self.source_fixture(root)
+                result = subprocess.run(
+                    [
+                        str(GODOT),
+                        "--headless",
+                        "--path",
+                        str(ROOT / "godot"),
+                        "--script",
+                        "res://tests/test_content_reload.gd",
+                        "--",
+                        "--content-root",
+                        str(root),
+                        *extra,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=90,
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, output)
+                self.assertIn("failures=0", output)
+                self.assertNotIn("SCRIPT ERROR:", output)
+
     def test_engine_cli_playtest_runs_real_godot(self) -> None:
         result = self.engine_playtest(ROOT / "engine_project.json")
         output = result.stdout + result.stderr

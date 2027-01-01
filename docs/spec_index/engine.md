@@ -1165,12 +1165,13 @@
 
 - 種類: method
 - シグネチャ: `def start(self, runtime: str | None=None) -> PlaytestResult`
-- 場所: `engine/playtest.py:427`
+- 場所: `engine/playtest.py:428`
 - 責務: start: 検証→（実行中なら停止）→起動までを1回で行い、結果を返す
 - 処理:
   - 1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
   - 2: 前回のプレイテストが動いていれば止める（常に最新の1つだけを動かす）
-  - 3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する
+  - 3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する。
+  - 画面で遊ぶ Godot版（headless・test_frames・evaluation_log なし）には会話の監視を付ける
 - 引数:
   - runtime: godot または python。None（省略）なら定義の runtimes の先頭
 - 戻り値:
@@ -1451,19 +1452,21 @@
 ### `engine.process_launcher.ProcessLauncher.launch_godot`
 
 - 種類: method
-- シグネチャ: `def launch_godot(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> LaunchedProcess`
-- 場所: `engine/process_launcher.py:197`
+- シグネチャ: `def launch_godot(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None, watch_content: bool=False) -> LaunchedProcess`
+- 場所: `engine/process_launcher.py:199`
 - 責務: launch_godot: 標準プロジェクトを Godot で起動し、終了を待たずに返す
 - 処理:
   - 1: 標準プロジェクトかを確かめる
   - 2: prepare_godot_invocation で検証と引数の組み立てを同期的に行う
-  - 3: launch_prepared_godot で起動する
+  - 3: watch_content が真なら、ゲーム側の引数（-- の後ろ）の末尾へ --watch-content を足す
+  - 4: launch_prepared_godot で起動する
 - 引数:
   - executable: Godotの実行ファイル（省略可）
   - headless: 画面なしで実行するか
   - test_frames: 終了するフレーム数（省略可）
   - seed: 乱数の種（省略可）
   - evaluation_log: 評価ログの出力先（省略可）
+  - watch_content: 起動中に会話データの変更を読み直させるか（プレイテストだけが使う）
 - 戻り値:
   - launched: 起動したプロセス（LaunchedProcess）
 
@@ -1471,7 +1474,7 @@
 
 - 種類: method
 - シグネチャ: `def prepare_godot_async(self, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/process_launcher.py:242`
+- 場所: `engine/process_launcher.py:247`
 - 責務: prepare_godot_async: Godot起動の準備を非同期に行い、結果の Future を返す（起動はしない）
 - 処理:
   - 1: 引数と選択中の定義を渡して prepare_godot_invocation_async を呼ぶ
@@ -1489,7 +1492,7 @@
 
 - 種類: method
 - シグネチャ: `def launch_prepared_godot(self, invocation: GodotInvocation) -> LaunchedProcess`
-- 場所: `engine/process_launcher.py:284`
+- 場所: `engine/process_launcher.py:289`
 - 責務: launch_prepared_godot: 準備済みの Godot 起動引数で起動する
 - 処理:
   - 1: 型と選択が準備時から変わっていないか確かめる

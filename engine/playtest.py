@@ -409,7 +409,8 @@ class PlaytestService:
     #   処理: [
     #     1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
     #     2: 前回のプレイテストが動いていれば止める（常に最新の1つだけを動かす）
-    #     3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する
+    #     3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する。
+    #        画面で遊ぶ Godot版（headless・test_frames・evaluation_log なし）には会話の監視を付ける
     #   ]
     #   引数: [
     #     runtime: godot または python。None（省略）なら定義の runtimes の先頭
@@ -455,8 +456,12 @@ class PlaytestService:
                     )
                 _terminate(pid)
                 previous = pid
+            # 自動実行（評価・検証）には付けない。結果を変えないため
+            watch = not any(
+                self.godot_options.get(key) for key in ("headless", "test_frames", "evaluation_log")
+            )
             launched = (
-                launcher.launch_godot(**self.godot_options)
+                launcher.launch_godot(**self.godot_options, watch_content=watch)
                 if selected == GODOT
                 else launcher.launch_game()
             )
