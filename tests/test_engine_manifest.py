@@ -208,30 +208,56 @@ class EngineManifestTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             manifest.editor("missing")
 
+    def run_cli(self, arguments):
+        """engine_app を実行し、終了コードと標準エラーの内容を返す。"""
+        stderr = io.StringIO()
+        with patch.object(sys, "argv", ["engine_app.py", *arguments]):
+            with patch("sys.stderr", stderr):
+                code = engine_app.main()
+        return code, stderr.getvalue()
+
     def test_main_reports_broken_project_manifest_without_traceback(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             broken = Path(temp_dir) / "engine_project.json"
             broken.write_text("{broken json", encoding="utf-8")
-            stderr = io.StringIO()
-            with patch.object(sys, "argv", ["engine_app.py", "--project", str(broken)]):
-                with patch("sys.stderr", stderr):
-                    code = engine_app.main()
+            code, message = self.run_cli(["--validate", "--project", str(broken)])
             self.assertEqual(code, 1)
-            message = stderr.getvalue()
             self.assertIn(str(broken), message)
             self.assertNotIn("Traceback", message)
 
     def test_main_reports_missing_project_manifest_without_traceback(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             missing = Path(temp_dir) / "missing.json"
-            stderr = io.StringIO()
-            with patch.object(sys, "argv", ["engine_app.py", "--project", str(missing)]):
-                with patch("sys.stderr", stderr):
-                    code = engine_app.main()
+            code, message = self.run_cli(["--describe", "--project", str(missing)])
             self.assertEqual(code, 1)
-            message = stderr.getvalue()
             self.assertIn(str(missing), message)
             self.assertNotIn("Traceback", message)
+
+    def test_gui_start_passes_only_an_explicit_project(self):
+        with patch.object(engine_app, "run_gui", return_value=0) as gui:
+            self.assertEqual(self.run_cli([])[0], 0)
+            self.assertEqual(self.run_cli(["--project", "x.json"])[0], 0)
+        self.assertEqual([c.args[0] for c in gui.call_args_list], [None, Path("x.json")])
+
+    def test_a_problem_inside_the_content_manifest_names_the_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "game.py").write_text("", encoding="utf-8")
+            (root / "content.json").write_text("{broken", encoding="utf-8")
+            manifest_path = root / "engine_project.json"
+            manifest_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "name": "n",
+                        "entrypoint": "game.py",
+                        "content_manifest": "content.json",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "^content\\.json: "):
+                load_project_manifest(manifest_path)
 
 
 if __name__ == "__main__":

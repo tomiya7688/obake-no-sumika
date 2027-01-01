@@ -15,6 +15,8 @@ from tkinter import ttk
 WHEEL_OWNERS = frozenset({"Listbox", "Text", "TCombobox", "TSpinbox", "TScale", "Scale"})
 SHIFT_MASK = 0x1
 CONTROL_MASK = 0x4
+# 画面の高さから引く余白（タイトルバー・タスクバー・状態表示の分）
+SCREEN_MARGIN = 160
 
 
 # {
@@ -152,3 +154,15 @@ class ScrollFrame(ttk.Frame):
             self.canvas.xview_scroll(step, "units")
         elif self.scrollbar_visible:
             self.canvas.yview_scroll(step, "units")
+
+
+# {"責務": "ScrollFrame の要求サイズを中身に合わせ、ウィンドウが中身の大きさで開くようにする",
+#  "処理": "中身の要求サイズを調べ、画面に入る高さまでを描画面の要求サイズにする。超える分はスクロールで届く。中身を作り終えた後に呼ぶ",
+#  "引数": ["scroll: 中身を置き終えた ScrollFrame"],
+#  "戻り値": []}
+def fit_to_body(scroll: ScrollFrame) -> None:
+    scroll.update_idletasks()
+    limit = scroll.winfo_screenheight() - SCREEN_MARGIN
+    scroll.canvas.configure(
+        width=scroll.body.winfo_reqwidth(), height=min(scroll.body.winfo_reqheight(), limit)
+    )

@@ -481,25 +481,85 @@
 - 戻り値:
   - returncode: Godotの終了コード
 
+## `engine/home_view.py`
+
+### `engine.home_view.LoadFailure`
+
+- 種類: class
+- シグネチャ: `class LoadFailure`
+- 場所: `engine/home_view.py:27`
+- 責務: 直近に読めなかった定義の、指定した絶対パスとエラーの文を持つ
+- フィールド:
+  - path: 指定した定義ファイルの絶対パス
+  - message: エラーの文
+
+### `engine.home_view.HomeView`
+
+- 種類: class
+- シグネチャ: `class HomeView`
+- 場所: `engine/home_view.py:45`
+- 責務: ホーム画面を描き、開く・新規作成・読込失敗後の診断と再読込を担当する。プロジェクト固有の操作は出さない
+- フィールド:
+  - root: 親のTkウィンドウ
+  - status: 状態表示の変数（作業画面と共有する）
+  - project_creator: テンプレートからの作成担当
+  - initial_dir: ファイル選択を最初に開くフォルダー（開くたびに呼び出し側が更新する）
+  - _open_path: 定義ファイルを開く操作（失敗の表示も受け持つ）
+  - _show_created: 作成した定義を読んで作業画面にする操作（失敗は例外で返す）
+
+### `engine.home_view.HomeView.show`
+
+- 種類: method
+- シグネチャ: `def show(self, failure: LoadFailure | None) -> None`
+- 場所: `engine/home_view.py:82`
+- 責務: ホームの部品を組み立てる。読込の失敗があればパス・理由・診断と再読込のボタンを出す
+- 処理: 題名と最小サイズを設定し、新規作成・開く・失敗の表示・状態表示を置く
+- 引数:
+  - failure: 直近の読込の失敗（無ければ None）
+- 戻り値: []
+- 副作用: 親ウィンドウに部品を追加する。前の画面の部品は呼び出し側が消しておく
+
 ## `engine/launch_monitor.py`
+
+### `engine.launch_monitor.LaunchOrigin`
+
+- 種類: class
+- シグネチャ: `class LaunchOrigin`
+- 場所: `engine/launch_monitor.py:24`
+- 責務: 起動した時点の起動元（プロジェクトと対象）を持ち、通知の文に使う表示名を作る
+- フィールド:
+  - root: 起動元プロジェクトの絶対パス（識別にも使う）
+  - name: 起動元のプロジェクト名
+  - kind: 起動した対象（ゲーム、エディター名、Godot版、プレイテスト）
+
+### `engine.launch_monitor.LaunchOrigin.label`
+
+- 種類: method
+- シグネチャ: `def label(self) -> str`
+- 場所: `engine/launch_monitor.py:37`
+- 責務: 通知に出す表示名を作る。同じ名前のプロジェクトがあり得るためパスも併記する
+- 処理: 対象の後ろに、プロジェクト名とパスを括弧で付ける
+- 引数: []
+- 戻り値: 表示名
 
 ### `engine.launch_monitor.LaunchMonitor`
 
 - 種類: class
 - シグネチャ: `class LaunchMonitor`
-- 場所: `engine/launch_monitor.py:22`
+- 場所: `engine/launch_monitor.py:51`
 - 責務: 起動したゲーム・エディター・プレイテストの終了監視と、ワーカーの完了確認の予約を1か所で管理し、画面を閉じる時にまとめて取り消す
 - フィールド:
   - root: 親のTkウィンドウ
   - status: 状態表示の変数（終了・異常終了の文言を出す）
-  - _launch_poll_ids: 起動の終了確認と、Godot準備の確認の予約ID
-  - _state_poll_ids: プレイテストの開始・停止の完了確認と、状態表示の定期確認の予約ID
+  - _launch_poll_ids: 起動の終了確認の予約ID（画面を切り替えても残す）
+  - _check_poll_ids: プレイテストの起動・停止の完了確認の予約ID（画面を切り替えても残す）
+  - _state_poll_ids: 状態表示の定期確認と、Godot準備の確認の予約ID（作業画面を離れる時に取り消す）
 
 ### `engine.launch_monitor.LaunchMonitor.after_launch`
 
 - 種類: method
 - シグネチャ: `def after_launch(self, ms: int, callback: Callable[[], None]) -> None`
-- 場所: `engine/launch_monitor.py:51`
+- 場所: `engine/launch_monitor.py:82`
 - 責務: 起動の終了監視に使う予約を1つ作る（予約は起動監視の集合で管理する）
 - 処理: root.after で callback を予約し、実行時に予約IDを集合から外してから callback を呼ぶ
 - 引数:
@@ -512,8 +572,8 @@
 
 - 種類: method
 - シグネチャ: `def after_state(self, ms: int, callback: Callable[[], None]) -> None`
-- 場所: `engine/launch_monitor.py:64`
-- 責務: ワーカーの完了などの状態確認に使う予約を1つ作る（予約は状態確認の集合で管理する）
+- 場所: `engine/launch_monitor.py:95`
+- 責務: 作業画面を離れたら取り消す状態確認の予約を1つ作る
 - 処理: root.after で callback を予約し、実行時に予約IDを集合から外してから callback を呼ぶ
 - 引数:
   - ms: 待つ時間（ミリ秒）
@@ -521,15 +581,39 @@
 - 戻り値: []
 - 副作用: root.after で予約を1つ作る
 
+### `engine.launch_monitor.LaunchMonitor.after_check`
+
+- 種類: method
+- シグネチャ: `def after_check(self, ms: int, callback: Callable[[], None]) -> None`
+- 場所: `engine/launch_monitor.py:108`
+- 責務: プレイテストの起動・停止の完了確認の予約を1つ作る（作業画面を離れても取り消さない）
+- 処理: root.after で callback を予約し、予約IDを完了確認の集合で管理する
+- 引数:
+  - ms: 待つ時間（ミリ秒）
+  - callback: 時間が経った時に呼ぶ関数
+- 戻り値: []
+- 副作用: root.after で予約を1つ作る
+
+### `engine.launch_monitor.LaunchMonitor.cancel_state_checks`
+
+- 種類: method
+- シグネチャ: `def cancel_state_checks(self) -> None`
+- 場所: `engine/launch_monitor.py:118`
+- 責務: 状態確認の予約だけを取り消す（起動の監視と完了確認は続ける）
+- 処理: 状態確認の集合の予約を after_cancel して空にする
+- 引数: []
+- 戻り値: []
+- 副作用: 予約を取り消す
+
 ### `engine.launch_monitor.LaunchMonitor.watch_launch`
 
 - 種類: method
-- シグネチャ: `def watch_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None`
-- 場所: `engine/launch_monitor.py:97`
+- シグネチャ: `def watch_launch(self, origin: LaunchOrigin, launched: LaunchedProcess, *, announced: bool) -> None`
+- 場所: `engine/launch_monitor.py:153`
 - 責務: 起動したプロセスの終了を、一定間隔で確かめる予約を作る
 - 処理: LAUNCH_POLL_MS 後に poll_launch を呼ぶ予約を作る。announced は次の確認へ引き継ぐ
 - 引数:
-  - label: 画面に出す対象の名前
+  - origin: 起動した時点の起動元（表示名に使う）
   - launched: 起動したプロセス
   - announced: 実行中の表示を出し済みかどうか
 - 戻り値: []
@@ -538,8 +622,8 @@
 ### `engine.launch_monitor.LaunchMonitor.poll_launch`
 
 - 種類: method
-- シグネチャ: `def poll_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None`
-- 場所: `engine/launch_monitor.py:120`
+- シグネチャ: `def poll_launch(self, origin: LaunchOrigin, launched: LaunchedProcess, *, announced: bool) -> None`
+- 場所: `engine/launch_monitor.py:178`
 - 責務: 起動したプロセスの終了を確かめ、実行中・正常終了・異常終了の表示を出す
 - 処理:
   - 1: まだ動いていれば、初回だけ実行中の表示をして再予約する
@@ -547,7 +631,7 @@
   - 3: 正常終了なら終了の表示にする
   - 4: 勝手に異常終了したなら、終了コードとログ末尾を画面に出す
 - 引数:
-  - label: 画面に出す対象の名前
+  - origin: 起動した時点の起動元（表示名に使う）
   - launched: 起動したプロセス
   - announced: 実行中の表示を出し済みかどうか
 - 戻り値: []
@@ -558,9 +642,9 @@
 
 - 種類: method
 - シグネチャ: `def cancel_on_destroy(self, event: tk.Event) -> None`
-- 場所: `engine/launch_monitor.py:155`
+- 場所: `engine/launch_monitor.py:216`
 - 責務: エンジンのウィンドウが閉じられた時に、残っている監視の予約をすべて取り消す
-- 処理: イベントの発生元が root の時だけ、両方の集合の予約を after_cancel して空にする。子プロセスは止めない
+- 処理: イベントの発生元が root の時だけ、3つの集合の予約を after_cancel して空にする。子プロセスは止めない
 - 引数:
   - event: Destroy のイベント
 - 戻り値: []
@@ -572,33 +656,57 @@
 
 - 種類: class
 - シグネチャ: `class MainWindow`
-- 場所: `engine/main_window.py:29`
-- 責務: エンジンの画面を切り替え、開いているプロジェクトを保持する。作業画面の部品は ProjectWorkspace が、起動の監視は LaunchMonitor が担当する
+- 場所: `engine/main_window.py:30`
+- 責務: エンジンの画面（ホームと作業画面）を切り替え、開いているプロジェクトと直近の読込の失敗を保持する
 - フィールド:
   - root: 親のTkウィンドウ
-  - manifest: 現在開いているプロジェクトの定義
-  - launcher: プロセス起動の担当
+  - manifest: 現在開いているプロジェクトの定義（ホームでは None）
+  - launcher: プロセス起動の担当（ホームでは None）
+  - failure: 直近に読めなかった定義（無ければ None。読込に成功したら消す）
   - project_creator: テンプレートからの作成担当
-  - status: 状態表示の変数（作業画面と監視が共有する）
+  - status: 状態表示の変数（ホーム・作業画面・監視が共有する）
   - _monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）
-  - _workspace: 作業画面（1つだけ作り、プロジェクトを開き直す時は表示を作り直す）
+  - _workspace: 作業画面（1つだけ作り、起動・停止の完了確認を切替をまたいで持つ）
+  - _home: ホーム画面
 
 ### `engine.main_window.MainWindow.open_project`
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:85`
-- 責務: 指定した engine_project.json を読み込み、その定義で画面を作り直す
+- 場所: `engine/main_window.py:96`
+- 責務: 指定した定義を読み込み、その作業画面にする
 - 処理:
   - 1: load_project_manifest で検証して読む
-  - 2: 画面の選択を切り替える（古い準備や起動の結果は捨てる）
+  - 2: 作業画面に切り替える（準備中のGodot版は取り消す）
   - 3: 状態表示を開いたプロジェクトのフォルダーにする
 - 引数:
-  - manifest_path: 開く engine_project.json のパス
+  - manifest_path: 開く定義ファイルのパス
 - 戻り値: []
 - エラー:
   - OSError: 読めない場合
   - ValueError: 形式が不正な場合（呼び出し側で表示する）
+
+### `engine.main_window.MainWindow.try_open`
+
+- 種類: method
+- シグネチャ: `def try_open(self, manifest_path: Path) -> bool`
+- 場所: `engine/main_window.py:107`
+- 責務: 定義を開き、読めなければホームにパスと理由を出す（起動時・開く・再読込の共通入口）
+- 処理: open_project を呼び、OSError と ValueError は失敗として保持してホームを表示する
+- 引数:
+  - manifest_path: 開く定義ファイルのパス
+- 戻り値: 開けたら True
+
+### `engine.main_window.MainWindow.show_home`
+
+- 種類: method
+- シグネチャ: `def show_home(self) -> None`
+- 場所: `engine/main_window.py:124`
+- 責務: 作業画面を離れてホームを表示する
+- 処理: 作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残して、ホームを作り直す
+- 引数: []
+- 戻り値: []
+- 副作用: 画面の子部品を作り直す。起動したプロセスは止めない
 
 ## `engine/manifest_loader.py`
 
@@ -675,24 +783,28 @@
 
 - 種類: function
 - シグネチャ: `def load_content_manifest(root: Path, raw_manifest_path: object) -> tuple[dict[str, Path], Path | None]`
-- 場所: `engine/manifest_loader.py:169`
+- 場所: `engine/manifest_loader.py:174`
 - 責務: load_content_manifest: 任意の外部コンテンツ用マニフェストを読み、その中の content を返す
 - 処理:
   - 1: 省略なら空の辞書と None を返す
   - 2: 指定されたファイルを読み、schema_version が1か確かめる
   - 3: content を load_content_paths で検証する
+  - 4: 指定したファイルの中の問題は、エラーの文の先頭にそのファイル名を付ける
 - 引数:
   - root: プロジェクトのルート
   - raw_manifest_path: content_manifest の値（省略可）
 - 戻り値:
   - content: 名前からパスへの辞書
   - manifest_path: 外部マニフェストのパス（無ければ None）
+- エラー:
+  - ValueError: 形式が不正な場合（外部マニフェストの中の問題はファイル名を含む）
+  - OSError: 読めない場合
 
 ### `engine.manifest_loader.load_project_type`
 
 - 種類: function
 - シグネチャ: `def load_project_type(raw_type: object) -> str`
-- 場所: `engine/manifest_loader.py:201`
+- 場所: `engine/manifest_loader.py:210`
 - 責務: load_project_type: プロジェクトの種類（project_type）を読む。省略時は standard
 - 処理:
   - 1: 省略なら standard を返す
@@ -706,7 +818,7 @@
 
 - 種類: function
 - シグネチャ: `def load_runtimes(raw_runtimes: object, project_type: str) -> tuple[str, ...]`
-- 場所: `engine/manifest_loader.py:233`
+- 場所: `engine/manifest_loader.py:242`
 - 責務: load_runtimes: 省略できる runtimes（選べる実行方式の一覧）を検証して読む
 - 処理:
   - 1: 省略（None）なら python だけの一覧を返す
@@ -724,7 +836,7 @@
 
 - 種類: function
 - シグネチャ: `def load_project_manifest(manifest_path: Path) -> ProjectManifest`
-- 場所: `engine/manifest_loader.py:269`
+- 場所: `engine/manifest_loader.py:278`
 - 責務: load_project_manifest: engine_project.json を読み、検証して ProjectManifest にまとめる
 - 処理:
   - 1: schema_version が1か、名前が空でないか確かめる
@@ -1074,7 +1186,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestLauncher`
-- 場所: `engine/playtest_ui.py:193`
+- 場所: `engine/playtest_ui.py:219`
 - 責務: PlaytestLauncher: エディターの「保存してテスト」を、検証と起動をUIスレッドの外で行い画面を止めずに進める
 - 処理:
   - 1: 保存（save）はUIスレッドで行い、失敗・取消なら起動しない
@@ -1093,7 +1205,7 @@
 
 - 種類: method
 - シグネチャ: `def busy(self) -> bool`
-- 場所: `engine/playtest_ui.py:244`
+- 場所: `engine/playtest_ui.py:270`
 - 責務: busy: 検証・起動が進行中かを返す（UIスレッドで呼ぶ）
 - 処理:
   - 1: 結果の Future を持っているかを返す
@@ -1107,7 +1219,7 @@
 
 - 種類: method
 - シグネチャ: `def save_and_playtest(self, save: Callable[[], bool]) -> None`
-- 場所: `engine/playtest_ui.py:265`
+- 場所: `engine/playtest_ui.py:291`
 - 責務: save_and_playtest: 保存に成功したときだけ、検証してプレイテストを非同期に起動する（UIスレッドで呼ぶ）
 - 処理:
   - 1: 進行中なら何もせず戻る（二重押しを無視する）
@@ -1124,7 +1236,7 @@
 
 - 種類: method
 - シグネチャ: `def cancel(self) -> None`
-- 場所: `engine/playtest_ui.py:337`
+- 場所: `engine/playtest_ui.py:363`
 - 責務: cancel: 進行中の確認を取り消し、結果を捨てる（UIスレッドで呼ぶ）
 - 処理:
   - 1: 予約があれば after_cancel で取り消す（窓が既に壊れていれば無視する）
@@ -1140,7 +1252,7 @@
 
 - 種類: function
 - シグネチャ: `def playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar, runtime: str | None=None) -> PlaytestResult`
-- 場所: `engine/playtest_ui.py:79`
+- 場所: `engine/playtest_ui.py:101`
 - 責務: playtest: 検証してプレイテストを起動（実行中なら再起動）し、結果を画面に出す（同期版。エディター用）
 - 処理:
   - 1: PlaytestService で検証→（実行中なら停止）→起動する。UIスレッドで完了まで待つ
@@ -1159,7 +1271,7 @@
 
 - 種類: function
 - シグネチャ: `def start_playtest(project_dir: Path, runtime: str | None=None) -> Future[PlaytestResult]`
-- 場所: `engine/playtest_ui.py:113`
+- 場所: `engine/playtest_ui.py:135`
 - 責務: start_playtest: エンジン画面のプレイテスト起動（検証・停止・起動）を、UIスレッドの外（ワーカー）で始める
 - 処理:
   - 1: PlaytestService を呼び出し側スレッドで作り、対象を固定する
@@ -1177,8 +1289,8 @@
 ### `engine.playtest_ui.report_start_result`
 
 - 種類: function
-- シグネチャ: `def report_start_result(root: tk.Misc, project_dir: Path, status: tk.StringVar, future: Future[PlaytestResult], update_status: bool=True) -> PlaytestResult | None`
-- 場所: `engine/playtest_ui.py:156`
+- シグネチャ: `def report_start_result(root: tk.Misc, project_dir: Path, status: tk.StringVar, future: Future[PlaytestResult], update_status: bool=True, origin: str | None=None) -> PlaytestResult | None`
+- 場所: `engine/playtest_ui.py:179`
 - 責務: report_start_result: 完了した起動の結果を画面に出す（UIスレッドで呼ぶ）
 - 処理:
   - 1: Future の結果を取り出す。例外（想定外の失敗を含む）はエラー画面で伝え、Noneを返す
@@ -1189,6 +1301,7 @@
   - status: 状態表示の変数
   - future: start_playtest が返した、完了済みの Future
   - update_status: 状態表示を結果で上書きするか（既定はTrue。Falseなら診断・エラーの画面だけ出す）
+  - origin: 通知に付ける起動元の表示名（省略時は付けない）
 - 戻り値:
   - result: 起動の結果。例外で失敗したときはNone
 - 副作用:
@@ -1200,7 +1313,7 @@
 
 - 種類: function
 - シグネチャ: `def playtest_running(project_dir: Path) -> bool`
-- 場所: `engine/playtest_ui.py:383`
+- 場所: `engine/playtest_ui.py:409`
 - 責務: playtest_running: エンジンが起動したプレイテストが今動いているかを返す（画面の状態表示用）
 - 処理:
   - 1: PlaytestService の記録とpidの生存を確認する。ゲームが自分で終了していれば停止中になる
@@ -1215,7 +1328,7 @@
 
 - 種類: function
 - シグネチャ: `def start_stop_playtest(project_dir: Path) -> Future[bool]`
-- 場所: `engine/playtest_ui.py:407`
+- 場所: `engine/playtest_ui.py:433`
 - 責務: start_stop_playtest: エンジンが起動したプレイテストを止める処理を、UIスレッドの外（ワーカー）で始める
 - 処理:
   - 1: PlaytestService を作る
@@ -1232,8 +1345,8 @@
 ### `engine.playtest_ui.report_stop_result`
 
 - 種類: function
-- シグネチャ: `def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool]) -> None`
-- 場所: `engine/playtest_ui.py:444`
+- シグネチャ: `def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool], origin: str | None=None) -> None`
+- 場所: `engine/playtest_ui.py:471`
 - 責務: report_stop_result: 完了した停止の結果を状態表示に出す（UIスレッドで呼ぶ）
 - 処理:
   - 1: Future の結果を取り出す。完了していることは呼び出し側が確かめている
@@ -1243,6 +1356,7 @@
   - root: 親ウィンドウ
   - status: 状態表示の変数
   - future: start_stop_playtest が返した、完了済みの Future
+  - origin: 通知に付ける起動元の表示名（省略時は付けない）
 - 戻り値: []
 - 副作用:
   - 状態表示を変える。失敗時はエラー画面を出す
@@ -1622,21 +1736,22 @@
 
 - 種類: class
 - シグネチャ: `class ProjectWorkspace`
-- 場所: `engine/project_workspace.py:51`
+- 場所: `engine/project_workspace.py:56`
 - 責務: 開いているプロジェクトの作業画面（実行・エディター・プレイテスト・診断）を描き、その操作を担当する
 - フィールド:
   - root: 親のTkウィンドウ
   - status: 状態表示の変数（エンジンの画面と共有する）
   - monitor: 起動の終了監視と予約の取り消し
-  - manifest: 現在開いているプロジェクトの定義
-  - launcher: プロセス起動の担当
+  - manifest: 表示しているプロジェクトの定義（ホームでは None）
+  - manifest_path: 表示しているプロジェクトの定義ファイル（診断に使う）
+  - launcher: プロセス起動の担当（ホームでは None）
   - _frame: 作業画面の枠（作り直すたびに置き換える）
   - _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
   - _runtime: 選んでいる実行方式の変数（画面を作り直すと定義の先頭に戻る）
   - _runtime_buttons: 実行方式の選択部品（選択肢が1つなら空）
   - _godot_future: Godot起動の準備の結果（無ければ None）
-  - _playtest_future: プレイテスト起動の結果（無ければ None）
-  - _stop_future: プレイテスト停止の結果（無ければ None）
+  - _playtest_futures: プロジェクトのフォルダーごとの、プレイテスト起動の結果
+  - _stop_futures: プロジェクトのフォルダーごとの、プレイテスト停止の結果
   - _run_button: 実行ボタン（Godot準備の間は押せない）
   - _playtest_button: プレイテストのボタン（起動中は押せない）
   - _stop_button: 停止のボタン（停止中は押せない）
@@ -1644,29 +1759,33 @@
 ### `engine.project_workspace.ProjectWorkspace.show`
 
 - 種類: method
-- シグネチャ: `def show(self, manifest: ProjectManifest, launcher: ProcessLauncher) -> None`
-- 場所: `engine/project_workspace.py:112`
+- シグネチャ: `def show(self, manifest: ProjectManifest, launcher: ProcessLauncher, manifest_path: Path) -> None`
+- 場所: `engine/project_workspace.py:116`
 - 責務: 開くプロジェクトを作業画面に表示し、画面を組み立てる
 - 処理:
-  - 1: 実行中の Godot準備を取り消し、プレイテストの起動の結果は捨てる（古い選択でゲームを起動しない）
-  - 2: 定義と起動担当を受け取る
-  - 3: 部品を作り直す（停止の途中なら停止ボタンを押せないままにする）
+  - 1: leave で前の表示の準備と状態確認を取り消す
+  - 2: 定義・定義ファイル・起動担当を受け取り、部品を作り直す
+  - 3: 状態表示の定期確認を1つ始める（最初の確認はすぐ行う）
 - 引数:
   - manifest: 表示する定義
   - launcher: その定義で起動する担当
+  - manifest_path: その定義を読んだファイル
 - 戻り値: []
-- 副作用: 古い作業画面の部品を置き換える。停止中の予約はそのまま残す
+- 副作用: 古い作業画面の部品を置き換える。起動・停止の完了確認は残す
 
-### `engine.project_workspace.ProjectWorkspace.start_state_poll`
+### `engine.project_workspace.ProjectWorkspace.leave`
 
 - 種類: method
-- シグネチャ: `def start_state_poll(self) -> None`
-- 場所: `engine/project_workspace.py:132`
-- 責務: 1秒ごとにプレイテストの状態表示を合わせる予約を始める（作業画面を作った時に1回だけ呼ぶ）
-- 処理: _schedule_playtest_poll で最初の確認を予約する。以後は確認の中で次を予約し続ける
+- シグネチャ: `def leave(self) -> None`
+- 場所: `engine/project_workspace.py:138`
+- 責務: 作業画面を離れる。準備中のGodot版と状態確認を取り消し、起動済みの監視と起動・停止の完了確認は続ける
+- 処理:
+  - 1: Godot準備を取り消す（古い選択でゲームを起動しない）
+  - 2: 状態確認の予約を取り消す
+  - 3: 部品を壊し、定義と起動担当を外す
 - 引数: []
 - 戻り値: []
-- 副作用: root.after で定期処理を1つ予約する
+- 副作用: 作業画面の部品を消す。予約を取り消す
 
 ## `engine/room_definition.py`
 
@@ -1744,7 +1863,7 @@
 
 - 種類: class
 - シグネチャ: `class ScrollFrame(ttk.Frame)`
-- 場所: `engine/scroll_frame.py:31`
+- 場所: `engine/scroll_frame.py:33`
 - 責務: ScrollFrame: ウィンドウが小さい時だけスクロールバーを出す枠。中身は body に置く
 - フィールド:
   - canvas: スクロールさせる描画面
@@ -1756,7 +1875,7 @@
 
 - 種類: method
 - シグネチャ: `def scrollbar_visible(self) -> bool`
-- 場所: `engine/scroll_frame.py:66`
+- 場所: `engine/scroll_frame.py:68`
 - 責務: scrollbar_visible: 縦のスクロールバーが今出ているかを返す
 - 処理:
   - 1: 表示状態の記録の v を返す
@@ -1768,13 +1887,24 @@
 
 - 種類: method
 - シグネチャ: `def hscrollbar_visible(self) -> bool`
-- 場所: `engine/scroll_frame.py:82`
+- 場所: `engine/scroll_frame.py:84`
 - 責務: hscrollbar_visible: 横のスクロールバーが今出ているかを返す
 - 処理:
   - 1: 表示状態の記録の h を返す
 - 引数: []
 - 戻り値:
   - visible: 出ていれば True（bool）
+
+### `engine.scroll_frame.fit_to_body`
+
+- 種類: function
+- シグネチャ: `def fit_to_body(scroll: ScrollFrame) -> None`
+- 場所: `engine/scroll_frame.py:163`
+- 責務: ScrollFrame の要求サイズを中身に合わせ、ウィンドウが中身の大きさで開くようにする
+- 処理: 中身の要求サイズを調べ、画面に入る高さまでを描画面の要求サイズにする。超える分はスクロールで届く。中身を作り終えた後に呼ぶ
+- 引数:
+  - scroll: 中身を置き終えた ScrollFrame
+- 戻り値: []
 
 ## `engine/template_dialog.py`
 

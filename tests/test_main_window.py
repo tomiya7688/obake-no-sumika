@@ -19,6 +19,7 @@ require_tk()
 import tkinter as tk
 
 from engine.godot_runner import GodotInvocation
+from engine.launch_monitor import LaunchOrigin
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
@@ -55,6 +56,7 @@ class MainWindowTests(TkSupport):
                 manifest_path = ProjectCreator().create_project(Path(temp_dir), "other")
                 window.open_project(manifest_path)
 
+                assert window.manifest is not None and window.launcher is not None
                 self.assertEqual(window.manifest.name, "other")
                 self.assertEqual(window.manifest.root, manifest_path.parent)
                 with patch("engine.process_launcher.subprocess.Popen") as popen:
@@ -124,12 +126,14 @@ class MainWindowTests(TkSupport):
                     "import time\ntime.sleep(1.2)\nraise RuntimeError('実行中の例外')\n",
                 )
                 original_name = window.manifest.name
+                original_root = window.manifest.root
                 with patch("engine.launch_monitor.messagebox.showerror") as error:
                     window._workspace._launch_game()
                     self.wait_for(root, lambda: "実行中" in window.status.get())
                     window._set_project(replace(window.manifest, name="別プロジェクト"))
                     self.wait_for(root, lambda: error.called)
                 self.assertIn(original_name, error.call_args.args[1])
+                self.assertIn(str(original_root), error.call_args.args[1])
                 self.assertIn("実行中の例外", error.call_args.args[1])
                 self.assertNotIn("別プロジェクト", error.call_args.args[1])
         finally:
@@ -160,7 +164,8 @@ class MainWindowTests(TkSupport):
             launched.log_tail.side_effect = OSError("読取不可")
             launched.consume_engine_stop.return_value = False
             with patch("engine.launch_monitor.messagebox.showerror") as error:
-                window._monitor.poll_launch("ゲーム", launched, announced=False)
+                origin = LaunchOrigin(manifest.root, manifest.name, "ゲーム")
+                window._monitor.poll_launch(origin, launched, announced=False)
             self.assertIn("終了コード: 7", error.call_args.args[1])
             self.assertIn("missing.log", error.call_args.args[1])
             self.assertIn("読取不可", error.call_args.args[1])
@@ -445,17 +450,16 @@ class CreateProjectFlowTests(TkSupport):
 
             with ExitStack() as stack:
                 stack.enter_context(
-                    patch("engine.main_window.simpledialog.askstring", side_effect=ask_name)
+                    patch("engine.home_view.simpledialog.askstring", side_effect=ask_name)
                 )
                 stack.enter_context(
-                    patch("engine.main_window.filedialog.askdirectory", side_effect=ask_folder)
+                    patch("engine.home_view.filedialog.askdirectory", side_effect=ask_folder)
                 )
-                stack.enter_context(
-                    patch("engine.main_window.choose_template", side_effect=confirm)
-                )
-                stack.enter_context(patch("engine.main_window.messagebox.showinfo"))
-                error = stack.enter_context(patch("engine.main_window.messagebox.showerror"))
-                window._create_project()
+                stack.enter_context(patch("engine.home_view.choose_template", side_effect=confirm))
+                stack.enter_context(patch("engine.home_view.messagebox.showinfo"))
+                error = stack.enter_context(patch("engine.home_view.messagebox.showerror"))
+                window.show_home()
+                window._home._create_project()
             return calls, Path(temp.name), error
         finally:
             root.destroy()
