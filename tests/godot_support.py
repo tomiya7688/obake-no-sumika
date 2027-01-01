@@ -8,6 +8,7 @@ from pathlib import Path
 
 from engine.godot_runner import resolve_godot
 from engine.project_creator import ProjectCreator
+from tests.user_settings_support import ISOLATED_SETTINGS  # noqa: F401  利用者設定を一時フォルダーへ向ける
 
 
 def create_godot_test_project(directory: Path, name: str) -> Path:
@@ -24,7 +25,7 @@ def create_godot_test_project(directory: Path, name: str) -> Path:
 def find_test_godot() -> Path | None:
     """Return None when Godot is not installed, but fail on an invalid GODOT_BIN."""
     try:
-        return resolve_godot()
+        return resolve_godot(use_user_settings=False)
     except FileNotFoundError:
         if "GODOT_BIN" in os.environ:
             raise

@@ -18,6 +18,7 @@ if __name__ == "__main__" and not __package__:
 
 from engine import godot_runner
 from tests.godot_support import find_test_godot
+from tests.user_settings_support import ISOLATED_SETTINGS  # noqa: F401  利用者設定を一時フォルダーへ向ける
 
 CONSUMERS = (
     ("tests/test_godot_runtime.py", "GodotRuntimeTests"),

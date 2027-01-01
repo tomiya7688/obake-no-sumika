@@ -9,6 +9,7 @@ horizontal with Shift+wheel) so every control stays reachable at any size.
 from __future__ import annotations
 
 import tkinter as tk
+import weakref
 from tkinter import ttk
 
 # Widgets that scroll or change a value with the wheel themselves.
@@ -45,12 +46,9 @@ class ScrollFrame(ttk.Frame):
         self._window = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
         self.body.bind("<Configure>", self._body_changed)
         self.canvas.bind("<Configure>", self._canvas_changed)
-        # Bind on this window only (not bind_all): every widget in it passes through
-        # its toplevel, other windows are untouched, and nothing outlives the window.
-        # X11 reports the wheel as buttons 4 and 5 instead of <MouseWheel>.
-        window = self.winfo_toplevel()
-        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            window.bind(sequence, self._on_wheel, add="+")
+        # ウィンドウへは1回だけ束ねて、生きている枠へ振り分ける。枠ごとに束ねると画面を切り替えるたびに溜まる。
+        self._wheel_window = _register_wheel_frame(self)
+        self.bind("<Destroy>", self._on_destroy, add="+")
 
     # {
     #   責務: [
@@ -133,6 +131,19 @@ class ScrollFrame(ttk.Frame):
     #  "処理": "リストなど自前で回すウィジェットとCtrl+ホイールは除外し、Shiftで横、通常で縦に動かす",
     #  "引数": ["event: ホイールまたはボタン4/5のイベント"],
     #  "戻り値": []}
+    # {
+    #   "責務": "枠が消えた時に、ウィンドウの振り分け先から外す",
+    #   "処理": "自分自身の破棄イベントだけを受け、生きている枠の一覧から自分を取り除く",
+    #   "引数": {"event": "破棄のイベント"},
+    #   "戻り値": []
+    # }
+    def _on_destroy(self, event: tk.Event) -> None:
+        if event.widget is not self:
+            return
+        frames = _WHEEL_FRAMES.get(self._wheel_window) if self._wheel_window is not None else None
+        if frames is not None and self in frames:
+            frames.remove(self)
+
     def _on_wheel(self, event: tk.Event) -> None:
         # Tk は widget を名前で返す場合があるため、型を広げてから確認する。
         widget: object = event.widget
@@ -166,3 +177,52 @@ def fit_to_body(scroll: ScrollFrame) -> None:
     scroll.canvas.configure(
         width=scroll.body.winfo_reqwidth(), height=min(scroll.body.winfo_reqheight(), limit)
     )
+
+
+# 枠の一覧を、ウィンドウ（トップレベル）ごとに持つ。ウィンドウが消えると一覧も消える
+_WHEEL_FRAMES: weakref.WeakKeyDictionary[tk.Misc, list[ScrollFrame]] = weakref.WeakKeyDictionary()
+# ホイールとして扱うイベント（X11 はボタン4と5）
+WHEEL_SEQUENCES = ("<MouseWheel>", "<Button-4>", "<Button-5>")
+
+
+# {
+#   "責務": "枠をウィンドウのホイール振り分け先に加える。ウィンドウへの束ねは最初の1回だけ行う",
+#   "処理": [
+#     "1: 枠のウィンドウ（トップレベル）の一覧を引く",
+#     "2: 一覧が無ければ作り、ホイールの束ねを1回だけ付ける",
+#     "3: 枠を一覧の末尾に加える（末尾が最後に作った枠）"
+#   ],
+#   "引数": {"frame": "振り分け先に加える ScrollFrame"},
+#   "戻り値": "枠のウィンドウ（トップレベル）",
+#   "副作用": "ウィンドウにホイールの束ねを付ける（初回のみ）"
+# }
+def _register_wheel_frame(frame: ScrollFrame) -> tk.Misc:
+    """Bind the wheel once per window; the newest live frame receives the events."""
+    window = frame.winfo_toplevel()
+    frames = _WHEEL_FRAMES.get(window)
+    if frames is None:
+        frames = []
+        _WHEEL_FRAMES[window] = frames
+        for sequence in WHEEL_SEQUENCES:
+            window.bind(sequence, _dispatch_wheel, add="+")
+    frames.append(frame)
+    return window
+
+
+# {
+#   "責務": "ウィンドウで起きたホイールのイベントを、最後に作られた生きている枠へ渡す",
+#   "処理": "イベントの部品のウィンドウを調べ、その枠の一覧の末尾の枠の _on_wheel を呼ぶ。一覧が無ければ何もしない",
+#   "引数": {"event": "ホイールまたはボタン4/5のイベント"},
+#   "戻り値": []
+# }
+def _dispatch_wheel(event: tk.Event) -> None:
+    """Route one wheel event to the frame shown now, ignoring frames already destroyed."""
+    widget: object = event.widget
+    if not isinstance(widget, tk.Misc):
+        return
+    try:
+        frames = _WHEEL_FRAMES.get(widget.winfo_toplevel())
+    except tk.TclError:
+        return
+    if frames:
+        frames[-1]._on_wheel(event)
