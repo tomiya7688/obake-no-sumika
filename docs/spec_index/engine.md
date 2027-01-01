@@ -10,12 +10,13 @@
 
 - 種類: function
 - シグネチャ: `def write_text_atomic(path: Path, text: str, encoding: str='utf-8') -> None`
-- 場所: `engine/atomic_write.py:34`
+- 場所: `engine/atomic_write.py:41`
 - 責務: write_text_atomic: テキストを同じフォルダーの一時ファイルに書き、置き換えで保存先へ差し替える
 - 処理:
   - 1: 保存先と同じフォルダーに、名前の重ならない一時ファイルを作る
   - 2: 一時ファイルへ text を書く（改行・エンコードは Path.write_text と同じ）
-  - 3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える
+  - 3: 保存先が既にあれば権限を引き継ぎ、os.replace で差し替える。
+  - PermissionError（Windowsで別の処理が開いている時など）だけは20ms間隔で最大0.5秒再試行する
   - 4: 途中で失敗したら一時ファイルを消して例外をそのまま送出する
 - 引数:
   - path: 保存先のファイル
@@ -25,7 +26,8 @@
 - 副作用:
   - 保存先を差し替える。一時ファイルを1つ作り、成功・失敗のどちらでも残さない
 - エラー:
-  - OSError などの書き込み・置き換えの失敗は、そのまま送出する
+  - OSError などの書き込み・置き換えの失敗は、そのまま送出する。
+  - PermissionError は再試行の時間内に成功しなければ送出し、元のファイルは残る
 
 ## `engine/character_definition.py`
 
