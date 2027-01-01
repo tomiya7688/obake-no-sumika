@@ -518,7 +518,9 @@ class ConversationEditor:
         self.data = CONVERSATION_REPOSITORY.load_editable()
         self.load_problems = []
         self.refresh_conversations(self.current_conversation)
-        self.status_var.set("保存しました。次回ゲーム起動時から反映されます")
+        self.status_var.set(
+            "保存しました。プレイテスト中のGodot版には自動で反映します（他は次回起動時）"
+        )
         return True
 
     def save_and_playtest(self) -> None:

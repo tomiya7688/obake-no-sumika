@@ -11,6 +11,8 @@ const ShadowView = preload("res://scripts/shadow_view.gd")
 const VignetteView = preload("res://scripts/vignette_view.gd")
 const MoteField = preload("res://scripts/mote_field.gd")
 const MoteView = preload("res://scripts/mote_view.gd")
+const ContentWatcher = preload("res://scripts/content_watcher.gd")
+const NoticeView = preload("res://scripts/notice_view.gd")
 var motes: RefCounted
 var mote_view: Node2D
 var vignette: Sprite2D
@@ -29,6 +31,8 @@ var frame_count: int = 0
 var test_frames: int = 0
 var screenshot: String = ""
 var evaluation: FileAccess
+var content_watcher: ContentWatcher = null # --watch-content の時だけ作る
+var notice: NoticeView = null
 var conversations: Variant = null
 var bubbles: Array = []
 var name_view := NameView.new()
@@ -148,8 +152,21 @@ func _ready() -> void:
 		if evaluation == null:
 			push_error("Cannot open evaluation log: " + log_path)
 			get_tree().quit(1)
+	start_watching(loader, data, log_path)
 	refresh_views()
 	queue_redraw()
+
+
+# {"責務": "会話ファイルの監視と、画面の小さな表示を始める",
+#  "処理": "起動引数に --watch-content があり、フレーム数指定・評価ログのない実行だけで監視する。それ以外では何も作らない",
+#  "引数": {"loader": "起動時の読込に使ったローダー", "data": "load_project の結果", "log_path": "評価ログの出力先"}, "戻り値": []}
+func start_watching(loader: ContentLoader, data: Dictionary, log_path: String) -> void:
+	if "--watch-content" not in OS.get_cmdline_user_args() or test_frames > 0 or not log_path.is_empty():
+		return
+	notice = NoticeView.new()
+	add_child(notice)
+	content_watcher = ContentWatcher.new(loader, data.conversations_path, data.conversations_sha256, data.events, conversations)
+	conversations.deck_replaced.connect(notice.show_reloaded)
 
 
 # {"責務": "モデルの状態を画面へ反映する",
@@ -258,11 +275,15 @@ func pointer_present(point: Vector2) -> bool:
 
 
 # {"責務": "1フレーム分の進行",
-#  "処理": "粒子・おばけ・会話を進めて画面へ反映し、評価ログと自動終了を処理する",
+#  "処理": "監視中なら会話ファイルの変化を確かめ、粒子・おばけ・会話を進めて画面へ反映し、評価ログと自動終了を処理する",
 #  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func _process(delta: float) -> void:
 	if ghosts.is_empty():
 		return
+	if content_watcher != null:
+		var warning := content_watcher.step()
+		if not warning.is_empty():
+			notice.show_message(warning)
 	var fixed_delta := 1.0 / 60.0 if test_frames > 0 else minf(delta, 0.05)
 	motes.step(fixed_delta)
 	var light_point := pointer_world_position()
