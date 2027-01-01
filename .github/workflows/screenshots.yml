@@ -57,7 +57,9 @@ jobs:
         run: |
           set -eu
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth libegl1 libgl1
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 fontconfig
+          # fc-list が無いと日本語書体の有無を確かめられないため、無ければ失敗させる。
+          command -v fc-list >/dev/null || { echo "fc-list（fontconfig）が無いため確認できません"; exit 1; }
           # 同梱フォント（godot/fonts）だけで台詞を描けることを証明するため、OS の日本語書体が無いことを必須にする。
           if fc-list :lang=ja | grep -q .; then
             echo "OS に日本語フォントがあるため、同梱フォントの検証になりません"

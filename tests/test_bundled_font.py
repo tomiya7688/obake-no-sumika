@@ -10,10 +10,16 @@ from __future__ import annotations
 import bisect
 import hashlib
 import json
+import os
 import re
+import shutil
 import struct
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+from tests.godot_support import find_test_godot
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT = ROOT / "godot" / "fonts" / "BIZUDPGothic-Regular.ttf"
@@ -210,7 +216,7 @@ class BundledFontTests(unittest.TestCase):
     def test_font_import_is_committed(self) -> None:
         import_file = FONT.with_name(FONT.name + ".import")
         self.assertTrue(import_file.is_file())
-        self.assertIn('type="FontFile"', import_file.read_text(encoding="utf-8"))
+        self.assertIn('importer="keep"', import_file.read_text(encoding="utf-8"))
         self.assertTrue(UI_FONT.with_name(UI_FONT.name + ".uid").is_file())
 
     # {
@@ -234,7 +240,9 @@ class BundledFontTests(unittest.TestCase):
     # }
     def test_ui_font_keeps_bundled_font_first_and_system_fallbacks(self) -> None:
         text = UI_FONT.read_text(encoding="utf-8")
-        self.assertIn('preload("res://fonts/BIZUDPGothic-Regular.ttf")', text)
+        self.assertIn('BUNDLED_PATH := "res://fonts/BIZUDPGothic-Regular.ttf"', text)
+        self.assertIn("FileAccess.get_file_as_bytes(BUNDLED_PATH)", text)
+        self.assertNotIn('preload("res://fonts/', text)
         for name in ("Yu Gothic", "Meiryo", "Noto Sans CJK JP"):
             self.assertIn(f'"{name}"', text)
 
@@ -261,6 +269,44 @@ class BundledFontTests(unittest.TestCase):
         self.assertEqual(missing, [], "同梱フォントに無い文字: " + "".join(missing))
 
     # {
+    #   "責務": {"test_bundled_font_loads_without_dot_godot": ".godot/ の無い写しで、同梱フォントが Godot から読めることを確かめる"},
+    #   "処理": ["godot/ を .godot 抜きで一時フォルダーへコピーする", "headless の Godot で tests/test_bundled_font.gd を実行し、終了コード0と SCRIPT ERROR の無さを確かめる"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    @unittest.skipUnless(find_test_godot() is not None, "Godot が無いため skip")
+    def test_bundled_font_loads_without_dot_godot(self) -> None:
+        godot = find_test_godot()
+        assert godot is not None
+        with tempfile.TemporaryDirectory(
+            dir=os.environ.get("OBAKE_SCRATCH_DIR") or None
+        ) as directory:
+            copy = Path(directory) / "godot"
+            shutil.copytree(ROOT / "godot", copy, ignore=shutil.ignore_patterns(".godot"))
+            self.assertFalse((copy / ".godot").exists())
+            result = subprocess.run(
+                [
+                    str(godot),
+                    "--headless",
+                    "--path",
+                    str(copy),
+                    "--script",
+                    "res://tests/test_bundled_font.gd",
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                check=False,
+            )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output[-2000:])
+        self.assertIn("BUNDLED_FONT FontFile ok=true", output)
+        self.assertNotIn("SCRIPT ERROR", output)
+        self.assertNotIn("ERROR:", output)
+
+    # {
     #   "責務": {"test_checker_reports_characters_the_font_lacks": "検査が、無い文字を実際に見つけることを確かめる"},
     #   "処理": ["同梱フォントにある「お」は報告されず、字形の無い絵文字は報告されることを確かめる"],
     #   "引数": {},
@@ -283,6 +329,8 @@ class BundledFontTests(unittest.TestCase):
         self.assertNotIn("fonts-noto-cjk", workflow)
         self.assertNotIn("Noto Sans CJK JP", workflow)
         self.assertIn("fc-list :lang=ja", workflow)
+        self.assertIn("fontconfig", workflow)
+        self.assertIn("command -v fc-list", workflow)
         self.assertIn("exit 1", workflow)
 
     # {
