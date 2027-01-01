@@ -45,6 +45,8 @@ func poll() -> String:
 	var file: FileAccess = null if path.is_empty() else FileAccess.open(path, FileAccess.READ)
 	var text := "" if file == null else file.get_as_text()
 	var current := "" if file == null else text.sha256_text()
+	if file != null:
+		file.close() # すぐ閉じる。開いたままだと Windows でエディターの置き換え保存が失敗する
 	if current == seen:
 		return ""
 	seen = current

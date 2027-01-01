@@ -298,6 +298,8 @@ class GodotRuntimeTests(unittest.TestCase):
                         "--script",
                         "res://tests/test_content_reload.gd",
                         "--",
+                        "--seed",
+                        "12345",
                         "--content-root",
                         str(root),
                         *extra,
