@@ -425,7 +425,7 @@ func is_startling() -> bool:
 
 
 # {"責務": "条件がそろえば驚かしを始める",
-#  "処理": "手が空いていてポインターが静止している時だけ、静止中は30秒に1回まで、startleの重み(%、未指定は0)で抽選する。当たれば2匹とも待ち時間に入る。条件がそろわない間は乱数を使わない",
+#  "処理": "手が空いていてポインターが静止している時だけ、静止中は30秒に1回まで、startleの重み(%、未指定は0)で抽選する。部屋の端で止まる位置がポインターに重なる時は、隙間が取れる反対側に止まる。当たれば2匹とも待ち時間に入る。条件がそろわない間は乱数を使わない",
 #  "引数": {}, "戻り値": ["始めたら真"]}
 func try_startle() -> bool:
 	if startle_cooldown > 0 or startle_reroll > 0 or not pointer_present or pointer_pressed or light_on or pointer_still < STARTLE_STILL_SECONDS:
@@ -439,7 +439,13 @@ func try_startle() -> bool:
 	if other != null and (other.conversation_controlled or other.talk_request or other.is_bathing() or other.is_startling()):
 		return false
 	var side := 1.0 if position.x >= pointer_point.x else -1.0
-	var goal := clamp_position(pointer_point + Vector2(side * (half_size.x + STARTLE_GAP), 0))
+	var offset := half_size.x + STARTLE_GAP
+	var goal := clamp_position(pointer_point + Vector2(side * offset, 0))
+	# 部屋の端で押し戻されて体がポインターに重なるなら、隙間が取れる反対側を使う。
+	if absf(goal.x - pointer_point.x) < half_size.x:
+		var opposite := clamp_position(pointer_point - Vector2(side * offset, 0))
+		if absf(opposite.x - pointer_point.x) >= offset - 0.5:
+			goal = opposite
 	if goal.distance_to(pointer_point) > STARTLE_REACH or position.distance_to(goal) > STARTLE_RANGE:
 		return false
 	startle_reroll = STARTLE_REROLL_SECONDS

@@ -39,6 +39,7 @@ var pointer_inside_window: bool = true
 var pointer_window_position := Vector2.ZERO
 var pointer_seen: bool = false # 実際のマウス入力を受け取ったか。起動直後の既定位置は「にんげん」とみなさない
 var pointer_pressed: bool = false # 左・右・中のいずれかのボタンを押しているか
+var pointer_buttons: int = 0 # 押しているボタンのビット(左・右・中を個別に持つ)
 
 
 func option(name: String, fallback: String = "") -> String:
@@ -187,7 +188,7 @@ func draw_light() -> void:
 
 
 # {"責務": "マウス入力からポインターの状態を覚える",
-#  "処理": "位置と、実際の入力を受けたこと、ボタンを押しているかを保存する。右ボタンはライトの状態にも反映する。ホイールは押下に数えない",
+#  "処理": "位置と、実際の入力を受けたこと、左・右・中の押下を個別に保存し、1つでも押していれば押下中とする。右ボタンはライトの状態にも反映する。ホイールは押下に数えない",
 #  "引数": {"event": "入力イベント"}, "戻り値": []}
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
@@ -197,7 +198,9 @@ func _input(event: InputEvent) -> void:
 		pointer_inside_window = true
 		pointer_seen = true
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
-		pointer_pressed = event.pressed
+		var bit: int = 1 << event.button_index
+		pointer_buttons = pointer_buttons | bit if event.pressed else pointer_buttons & ~bit
+		pointer_pressed = pointer_buttons != 0
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		# 右ボタンは光だけに使う。左クリックの send_click() は変えない。
 		light_active = event.pressed and pointer_inside_window
@@ -214,6 +217,7 @@ func set_pointer_inside(inside: bool) -> void:
 	pointer_inside_window = inside
 	if not inside:
 		light_active = false # 窓の外では離したボタンを受け取れないことがあるため、ライトを消す
+		pointer_buttons = 0
 		pointer_pressed = false
 		pointer_seen = false
 	if inside:

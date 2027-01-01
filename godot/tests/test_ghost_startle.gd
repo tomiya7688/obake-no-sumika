@@ -99,6 +99,20 @@ func test_without_pointer_nothing_changes() -> void:
 	check(pair[0].position == pair[1].position and pair[0].rng.state == pair[1].rng.state, "Startle weight alone changes nothing")
 
 
+# {"責務": "部屋の左右の端で、止まる位置がポインターに重ならないことを確かめる", "処理": "端寄りのポインターの外側におばけを置いて始め、止まる位置との隙間を調べる",
+#  "引数": {}, "戻り値": []}
+func test_room_edges() -> void:
+	for case in [[Vector2(60, 300), Vector2(40, 300), 1.0], [Vector2(900, 300), Vector2(920, 300), -1.0]]:
+		var ghost := make_ghost("kadoka", 0.92)
+		ghost.position = case[1]
+		ghost.action = "stop"
+		ghost.velocity = Vector2.ZERO
+		ghost.action_timer = 1000.0
+		run(ghost, GhostModel.STARTLE_STILL_SECONDS + 0.1, case[0])
+		var gap: float = (ghost.startle_goal.x - case[0].x) * case[2]
+		check(ghost.is_startling() and is_equal_approx(gap, ghost.half_size.x + GhostModel.STARTLE_GAP), "Uses the other side at the wall (%.1f)" % gap)
+
+
 # {"責務": "静止中の抽選は30秒に1回で、動かすとやり直せることを確かめる", "処理": "ごく小さい重みで静止させ、乱数の状態が30秒までは変わらず、30秒後と動かした後に変わることを調べる",
 #  "引数": {}, "戻り値": []}
 func test_reroll_interval() -> void:
@@ -255,6 +269,16 @@ func test_main_wiring() -> void:
 	press.position = motion.position
 	get_root().push_input(press)
 	check(game.pointer_pressed, "A held button is remembered")
+	press.button_index = MOUSE_BUTTON_LEFT
+	get_root().push_input(press)
+	press.pressed = false
+	get_root().push_input(press)
+	check(game.pointer_pressed, "Releasing the left button keeps the held right button")
+	press.button_index = MOUSE_BUTTON_RIGHT
+	get_root().push_input(press)
+	check(not game.pointer_pressed, "Releasing every button clears it")
+	press.pressed = true
+	get_root().push_input(press)
 	game.test_frames = 900
 	check(not game.pointer_present(Vector2(400, 300)), "Automated runs have no human")
 	game.test_frames = 0
@@ -272,6 +296,7 @@ func test_main_wiring() -> void:
 func run_tests() -> void:
 	test_conditions()
 	test_without_pointer_nothing_changes()
+	test_room_edges()
 	test_reroll_interval()
 	test_repeats_while_watching()
 	test_flow()
