@@ -5,6 +5,11 @@ from pathlib import Path
 
 from .editor_definition import EditorDefinition
 
+# 実行方式の名前。定義の runtimes に書ける値はこの2つだけ
+GODOT = "godot"
+PYTHON = "python"
+RUNTIMES = (GODOT, PYTHON)
+
 
 # {
 #   責務: [
@@ -19,6 +24,7 @@ from .editor_definition import EditorDefinition
 #     editors: エディター定義の一覧
 #     content: 名前つきコンテンツのパス
 #     content_manifest: 外部のコンテンツ用マニフェスト（無ければ None）
+#     runtimes: 選べる実行方式の一覧（先頭が既定。省略時は python だけ）
 #   ]
 # }
 @dataclass(frozen=True)
@@ -33,6 +39,7 @@ class ProjectManifest:
     editors: tuple[EditorDefinition, ...]
     content: dict[str, Path]
     content_manifest: Path | None = None
+    runtimes: tuple[str, ...] = (PYTHON,)
 
     # {
     #   責務: [

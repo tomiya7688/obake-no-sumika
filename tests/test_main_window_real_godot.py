@@ -1,4 +1,4 @@
-"""実際のGodotで、エンジンの画面の「ゲームを実行（Godot）」が最後まで動くことを確認する。
+"""実際のGodotで、エンジンの画面の実行方式でGodot版を選んだ「ゲームを実行」が最後まで動くことを確認する。
 
 準備の結果を差し替えず、画面が使う準備（prepare_godot_async）と起動（launch_prepared_godot）を
 そのまま通す。Godotが無い環境では省く（GODOT_BIN または PATH）。
@@ -59,8 +59,9 @@ class MainWindowRealGodotTests(unittest.TestCase):
         return MainWindow(self.root, manifest, launcher)
 
     def godot_button(self, window: MainWindow):
-        """標準版のプロジェクトでは、Godotのボタンがある。"""
-        button = window._godot_button
+        """Godot版を選んだ状態の実行ボタンを返す。"""
+        window._runtime.set("godot")
+        button = window._run_button
         self.assertIsNotNone(button)
         assert button is not None
         return button
@@ -98,13 +99,14 @@ class MainWindowRealGodotTests(unittest.TestCase):
         self.assertIn("GODOT_SMOKE_OK frames=120 ghosts=2", output)
         self.assertNotIn("SCRIPT ERROR", output)
 
-    def test_unsupported_template_has_no_godot_button(self) -> None:
+    def test_a_project_without_runtimes_offers_no_godot_choice(self) -> None:
         with tempfile.TemporaryDirectory(prefix="Godot非対応の住処 ") as directory:
             manifest_path = ProjectCreator().create_project(Path(directory), "雛形", "minimal")
             manifest = load_project_manifest(manifest_path)
             launcher = HeadlessGodotLauncher(manifest, log_dir=Path(self.logs.name))
             window = MainWindow(self.root, manifest, launcher)
-            self.assertIsNone(window._godot_button)
+            self.assertEqual(window._runtime_buttons, {})
+            self.assertEqual(window._runtime.get(), "python")
 
     def test_a_project_godot_cannot_run_is_reported_in_the_window(self) -> None:
         # 起動準備を通る構成で、Godotが部屋データを読み込んだときのエラーを確認する。
