@@ -60,6 +60,35 @@ var bath_count: int = 0 # 浴び始めた回数。相手が同じ水浴びを2�
 var watching: bool = false # 相手の水浴びを眺めているか
 var watch_elapsed: float = 0.0
 var watched_bath: int = 0 # 最後に眺めた相手の水浴びの番号
+const STARTLE_FIRST_SECONDS := 30.0 # 起動してから最初に驚かせるまでの秒数(乱数は使わない)
+const STARTLE_COOLDOWN_SECONDS := 90.0 # 1回驚かし始めてから、2匹とも次を始められない秒数
+const STARTLE_STILL_SECONDS := 4.0 # ポインターがこの秒数ほぼ動かないと「にんげんが油断している」とみなす
+const STARTLE_STILL_TOLERANCE := 6.0 # 静止とみなすポインターのぶれ(px)
+const STARTLE_ABORT_DISTANCE := 40.0 # 近づく途中とためで、ポインターがこれ以上動いたらやめる(px)
+const STARTLE_RANGE := 320.0 # 近づき始める最大の距離(px)
+const STARTLE_REACH := 150.0 # 部屋の端で、止まる位置がポインターからこれ以上離れるなら始めない(px)
+const STARTLE_GAP := 20.0 # ポインターの横で止まる時の、体の端との隙間(px)
+const STARTLE_SPEED := 45.0 # そっと近づく速さ。personalityを掛ける
+const STARTLE_APPROACH_LIMIT := 9.0 # 近づく移動の打ち切り秒数
+const STARTLE_CHARGE_SECONDS := 0.5 # ためる基準の秒数。personalityの4乗で割る
+const STARTLE_BOO_SECONDS := 1.6 # 「ばあ！」を出して反応を待つ秒数
+const STARTLE_POP_SECONDS := 0.4 # そのうち大きく跳ねる秒数
+const STARTLE_POP_HEIGHT := 18.0 # 跳ねる高さ(px)
+const STARTLE_END_SECONDS := 1.8 # 終わりのひとことを出して止まる秒数
+const STARTLE_LINES := {"kadoka": ["ばあ。", "…こわくない、ね"], "maru": ["ばあ！なのだ！", "びっくりしたのだ？"]}
+const STARTLE_DEFAULT_LINES := ["ばあ！", "…"]
+var pointer_present: bool = false # ポインター(にんげん)が部屋の中にいるか
+var pointer_pressed: bool = false # マウスのボタンを押しているか
+var pointer_point := Vector2.ZERO # ポインターの位置(部屋の座標)
+var pointer_anchor := Vector2.ZERO # 静止を測る基準の位置
+var pointer_still: float = 0.0 # ポインターがほぼ動いていない秒数
+var startle_rolled: bool = false # 今の静止で、驚かすかの抽選を済ませたか
+var startle_cooldown: float = STARTLE_FIRST_SECONDS
+var startle_phase: String = "" # ""、approach、charge、boo、end
+var startle_elapsed: float = 0.0
+var startle_goal := Vector2.ZERO # 近づいて止まる位置
+var startle_origin := Vector2.ZERO # 驚かし始めた時のポインターの位置
+var startle_rush: bool = false # ためずに飛び出すか
 var target: Variant = null
 var navigation_action: String = "click_move"
 var navigation_speed: float = 75
@@ -160,9 +189,9 @@ func choose_action() -> void:
 	for candidate in ACTIONS:
 		if candidate == "water_stop" and not water.has_point(position):
 			continue
-		if candidate == "seek_talk" and (not conversation_available or other == null or talk_cooldown > 0 or other.talk_cooldown > 0 or other.conversation_controlled or other.target != null or other.is_bathing()):
+		if candidate == "seek_talk" and (not conversation_available or other == null or talk_cooldown > 0 or other.talk_cooldown > 0 or other.conversation_controlled or other.target != null or other.is_bathing() or other.is_startling()):
 			continue
-		if candidate == "bath" and (bath_point == null or bath_cooldown > 0 or (other != null and (other.conversation_controlled or other.is_bathing()))):
+		if candidate == "bath" and (bath_point == null or bath_cooldown > 0 or (other != null and (other.conversation_controlled or other.is_bathing() or other.is_startling()))):
 			continue
 		var weight := float(weights.get(candidate, defaults[candidate]))
 		if weight > 0:
@@ -233,9 +262,10 @@ func react_to_light() -> void:
 
 
 # {"責務": "光の中心から離れる向きへ逃走を始める",
-#  "処理": "進行中の行動・水浴び・眺め・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
-#  "引数": [], "戻り値": []}
+#  "処理": "進行中の行動・驚かし・水浴び・眺め・旋回・目的地を中断し、dashの速さと半径÷逃走秒数の大きい方の速さで動く。向きは旋回せず即座に切り替える",
+#  "引数": {}, "戻り値": []}
 func start_flee() -> void:
+	cancel_startle()
 	bathing = false
 	watching = false
 	var away := position - light_center
@@ -373,6 +403,157 @@ func rest_after_bath() -> void:
 	action_timer = 1.5
 
 
+# {"責務": "ポインター(にんげん)の状態を受け取る",
+#  "処理": "いるか・押しているか・位置を保存する。いない、押した、大きくぶれた時は静止の秒数を0に戻し、次の抽選を許す。秒数を進めるのはstep",
+#  "引数": {"present": "部屋の中にいるか", "point": "部屋の座標", "pressed": "マウスのボタンを押しているか"}, "戻り値": []}
+func set_pointer(present: bool, point: Vector2, pressed: bool) -> void:
+	pointer_present = present
+	pointer_pressed = pressed
+	pointer_point = point
+	if not present or pressed or point.distance_to(pointer_anchor) > STARTLE_STILL_TOLERANCE:
+		pointer_anchor = point
+		pointer_still = 0.0
+		startle_rolled = false
+
+
+# {"責務": "驚かしの途中かを返す",
+#  "処理": "段階が空でなければ途中",
+#  "引数": {}, "戻り値": ["途中なら真"]}
+func is_startling() -> bool:
+	return startle_phase != ""
+
+
+# {"責務": "条件がそろえば驚かしを始める",
+#  "処理": "手が空いていてポインターが静止している時だけ、1回の静止につき1回、startleの重み(%、未指定は0)で抽選する。当たれば2匹とも待ち時間に入る。条件がそろわない間は乱数を使わない",
+#  "引数": {}, "戻り値": ["始めたら真"]}
+func try_startle() -> bool:
+	if startle_cooldown > 0 or startle_rolled or not pointer_present or pointer_pressed or light_on or pointer_still < STARTLE_STILL_SECONDS:
+		return false
+	var chance := float(weights.get("startle", 0))
+	if chance <= 0 or conversation_controlled or talk_request or target != null or afterglow > 0 or turning:
+		return false
+	if action not in ["stop", "forward", "turn", "dash", "water_stop"]:
+		return false
+	var other: Variant = partner.get_ref() if partner != null else null
+	if other != null and (other.conversation_controlled or other.talk_request or other.is_bathing() or other.is_startling()):
+		return false
+	var side := 1.0 if position.x >= pointer_point.x else -1.0
+	var goal := clamp_position(pointer_point + Vector2(side * (half_size.x + STARTLE_GAP), 0))
+	if goal.distance_to(pointer_point) > STARTLE_REACH or position.distance_to(goal) > STARTLE_RANGE:
+		return false
+	startle_rolled = true
+	if rng.randf() * 100.0 >= chance:
+		return false
+	# せっかちなほど、近づき過ぎたり、ためずに飛び出したりする。
+	var haste := clampf((personality - 1.0) * 4.0, 0.0, 1.0)
+	if rng.randf() < haste:
+		goal = clamp_position(pointer_point)
+	startle_rush = rng.randf() < haste
+	startle_goal = goal
+	startle_origin = pointer_point
+	startle_phase = "approach"
+	startle_elapsed = 0.0
+	startle_cooldown = STARTLE_COOLDOWN_SECONDS
+	if other != null:
+		other.startle_cooldown = maxf(other.startle_cooldown, STARTLE_COOLDOWN_SECONDS)
+	action = "startle"
+	velocity = Vector2.ZERO
+	return true
+
+
+# {"責務": "驚かしをやめるべきかを返す",
+#  "処理": "会話・移動の指示・光・クリック・ポインターが消えた時は真。近づく途中とためでは、ポインターが大きく動いた時も真",
+#  "引数": {}, "戻り値": ["やめるなら真"]}
+func startle_interrupted() -> bool:
+	var other: Variant = partner.get_ref() if partner != null else null
+	if conversation_controlled or target != null or light_on or pointer_pressed or not pointer_present:
+		return true
+	if other != null and other.conversation_controlled:
+		return true
+	return startle_phase in ["approach", "charge"] and pointer_point.distance_to(startle_origin) > STARTLE_ABORT_DISTANCE
+
+
+# {"責務": "驚かしをやめて通常の行動へ戻す",
+#  "処理": "自分が出した台詞だけを消し、段階を空にする。会話などが行動名を上書き済みなら、行動はそのままにする。乱数は使わない",
+#  "引数": {}, "戻り値": []}
+func cancel_startle() -> void:
+	if startle_phase == "":
+		return
+	if talk_text in STARTLE_LINES.get(id, STARTLE_DEFAULT_LINES):
+		talk_text = ""
+	startle_phase = ""
+	velocity = Vector2.ZERO
+	pending_velocity = Vector2.ZERO
+	if action == "startle":
+		action = "stop"
+		action_timer = 1.0
+
+
+# {"責務": "ためる長さを返す",
+#  "処理": "personalityが低いほど長くためる",
+#  "引数": {}, "戻り値": ["秒数"]}
+func startle_charge_seconds() -> float:
+	return STARTLE_CHARGE_SECONDS / pow(personality, 4)
+
+
+# {"責務": "驚かしの次の段階へ移る",
+#  "処理": "経過を0にする。ためではポインターの方を向き、booとendでは台詞を出す",
+#  "引数": {"phase": "次の段階(charge、boo、end)"}, "戻り値": []}
+func enter_startle_phase(phase: String) -> void:
+	startle_phase = phase
+	startle_elapsed = 0.0
+	velocity = Vector2.ZERO
+	pending_velocity = Vector2.ZERO
+	var lines: Array = STARTLE_LINES.get(id, STARTLE_DEFAULT_LINES)
+	if phase == "charge":
+		face_toward(1 if startle_origin.x >= position.x else -1)
+	elif phase == "boo":
+		talk_text = lines[0]
+	else:
+		talk_text = lines[1]
+
+
+# {"責務": "驚かしの1フレームを進める",
+#  "処理": "そっと近づく、ためる、「ばあ！」、終わりのひとこと、の順に進める。せっかちに飛び出す時はためを省く",
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
+func step_startle(delta: float) -> void:
+	startle_elapsed += delta
+	if startle_phase == "approach":
+		var distance := startle_goal - position
+		if distance.length() > 3 and startle_elapsed < STARTLE_APPROACH_LIMIT:
+			set_velocity(distance.normalized() * minf(STARTLE_SPEED * personality, distance.length() / maxf(delta, 0.001)))
+			position = clamp_position(position + velocity * delta)
+		else:
+			enter_startle_phase("boo" if startle_rush else "charge")
+	else:
+		velocity = Vector2.ZERO
+		if startle_phase == "charge" and startle_elapsed >= startle_charge_seconds():
+			enter_startle_phase("boo")
+		elif startle_phase == "boo" and startle_elapsed >= STARTLE_BOO_SECONDS:
+			enter_startle_phase("end")
+		elif startle_phase == "end" and startle_elapsed >= STARTLE_END_SECONDS:
+			cancel_startle()
+	follow_angle(deg_to_rad(clampf(velocity.x * 0.08, -5.5, 5.5)), delta)
+
+
+# {"責務": "跳ねている度合いを返す",
+#  "処理": "boo の始めの短い間だけ、0から1へ上がって0へ戻る",
+#  "引数": {}, "戻り値": ["0から1"]}
+func startle_pop() -> float:
+	if startle_phase != "boo":
+		return 0.0
+	return sin(PI * minf(startle_elapsed / STARTLE_POP_SECONDS, 1.0))
+
+
+# {"責務": "驚かしの見た目の拡縮を返す",
+#  "処理": "ためでは縦に縮んで横に広がる。booの始めは一瞬大きくなる。それ以外は等倍",
+#  "引数": {}, "戻り値": ["横と縦の倍率"]}
+func startle_scale() -> Vector2:
+	if startle_phase == "charge":
+		return Vector2.ONE.lerp(Vector2(1.15, 0.75), minf(startle_elapsed / 0.15, 1.0))
+	return Vector2.ONE + Vector2(0.3, 0.35) * startle_pop()
+
+
 # {"責務": "指定の場所へ向かわせる",
 #  "処理": "部屋の範囲に収めた目的地と、移動中の行動名・速さを保存する。水浴びや眺めは次のstepで中断される",
 #  "引数": {"point": "目的地", "travel_action": "移動中の行動名", "speed": "速さ"}, "戻り値": []}
@@ -402,7 +583,7 @@ func follow_angle(goal: float, delta: float) -> void:
 
 
 # {"責務": "1フレーム分の移動・行動・傾きを進める",
-#  "処理": "光への反応・宙返り・旋回・水浴びと眺め・会話制御・通常移動を処理する。会話の拘束や新しい目的地が入ると水浴びと眺めをやめる。通常時の傾きは速度から決めた目標へ追従させる",
+#  "処理": "光への反応・宙返り・旋回・水浴びと眺め・会話制御・驚かし・通常移動を処理する。会話の拘束や新しい目的地が入ると水浴び・眺め・驚かしをやめる。通常時の傾きは速度から決めた目標へ追従させる",
 #  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func step(delta: float) -> void:
 	delta = maxf(delta, 0)
@@ -410,7 +591,12 @@ func step(delta: float) -> void:
 	talk_cooldown = maxf(0, talk_cooldown - delta)
 	afterglow = maxf(0, afterglow - delta)
 	bath_cooldown = maxf(0, bath_cooldown - delta)
+	startle_cooldown = maxf(0, startle_cooldown - delta)
+	if pointer_present and not pointer_pressed:
+		pointer_still += delta
 	update_light_state()
+	if is_startling() and startle_interrupted():
+		cancel_startle()
 	if fleeing:
 		if conversation_controlled:
 			end_flee() # 会話が始まったら逃走をやめて会話に任せる
@@ -464,6 +650,11 @@ func step(delta: float) -> void:
 		velocity = Vector2.ZERO
 		follow_angle(0.0, delta)
 		return
+	if is_startling():
+		step_startle(delta)
+		return
+	if try_startle():
+		return
 	if target != null:
 		var distance: Vector2 = target - position
 		if distance.length() <= 3:
@@ -498,12 +689,15 @@ func step(delta: float) -> void:
 
 
 # {"責務": "描画する位置を返す",
-#  "処理": "浮遊の上下動を足す。水浴び中は始めと終わりの0.5秒で滑らかに沈む分も足す",
-#  "引数": [], "戻り値": ["描画位置"]}
+#  "処理": "浮遊の上下動を足す。水浴び中は始めと終わりの0.5秒で滑らかに沈む分も足す。驚かしでは、ためで下端を保ったまま縮み、booで跳ねる分を足す",
+#  "引数": {}, "戻り値": ["描画位置"]}
 func draw_position() -> Vector2:
 	var dip := 0.0
 	if bathing:
 		dip = BATH_DIP * clampf(minf(bath_elapsed, bath_seconds() - bath_elapsed) * 2.0, 0.0, 1.0)
+	if startle_phase == "charge":
+		dip = half_size.y * (1.0 - startle_scale().y)
+	dip -= STARTLE_POP_HEIGHT * startle_pop()
 	return position + Vector2(0, sin(elapsed * bob_speed * TAU + bob_phase) * bob_height + dip)
 
 
