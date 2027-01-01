@@ -156,6 +156,7 @@ def load_content_paths(root: Path, raw_content: object) -> dict[str, Path]:
 #     1: 省略なら空の辞書と None を返す
 #     2: 指定されたファイルを読み、schema_version が1か確かめる
 #     3: content を load_content_paths で検証する
+#     4: 指定したファイルの中の問題は、エラーの文の先頭にそのファイル名を付ける
 #   ]
 #   引数: [
 #     root: プロジェクトのルート
@@ -164,6 +165,10 @@ def load_content_paths(root: Path, raw_content: object) -> dict[str, Path]:
 #   戻り値: [
 #     content: 名前からパスへの辞書
 #     manifest_path: 外部マニフェストのパス（無ければ None）
+#   ]
+#   エラー: [
+#     ValueError: 形式が不正な場合（外部マニフェストの中の問題はファイル名を含む）
+#     OSError: 読めない場合
 #   ]
 # }
 def load_content_manifest(
@@ -174,13 +179,17 @@ def load_content_manifest(
         return {}, None
     manifest_path = resolve_project_path(root, raw_manifest_path)
     if not manifest_path.is_file():
-        raise ValueError("content_manifest must be a file")
-    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise ValueError("content_manifest must contain an object")
-    if raw.get("schema_version") != 1:
-        raise ValueError("Unsupported content manifest schema version")
-    return load_content_paths(root, raw.get("content", {})), manifest_path
+        raise ValueError(f"content_manifest must be a file: {raw_manifest_path}")
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("content_manifest must contain an object")
+        if raw.get("schema_version") != 1:
+            raise ValueError("Unsupported content manifest schema version")
+        content = load_content_paths(root, raw.get("content", {}))
+    except ValueError as exc:
+        raise ValueError(f"{raw_manifest_path}: {exc}") from exc
+    return content, manifest_path
 
 
 # {

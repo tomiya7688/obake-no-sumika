@@ -34,6 +34,7 @@ LAUNCHING_MESSAGE = "検証してプレイテストを起動しています"
 #     status: 状態表示の変数
 #     result: PlaytestService.start の結果
 #     update_status: 状態表示を結果の1行で上書きするか（既定はTrue）
+#     origin: 通知に付ける起動元の表示名（省略時は付けない）
 #   ]
 #   戻り値: []
 #   副作用: [
@@ -46,13 +47,34 @@ def _show_result(
     status: tk.StringVar,
     result: PlaytestResult,
     update_status: bool = True,
+    origin: str | None = None,
 ) -> None:
+    message = _with_origin(origin, result.message)
     if update_status:
-        status.set(result.message)
+        status.set(message)
     if result.status == "blocked":
-        show_diagnostics(root, project_dir.name, list(result.diagnostics))
+        show_diagnostics(root, origin or project_dir.name, list(result.diagnostics))
     elif result.status == "failed":
-        messagebox.showerror("起動できません", result.message, parent=root)
+        messagebox.showerror("起動できません", message, parent=root)
+
+
+# {
+#   責務: [
+#     _with_origin: 通知の文の前に、起動元の表示名を付ける
+#   ]
+#   処理: [
+#     1: 表示名が無ければ文をそのまま返し、あれば「表示名: 文」にする
+#   ]
+#   引数: [
+#     origin: 起動元の表示名（無ければ None）
+#     message: 通知の文
+#   ]
+#   戻り値: [
+#     text: 通知する文
+#   ]
+# }
+def _with_origin(origin: str | None, message: str) -> str:
+    return message if origin is None else f"{origin}: {message}"
 
 
 # {
@@ -142,6 +164,7 @@ def start_playtest(project_dir: Path, runtime: str | None = None) -> Future[Play
 #     status: 状態表示の変数
 #     future: start_playtest が返した、完了済みの Future
 #     update_status: 状態表示を結果で上書きするか（既定はTrue。Falseなら診断・エラーの画面だけ出す）
+#     origin: 通知に付ける起動元の表示名（省略時は付けない）
 #   ]
 #   戻り値: [
 #     result: 起動の結果。例外で失敗したときはNone
@@ -159,15 +182,18 @@ def report_start_result(
     status: tk.StringVar,
     future: Future[PlaytestResult],
     update_status: bool = True,
+    origin: str | None = None,
 ) -> PlaytestResult | None:
     try:
         result = future.result()
     except Exception as error:
         if update_status:
-            status.set("プレイテストを起動できませんでした")
-        messagebox.showerror("起動できません", f"起動できませんでした: {error}", parent=root)
+            status.set(_with_origin(origin, "プレイテストを起動できませんでした"))
+        messagebox.showerror(
+            "起動できません", _with_origin(origin, f"起動できませんでした: {error}"), parent=root
+        )
         return None
-    _show_result(root, project_dir, status, result, update_status)
+    _show_result(root, project_dir, status, result, update_status, origin)
     return result
 
 
@@ -432,6 +458,7 @@ def start_stop_playtest(project_dir: Path) -> Future[bool]:
 #     root: 親ウィンドウ
 #     status: 状態表示の変数
 #     future: start_stop_playtest が返した、完了済みの Future
+#     origin: 通知に付ける起動元の表示名（省略時は付けない）
 #   ]
 #   戻り値: []
 #   副作用: [
@@ -441,11 +468,14 @@ def start_stop_playtest(project_dir: Path) -> Future[bool]:
 #     OSError 以外の例外は呼び出し側へそのまま送出する
 #   ]
 # }
-def report_stop_result(root: tk.Misc, status: tk.StringVar, future: Future[bool]) -> None:
+def report_stop_result(
+    root: tk.Misc, status: tk.StringVar, future: Future[bool], origin: str | None = None
+) -> None:
     try:
         stopped = future.result()
     except OSError as error:
-        status.set("プレイテストを止められませんでした")
-        messagebox.showerror("止められません", str(error), parent=root)
+        status.set(_with_origin(origin, "プレイテストを止められませんでした"))
+        messagebox.showerror("止められません", _with_origin(origin, str(error)), parent=root)
         return
-    status.set("プレイテストを停止しました" if stopped else "起動中のプレイテストはありません")
+    message = "プレイテストを停止しました" if stopped else "起動中のプレイテストはありません"
+    status.set(_with_origin(origin, message))
