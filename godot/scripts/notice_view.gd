@@ -2,8 +2,9 @@ extends Node2D
 ## 画面左上に数秒だけ出す小さな表示。入力を受けず、シミュレーションも変えない。
 
 const FONT_SIZE := 14
+const UiFont = preload("res://scripts/ui_font.gd")
 const SECONDS := 4.0
-var font := SystemFont.new()
+var font: Font = UiFont.get_font()
 var style := StyleBoxFlat.new()
 var message: String = ""
 var remaining: float = 0.0
@@ -13,8 +14,6 @@ var remaining: float = 0.0
 #  "処理": "name_view.gd と同じフォントと背景にし、吹き出しより上の層に隠した状態で置く",
 #  "引数": [], "戻り値": []}
 func _init() -> void:
-	# フォントの指定はここ1か所。共通化する時はこの行だけ差し替える。
-	font.font_names = PackedStringArray(["Yu Gothic", "Meiryo", "Noto Sans CJK JP"])
 	style.bg_color = Color8(17, 20, 29)
 	style.border_color = Color8(105, 111, 120)
 	style.set_border_width_all(1)

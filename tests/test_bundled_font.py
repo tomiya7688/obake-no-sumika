@@ -26,7 +26,11 @@ FONT = ROOT / "godot" / "fonts" / "BIZUDPGothic-Regular.ttf"
 OFL = ROOT / "godot" / "fonts" / "OFL.txt"
 MANIFEST = ROOT / "tools" / "release" / "release_manifest.json"
 UI_FONT = ROOT / "godot" / "scripts" / "ui_font.gd"
-VIEWS = (ROOT / "godot" / "scripts" / "bubble_view.gd", ROOT / "godot" / "scripts" / "name_view.gd")
+VIEWS = (
+    ROOT / "godot" / "scripts" / "bubble_view.gd",
+    ROOT / "godot" / "scripts" / "name_view.gd",
+    ROOT / "godot" / "scripts" / "notice_view.gd",
+)
 GODOT_SCRIPTS = ROOT / "godot" / "scripts"
 # docs/同梱素材の出所とライセンス確認.md に記録した値。フォントを差し替えたら両方を直す。
 FONT_SHA256 = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01"
