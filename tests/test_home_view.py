@@ -1,6 +1,7 @@
 """ホーム画面と、ホーム・作業画面の切り替えを確かめる。"""
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
 from tests.tk_support import require_tk
+from tests.user_settings_support import SETTINGS_ENV
 
 require_tk()
 
@@ -50,6 +52,10 @@ class HomeSupport(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)
+        # 利用者設定は各テストの一時フォルダーへ向け、テスト同士で最近のプロジェクトを共有しない
+        settings = patch.dict(os.environ, {SETTINGS_ENV: str(self.temp / "settings.json")})
+        settings.start()
+        self.addCleanup(settings.stop)
 
     def broken_manifest(self):
         path = self.temp / "engine_project.json"
@@ -68,7 +74,17 @@ class StartScreenTests(HomeSupport):
         window = MainWindow(self.root)
         self.assertIsNone(window.manifest)
         self.assertEqual(self.root.title(), "エンジン")
-        self.assertEqual(texts(self.root), ["新規プロジェクトを作成", "プロジェクトを開く"])
+        # 最近のプロジェクトは同梱の項目だけ。編集・実行の操作は出さない
+        self.assertEqual(
+            texts(self.root, "TButton"),
+            [
+                "新規プロジェクトを作成",
+                "プロジェクトを開く",
+                "おばけの住処",
+                "変更",
+                "自動検出に戻す",
+            ],
+        )
         self.assertEqual(widgets(self.root, "TRadiobutton"), [])
         self.assertEqual(window._monitor._state_poll_ids, set())
 
@@ -98,10 +114,12 @@ class StartScreenTests(HomeSupport):
             self.assertEqual(engine_app.run_gui(broken), 0)
         failure = opened[0].failure
         self.assertEqual(failure.path, broken.resolve())
-        self.assertTrue(failure.message)
+        self.assertTrue(
+            failure.message.startswith("JSONの書式が正しくありません（1行目の2文字目）")
+        )
         shown = texts(self.root, "TLabel")
         self.assertIn(str(broken.resolve()), shown)
-        self.assertIn(failure.message, shown)
+        self.assertIn(f"原因: {failure.message}", shown)
 
     def test_the_diagnosis_lists_the_syntax_error_without_opening_an_editor(self):
         window = MainWindow(self.root)

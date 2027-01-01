@@ -6,8 +6,11 @@ const ObjectModel = preload("res://scripts/object_model.gd")
 const EventCatalog = preload("res://scripts/event_catalog.gd")
 # {"責務": "会話の後に2匹を停止させておく秒数を定める", "処理": "cancel() が各ゴーストの action_timer に渡し、通常の自由行動へ戻るまでの停止時間にする", "値": "2.0秒", "補足": "判断の記録 docs/decisions/0003-conversation-afterglow.md。afterglow の1.2秒は変えない"}
 const AFTERGLOW_STOP_SECONDS: float = 2.0
+# {"責務": "会話デッキを差し替えたことを知らせる", "処理": "差し替えを適用した直後に発行する", "引数": {"count": "実行できる会話の件数"}, "戻り値": []}
+signal deck_replaced(count: int)
 var ghosts: Array
 var deck: Array
+var pending_cards: Variant = null # 会話中に届いた、終了後に差し替える会話カード
 var distance: float
 var phase: String = "idle"
 var seeker: Variant = null
@@ -34,10 +37,25 @@ var last_event: String = ""
 func _init(models: Array, cards: Array, conversation_distance: float, placements: Array = [], event_catalog: Dictionary = {}) -> void:
 	ghosts = models
 	catalog = event_catalog
-	deck = []
 	for item in placements:
 		if not item.tag.is_empty():
 			objects[item.tag] = item
+	_load_cards(cards)
+	distance = conversation_distance
+	events = ScriptedEvents.new(ghosts, objects, distance)
+	for ghost in ghosts:
+		ghost.conversation_available = not deck.is_empty()
+		ghost.partner = weakref(ghosts[1] if ghost == ghosts[0] else ghosts[0])
+		if objects.has("water") and objects["water"].visible:
+			ghost.bath_point = ghost.clamp_position(objects["water"].position + Vector2(0, -12))
+
+
+# {"責務": "実行できる会話だけをデッキに入れ直す",
+#  "処理": "配置物やイベントが足りないカードを除き、除いた数を unavailable_count に数える。乱数は使わない",
+#  "引数": {"cards": "会話カード"}, "戻り値": []}
+func _load_cards(cards: Array) -> void:
+	deck = []
+	unavailable_count = 0
 	for card in cards:
 		var available := true
 		for instruction in card.steps:
@@ -56,13 +74,30 @@ func _init(models: Array, cards: Array, conversation_distance: float, placements
 			deck.append(card)
 		else:
 			unavailable_count += 1
-	distance = conversation_distance
-	events = ScriptedEvents.new(ghosts, objects, distance)
+
+
+# {"責務": "会話デッキの差し替えを受け付ける",
+#  "処理": "会話中でなければすぐ差し替える。会話中は保持し、その会話が終わった時に差し替える（後から届いた分で上書きする）",
+#  "引数": {"cards": "新しい会話カード"}, "戻り値": []}
+func replace_deck(cards: Array) -> void:
+	pending_cards = cards
+	if phase == "idle":
+		_apply_pending_deck()
+
+
+# {"責務": "保持した会話カードへ差し替える",
+#  "処理": "デッキと conversation_available を更新する。会話が0件なら talk_request も下ろす。位置・行動・完了数などの状態は変えない",
+#  "引数": [], "戻り値": []}
+func _apply_pending_deck() -> void:
+	if pending_cards == null:
+		return
+	_load_cards(pending_cards)
+	pending_cards = null
 	for ghost in ghosts:
 		ghost.conversation_available = not deck.is_empty()
-		ghost.partner = weakref(ghosts[1] if ghost == ghosts[0] else ghosts[0])
-		if objects.has("water") and objects["water"].visible:
-			ghost.bath_point = ghost.clamp_position(objects["water"].position + Vector2(0, -12))
+		if deck.is_empty():
+			ghost.talk_request = false
+	deck_replaced.emit(deck.size())
 
 
 func choose_card(random: RandomNumberGenerator) -> Dictionary:
@@ -282,7 +317,7 @@ func step(delta: float) -> void:
 
 
 # {"責務": "会話を終了・中断して2匹を通常行動へ戻す",
-#  "処理": "イベント片付け、かじった食べ物の収納、持っている物を置く、拘束と進行状態の解除。会話の後の停止の間は驚かしを始めさせない", "引数": {}, "戻り値": []}
+#  "処理": "イベント片付け、かじった食べ物の収納、持っている物を置く、拘束と進行状態の解除。会話の後の停止の間は驚かしを始めさせない。最後に、会話中に届いた会話デッキがあれば差し替える", "引数": {}, "戻り値": []}
 func cancel() -> void:
 	events.cancel()
 	# かじった後の食べ物は床へ置かずに片付ける。まだ口を付けていなければ普通に置く。
@@ -310,6 +345,7 @@ func cancel() -> void:
 	needs_alignment = false
 	seeker = null
 	receiver = null
+	_apply_pending_deck()
 
 
 func snapshot() -> Dictionary:

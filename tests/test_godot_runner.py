@@ -17,6 +17,7 @@ import engine_app
 from engine import godot_runner
 from engine.project_creator import ProjectCreator
 from tests.godot_support import create_godot_test_project
+from tests.user_settings_support import ISOLATED_SETTINGS  # noqa: F401  利用者設定を一時フォルダーへ向ける
 
 # Windows の既定の窓を出さないためのフラグ（他のOSでは0）。
 if sys.platform == "win32":

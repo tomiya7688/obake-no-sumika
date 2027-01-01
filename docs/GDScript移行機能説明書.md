@@ -1,5 +1,7 @@
 # Godot / GDScript移行: 個別移動・会話・タグ操作
 
+> 要約: Godot版の責務と挙動です。最終確認日: 2027-01-02。関連: [目次](README.md)、[エンジン化機能説明書](エンジン化機能説明書.md)
+
 追跡: Issue #54。Python版は参照実装として残し、既存のエディターやデータを変更しない。現在の範囲は通常版の描画・個別移動、say/move/take/putの会話と水浴び・ゲーム機イベント、名前ホバー、床の影、背景の周辺減光、環境粒子。配布等は未移植で、移行完了ではない。
 
 ## 責務
@@ -25,6 +27,8 @@
 | `godot/scripts/vignette_view.gd` | 部屋の減光設定の純粋な検証、静的RGBAマスクと背景だけへの表示 | `room.json` の `background.vignette` と部屋寸法。AIを変更しない |
 | `godot/scripts/mote_field.gd` | 粒子設定の検証、独立した環境用乱数、上昇・揺れ・再出現 | `room.json` の `motes` と基準seed。Node/Texture不要、AI乱数を共有しない |
 | `godot/scripts/mote_view.gd` | 粒子の位置・色・半径・alphaを四角いドットへ描画 | MoteFieldだけ。入力・更新・乱数を扱わない |
+| `godot/scripts/content_watcher.gd` | `--watch-content` の時だけ、会話ファイルの変化を約1秒ごとに確かめて差し替えを頼む | ContentLoaderのパス検査、会話の正規化、会話コントローラー。乱数を使わない |
+| `godot/scripts/notice_view.gd` | 読み直しの結果を画面左上に数秒表示する | 表示する文。入力を消費せず行動状態を変更しない |
 | `godot/scripts/main.gd` | 描画、入力、ウィンドウ、固定deltaスモーク、ログ | 読込済みデータとモデル |
 | `godot/tests/test_runtime.gd` | GDScriptの実挙動テスト | 読込アダプターとモデル |
 | `godot/tests/test_project_manifest.gd`, `tests/test_portable_project_contract.py` | 実GodotとPythonを同じ定義ケース・期待値で比較 | 読込結果のUTF-8レポート、独立した一時ツリー、パス境界 |
@@ -325,6 +329,12 @@ GUIへ接続する時は未完了でresultを待たず、main threadのafter等�
 プロジェクトを切り替えたときは、実行前の準備を取り消し、準備がすでに走っていて取り消せない場合も結果を捨てる（古い選択でゲームを起動しない）。ウィンドウを閉じても、起動済みのGodotは終了させない（Pythonゲームと同じ）。
 
 検証は `tests/test_main_window.py` の `GodotLaunchTests`（Godot本体を使わず、準備の結果を差し替える）。**未確認**: 実Godotでのボタン操作と、Windowsでの見た目。
+
+## 会話の読み直し
+
+`--watch-content` を付けて起動した時だけ、会話ファイルの変更を起動中に反映します。付けるのはエンジンと各エディターのプレイテストだけです。挙動の詳細は [エンジン化機能説明書](エンジン化機能説明書.md) の「起動中の会話の読み直し」を参照してください。
+
+会話コントローラーの `replace_deck` は、会話中なら差し替えを保持し、`cancel()`（会話の終了と中断の共通処理）の最後に適用します。検証は `godot/tests/test_content_reload.gd`（書き換えてよい写しを `--content-root` に指定）と `tests/test_playtest.py` です。
 
 ## 未移植
 

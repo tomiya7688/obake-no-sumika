@@ -1,17 +1,23 @@
 extends Node2D
 ## One readable speech bubble, independent of the model and conversation timing.
 
+const UiFont = preload("res://scripts/ui_font.gd")
 const FONT_SIZE := 18
 const MAX_TEXT_WIDTH := 250.0
-var font := SystemFont.new()
+var font: Font = UiFont.get_font()
 var style := StyleBoxFlat.new()
 var message: String = ""
 var lines: Array[String] = []
 var extent := Vector2(70, 40)
 
 
+# {
+#   "責務": "吹き出し1つの初期状態（非表示・背景色）を作る",
+#   "処理": ["フォントは ui_font.gd の共通 Font を使い、背景の StyleBox を設定して非表示にする"],
+#   "引数": {},
+#   "戻り値": []
+# }
 func _init() -> void:
-	font.font_names = PackedStringArray(["Yu Gothic", "Meiryo", "Noto Sans CJK JP"])
 	style.bg_color = Color(0.90, 0.91, 0.88)
 	style.set_corner_radius_all(5)
 	visible = false
