@@ -8,6 +8,10 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# 利用者設定の環境変数（engine/user_settings.py の SETTINGS_ENV と同じ名前）
+SETTINGS_ENV = "OBAKE_ENGINE_SETTINGS"
+# 評価の子プロセスに渡す、存在しない設定ファイル（既定値だけで動かすため）
+NO_USER_SETTINGS = PROJECT_ROOT / "tmp" / "evaluation" / "no-user-settings.json"
 RUNTIME_LOG = Path("tmp/evaluation/runtime.jsonl")
 GODOT_LOG = Path("tmp/evaluation/godot.jsonl")
 
@@ -63,7 +67,7 @@ def probe_godot() -> bool:
     from engine.godot_runner import resolve_godot
 
     try:
-        resolve_godot()
+        resolve_godot(use_user_settings=False)
     except (FileNotFoundError, ValueError):
         return False
     return True
@@ -263,6 +267,8 @@ def snapshot_shared_json(project_root: Path) -> dict[str, bytes]:
 def run_check(label: str, command: list[str], extra_env: dict[str, str]) -> bool:
     env = os.environ.copy()
     env.update(extra_env)
+    # 評価は利用者設定（最近のプロジェクト・Godotの場所）に左右されないよう、存在しない設定ファイルを指す
+    env[SETTINGS_ENV] = str(NO_USER_SETTINGS)
     print(f"[RUN] {label}", flush=True)
     try:
         result = subprocess.run(command, cwd=PROJECT_ROOT, env=env)

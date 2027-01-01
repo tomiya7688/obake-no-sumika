@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import unittest
 
+from tests.user_settings_support import ISOLATED_SETTINGS  # noqa: F401  利用者設定を一時フォルダーへ向ける
+
 # {
 #   "責務": "Tkinter を import できるかを判定し、GUI テストの skip 理由の文言を共有する",
 #   "処理": "モジュール読込時に import tkinter を1回試み、結果を HAS_TK に入れる",
