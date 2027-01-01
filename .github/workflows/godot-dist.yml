@@ -21,6 +21,7 @@ on:
       - "assets/**"
       - "objects/**"
       - "LICENSE.md"
+      - "godot/fonts/OFL.txt"
       - "VERSION"
       - ".github/workflows/godot-dist.yml"
 

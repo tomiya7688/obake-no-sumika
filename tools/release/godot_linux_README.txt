@@ -14,4 +14,8 @@
   zip に添えた SHA256SUMS で、この zip が壊れていないことを確認できます。
   sha256sum --check SHA256SUMS-linux
 
+同梱フォント:
+  BIZ UDPGothic（SIL Open Font License 1.1）。フォントは実行ファイルと同じ名前の .pck（実行ファイルと同じフォルダー）の中に入っています。
+  ライセンス本文は、zip 内の godot/fonts/OFL.txt です。
+
 このzipはLinux x86_64用です。作者: Tomiya

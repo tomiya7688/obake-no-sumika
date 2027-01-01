@@ -3,3 +3,5 @@
 *.cmd text eol=crlf
 # Notepad で読む Windows 配布物の README
 tools/release/godot_windows_README.txt text eol=crlf
+# 同梱フォントと OFL 本文は改行を変換しない（記録した SHA256 と配布物を一致させる）。
+godot/fonts/* -text
