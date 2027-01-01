@@ -1,15 +1,21 @@
 extends Node2D
 ## Pointer-only label. It never consumes input or changes the simulation.
 
+const UiFont = preload("res://scripts/ui_font.gd")
 const FONT_SIZE := 16
-var font := SystemFont.new()
+var font: Font = UiFont.get_font()
 var style := StyleBoxFlat.new()
 var displayed_name: String = ""
 var extent := Vector2.ZERO
 
 
+# {
+#   "責務": "名前ラベル1つの初期状態（非表示・枠の色）を作る",
+#   "処理": ["フォントは ui_font.gd の共通 Font を使い、枠と背景の StyleBox を設定して非表示にする"],
+#   "引数": {},
+#   "戻り値": []
+# }
 func _init() -> void:
-	font.font_names = PackedStringArray(["Yu Gothic", "Meiryo", "Noto Sans CJK JP"])
 	style.bg_color = Color8(17, 20, 29)
 	style.border_color = Color8(105, 111, 120)
 	style.set_border_width_all(1)

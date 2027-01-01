@@ -20,4 +20,8 @@ Windows の警告について:
   zip に添えた SHA256SUMS-windows の値と、次のコマンドの結果を比べられます。
   certutil -hashfile <zip> SHA256
 
+同梱フォント:
+  godot/fonts/BIZUDPGothic-Regular.ttf（BIZ UDPGothic、SIL Open Font License 1.1）。
+  ライセンス本文は godot/fonts/OFL.txt です。
+
 作者: Tomiya

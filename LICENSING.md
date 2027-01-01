@@ -25,6 +25,8 @@
 
 ## 分類の順序
 
+- 例外: `godot/fonts/` の同梱フォントは第三者（原著作者）の SIL Open Font License 1.1 に従います。下の順序より優先し、条件は `godot/fonts/OFL.txt` に従います。
+
 1. ライセンス文書（`LICENSE`、`LICENSE.md`、`LICENSING.md`）は、分類の対象外です。
 2. 次に、上の Apache License 2.0 の一覧に当たるファイルは Apache License 2.0 とします。
 3. 残りのファイル（ゲーム本体の一覧に当たるもの、および一覧にないもの）は、ゲーム本体の利用条件とします。
