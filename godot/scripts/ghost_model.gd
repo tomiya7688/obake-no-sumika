@@ -325,7 +325,7 @@ func bath_seconds() -> float:
 
 # {"責務": "水浴びの1フレームを進める",
 #  "処理": "体を左右に揺らす。速さと振れ幅はpersonalityの3乗に比例する。規定の秒数で終える",
-#  "引数": ["経過秒数"], "戻り値": []}
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func step_bath(delta: float) -> void:
 	bath_elapsed += delta
 	var vigor := personality * personality * personality
@@ -353,7 +353,7 @@ func update_watching() -> void:
 
 # {"責務": "眺めている間の1フレームを進める",
 #  "処理": "その場に留まる。personalityが1より大きいとそわそわ揺れる。時間切れか相手が浴び終えたら終える",
-#  "引数": ["経過秒数"], "戻り値": []}
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func step_watching(delta: float) -> void:
 	watch_elapsed += delta
 	velocity = Vector2.ZERO
@@ -375,7 +375,7 @@ func rest_after_bath() -> void:
 
 # {"責務": "指定の場所へ向かわせる",
 #  "処理": "部屋の範囲に収めた目的地と、移動中の行動名・速さを保存する。水浴びや眺めは次のstepで中断される",
-#  "引数": ["目的地", "移動中の行動名", "速さ"], "戻り値": []}
+#  "引数": {"point": "目的地", "travel_action": "移動中の行動名", "speed": "速さ"}, "戻り値": []}
 func go_to(point: Vector2, travel_action: String = "click_move", speed: float = 75) -> void:
 	# Finish the current loop/turn before responding; never cancel half a revolution.
 	target = clamp_position(point)
@@ -403,7 +403,7 @@ func follow_angle(goal: float, delta: float) -> void:
 
 # {"責務": "1フレーム分の移動・行動・傾きを進める",
 #  "処理": "光への反応・宙返り・旋回・水浴びと眺め・会話制御・通常移動を処理する。会話の拘束や新しい目的地が入ると水浴びと眺めをやめる。通常時の傾きは速度から決めた目標へ追従させる",
-#  "引数": ["経過秒数"], "戻り値": []}
+#  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func step(delta: float) -> void:
 	delta = maxf(delta, 0)
 	elapsed += delta

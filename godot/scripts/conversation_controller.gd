@@ -30,7 +30,7 @@ var last_event: String = ""
 
 # {"責務": "2匹・配置物・会話デッキを結び付けて初期化する",
 #  "処理": "タグで配置物を引けるようにし、実行できる会話だけをデッキに入れる。相手を設定し、表示中の water 置物があれば水浴びの行き先を渡す",
-#  "引数": ["おばけの配列", "会話カード", "会話距離", "配置物の配列", "イベントカタログ"], "戻り値": []}
+#  "引数": {"models": "おばけの配列", "cards": "会話カード", "conversation_distance": "会話距離", "placements": "配置物の配列", "event_catalog": "イベントカタログ"}, "戻り値": []}
 func _init(models: Array, cards: Array, conversation_distance: float, placements: Array = [], event_catalog: Dictionary = {}) -> void:
 	ghosts = models
 	catalog = event_catalog
