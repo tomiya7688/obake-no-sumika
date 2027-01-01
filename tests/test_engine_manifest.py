@@ -14,6 +14,7 @@ sys.path.insert(0, str(PROJECT_DIR))
 import engine_app
 from engine.manifest_loader import load_project_manifest
 from engine.process_launcher import ProcessLauncher
+from engine.project_diagnostics import diagnose_project
 
 
 class EngineManifestTests(unittest.TestCase):
@@ -139,6 +140,53 @@ class EngineManifestTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "project_type"):
                 load_project_manifest(manifest_path)
+
+    # {
+    #   責務: [ write_runtimes_manifest: runtimes と project_type を指定した最小の定義を作る ]
+    #   処理: [ 1: 起動ファイルと定義を書く。指定しない項目は書かない ]
+    #   引数: [ root: 作業フォルダー, fields: 定義に足す項目 ]
+    #   戻り値: [ manifest_path: 定義のパス ]
+    # }
+    def write_runtimes_manifest(self, root: Path, **fields: object) -> Path:
+        (root / "game.py").write_text("", encoding="utf-8")
+        manifest_path = root / "engine_project.json"
+        data = {"schema_version": 1, "name": "test", "entrypoint": "game.py", **fields}
+        manifest_path.write_text(json.dumps(data), encoding="utf-8")
+        return manifest_path
+
+    def test_manifest_reads_runtimes_in_order_and_defaults_to_python(self):
+        cases: list[tuple[dict[str, object], tuple[str, ...]]] = [
+            ({}, ("python",)),
+            ({"runtimes": None}, ("python",)),
+            ({"runtimes": ["godot", "python"]}, ("godot", "python")),
+            ({"runtimes": ["python", "godot"]}, ("python", "godot")),
+            ({"runtimes": ["python"], "project_type": "special"}, ("python",)),
+        ]
+        for fields, expected in cases:
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as temp_dir:
+                manifest_path = self.write_runtimes_manifest(Path(temp_dir), **fields)
+                self.assertEqual(load_project_manifest(manifest_path).runtimes, expected)
+
+    def test_manifest_rejects_invalid_runtimes_and_diagnoses_them(self):
+        cases: list[dict[str, object]] = [
+            {"runtimes": []},
+            {"runtimes": "python"},
+            {"runtimes": {"python": True}},
+            {"runtimes": ["python", 1]},
+            {"runtimes": [["python"]]},
+            {"runtimes": ["python", "python"]},
+            {"runtimes": ["Godot"]},
+            {"runtimes": [" python"]},
+            {"runtimes": ["godot"], "project_type": "special"},
+        ]
+        for fields in cases:
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as temp_dir:
+                manifest_path = self.write_runtimes_manifest(Path(temp_dir), **fields)
+                with self.assertRaisesRegex(ValueError, "runtimes"):
+                    load_project_manifest(manifest_path)
+                diagnostics = diagnose_project(manifest_path)
+                self.assertEqual([item.code for item in diagnostics], ["manifest_invalid"])
+                self.assertIn("runtimes", diagnostics[0].message)
 
     def test_process_launcher_uses_project_python_and_root(self):
         manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")

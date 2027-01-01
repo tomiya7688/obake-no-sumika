@@ -366,17 +366,31 @@
 
 - 種類: class
 - シグネチャ: `class GodotInvocation`
-- 場所: `engine/godot_runner.py:34`
+- 場所: `engine/godot_runner.py:69`
 - 責務: GodotInvocation: 検証済みで変更できない起動引数と、起動時に選んでいたプロジェクトの定義を持つ
 - フィールド:
   - command: Godotへ渡す実行ファイルと引数の並び
   - manifest: 起動時に選んでいたプロジェクトの定義
 
+### `engine.godot_runner.supports_godot_runtime`
+
+- 種類: function
+- シグネチャ: `def supports_godot_runtime(manifest: ProjectManifest) -> bool`
+- 場所: `engine/godot_runner.py:37`
+- 責務: 現行のGodotランタイムで実行できるプロジェクト構成かどうかを判定する
+- 処理:
+  - 1: project_type が standard か確認する
+  - 2: characters のUTF-8 JSONを読み、IDの前後をGodotと同じ方法で整えて kadoka と maru の2体ちょうどか確認する
+- 引数:
+  - manifest: 判定対象のプロジェクト定義
+- 戻り値:
+  - supported: Godot版で起動できる構成なら True
+
 ### `engine.godot_runner.resolve_godot`
 
 - 種類: function
 - シグネチャ: `def resolve_godot(executable: Path | None=None) -> Path`
-- 場所: `engine/godot_runner.py:61`
+- 場所: `engine/godot_runner.py:96`
 - 責務: resolve_godot: 使うGodot実行ファイルを決める
 - 処理:
   - 1: 引数があればそれを、無ければ環境変数 GODOT_BIN を使う
@@ -394,7 +408,7 @@
 
 - 種類: function
 - シグネチャ: `def verify_godot(executable: Path) -> None`
-- 場所: `engine/godot_runner.py:85`
+- 場所: `engine/godot_runner.py:120`
 - 責務: Godot 4の実行ファイルを起動前に検査し、非対応や失敗なら例外にする
 - 処理: --version を10秒以内に実行し、終了コードと版番号の形式を確かめる。Windowsだけコンソール窓を出さない
 - 引数:
@@ -406,7 +420,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> GodotInvocation`
-- 場所: `engine/godot_runner.py:136`
+- 場所: `engine/godot_runner.py:171`
 - 責務: prepare_godot_invocation: Godotプレイテストの起動引数を、プロジェクトの検証を通してから組み立てる（ゲームは起動しない）
 - 処理:
   - 1: engine_project.json の標準プロジェクトかを確かめ、マニフェストを読む
@@ -430,7 +444,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation_async(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/godot_runner.py:208`
+- 場所: `engine/godot_runner.py:247`
 - 責務: Godotの起動準備（検証と引数の組み立て）を、呼び出し側を止めないワーカースレッドで始める
 - 処理:
   - 1: 相対パスと選択中の定義を呼び出し時点で固定する
@@ -451,7 +465,7 @@
 
 - 種類: function
 - シグネチャ: `def run_godot(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> int`
-- 場所: `engine/godot_runner.py:280`
+- 場所: `engine/godot_runner.py:319`
 - 責務: run_godot: Godotを起動し、終了まで待って終了コードを返す
 - 処理:
   - 1: prepare_godot_invocation で検証と引数の組み立てを行う
@@ -473,7 +487,7 @@
 
 - 種類: class
 - シグネチャ: `class MainWindow`
-- 場所: `engine/main_window.py:46`
+- 場所: `engine/main_window.py:50`
 - 責務: MainWindow: エンジンの画面を描き、マニフェストで定義された操作（エディター・ゲーム・プレイテスト・プロジェクト作成など）を担当する
 - フィールド:
   - root: 親のTkウィンドウ
@@ -482,6 +496,8 @@
   - project_creator: テンプレートからの作成担当
   - status: 状態表示の変数
   - _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
+  - _runtime: 選んでいる実行方式の変数（画面を作り直すと定義の先頭に戻る）
+  - _runtime_buttons: 実行方式の選択部品（選択肢が1つなら空）
   - _godot_future: Godot起動の準備の結果（無ければ None）
   - _playtest_future: プレイテスト起動の結果（無ければ None）
   - _stop_future: プレイテスト停止の結果（無ければ None）
@@ -490,7 +506,7 @@
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:555`
+- 場所: `engine/main_window.py:582`
 - 責務: open_project: 指定した engine_project.json を読み込み、その定義で画面を作り直す
 - 処理:
   - 1: load_project_manifest で検証して読む
@@ -605,15 +621,33 @@
 - 戻り値:
   - project_type: 種類の名前
 
+### `engine.manifest_loader.load_runtimes`
+
+- 種類: function
+- シグネチャ: `def load_runtimes(raw_runtimes: object, project_type: str) -> tuple[str, ...]`
+- 場所: `engine/manifest_loader.py:233`
+- 責務: load_runtimes: 省略できる runtimes（選べる実行方式の一覧）を検証して読む
+- 処理:
+  - 1: 省略（None）なら python だけの一覧を返す
+  - 2: 一覧でない・空・文字列でない要素・python と godot 以外の値・重複は読込エラーにする
+  - 3: project_type が standard でないのに godot を含む場合は読込エラーにする
+- 引数:
+  - raw_runtimes: マニフェストの runtimes の値（省略時は None）
+  - project_type: 検証済みのプロジェクトの種類
+- 戻り値:
+  - runtimes: 検証済みの実行方式の一覧（順序を保持し、先頭が既定）
+- エラー:
+  - ValueError: 値が不正な場合
+
 ### `engine.manifest_loader.load_project_manifest`
 
 - 種類: function
 - シグネチャ: `def load_project_manifest(manifest_path: Path) -> ProjectManifest`
-- 場所: `engine/manifest_loader.py:233`
+- 場所: `engine/manifest_loader.py:269`
 - 責務: load_project_manifest: engine_project.json を読み、検証して ProjectManifest にまとめる
 - 処理:
   - 1: schema_version が1か、名前が空でないか確かめる
-  - 2: entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
+  - 2: runtimes・entrypoint・editors・content・content_manifest を各関数で検証する（パスはプロジェクトの内側に限る）
   - 3: 検証済みの内容を ProjectManifest にまとめる
 - 引数:
   - manifest_path: engine_project.json のパス
@@ -862,7 +896,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestResult`
-- 場所: `engine/playtest.py:41`
+- 場所: `engine/playtest.py:42`
 - 責務: PlaytestResult: プレイテスト開始の結果を、画面に出せる形で持つ
 - フィールド:
   - status: started（起動した）/ blocked（検証エラーで起動しなかった）/ failed（起動に失敗した）
@@ -875,7 +909,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestIdentityError(OSError)`
-- 場所: `engine/playtest.py:265`
+- 場所: `engine/playtest.py:266`
 - 責務: 前回のプレイテストを起動したものだと確かめられないときに送出し、止めずに利用者へ知らせる
 - フィールド:
   - なし: メッセージだけを持つ（OSErrorと同じ扱い）
@@ -884,7 +918,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestService`
-- 場所: `engine/playtest.py:280`
+- 場所: `engine/playtest.py:281`
 - 責務: PlaytestService: 診断で問題がないことを確かめてから、プロジェクトのゲームを1つだけ起動する
 - フィールド:
   - manifest_path: 対象の engine_project.json（取り違え防止のため明示する）
@@ -896,7 +930,7 @@
 
 - 種類: method
 - シグネチャ: `def running_pid(self) -> int | None`
-- 場所: `engine/playtest.py:311`
+- 場所: `engine/playtest.py:312`
 - 責務: running_pid: 前回のプレイテストが今も動いていればそのpidを返す
 - 戻り値:
   - pid: 動作中のpid。なければNone（記録も消す）
@@ -907,7 +941,7 @@
 
 - 種類: method
 - シグネチャ: `def is_running(self) -> bool`
-- 場所: `engine/playtest.py:364`
+- 場所: `engine/playtest.py:365`
 - 責務: is_running: このサービスが起動したプレイテストが今動いているかを返す
 - 処理:
   - 1: running_pid で記録されたpidの生存を確認する（ゲームが自分で終了していれば False）
@@ -920,7 +954,7 @@
 
 - 種類: method
 - シグネチャ: `def stop(self) -> bool`
-- 場所: `engine/playtest.py:387`
+- 場所: `engine/playtest.py:388`
 - 責務: stop: このサービスが起動したプレイテストを止める。他のプロセスには触れない
 - 処理:
   - 1: 記録されたpidが動いていなければ何もせず False を返す
@@ -937,15 +971,15 @@
 ### `engine.playtest.PlaytestService.start`
 
 - 種類: method
-- シグネチャ: `def start(self, runtime: str=GODOT) -> PlaytestResult`
-- 場所: `engine/playtest.py:426`
+- シグネチャ: `def start(self, runtime: str | None=None) -> PlaytestResult`
+- 場所: `engine/playtest.py:427`
 - 責務: start: 検証→（実行中なら停止）→起動までを1回で行い、結果を返す
 - 処理:
   - 1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
   - 2: 前回のプレイテストが動いていれば止める（常に最新の1つだけを動かす）
-  - 3: 指定ランタイムで起動し、pidを記録する
+  - 3: 指定ランタイム（省略時は定義の runtimes の先頭）で起動し、pidを記録する
 - 引数:
-  - runtime: godot または python
+  - runtime: godot または python。None（省略）なら定義の runtimes の先頭
 - 戻り値:
   - result: PlaytestResult
 - 副作用:
@@ -970,7 +1004,7 @@
   - root: 親ウィンドウ（閉じた時に後片付けする）
   - project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
   - status: 状態表示の変数
-  - runtime: godot または python
+  - runtime: godot または python。None（省略）なら定義の runtimes の先頭
   - _future: 起動中の結果（起動中でなければNone）
   - _after_id: 次の完了確認の予約ID（予約がなければNone）
 
@@ -1024,7 +1058,7 @@
 ### `engine.playtest_ui.playtest`
 
 - 種類: function
-- シグネチャ: `def playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar, runtime: str=GODOT) -> PlaytestResult`
+- シグネチャ: `def playtest(root: tk.Misc, project_dir: Path, status: tk.StringVar, runtime: str | None=None) -> PlaytestResult`
 - 場所: `engine/playtest_ui.py:79`
 - 責務: playtest: 検証してプレイテストを起動（実行中なら再起動）し、結果を画面に出す（同期版。エディター用）
 - 処理:
@@ -1034,7 +1068,7 @@
   - root: 親ウィンドウ
   - project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
   - status: 状態表示の変数
-  - runtime: godot または python
+  - runtime: godot または python。None（省略）なら定義の runtimes の先頭
 - 戻り値:
   - result: プレイテストの結果
 - 副作用:
@@ -1043,7 +1077,7 @@
 ### `engine.playtest_ui.start_playtest`
 
 - 種類: function
-- シグネチャ: `def start_playtest(project_dir: Path, runtime: str=GODOT) -> Future[PlaytestResult]`
+- シグネチャ: `def start_playtest(project_dir: Path, runtime: str | None=None) -> Future[PlaytestResult]`
 - 場所: `engine/playtest_ui.py:113`
 - 責務: start_playtest: エンジン画面のプレイテスト起動（検証・停止・起動）を、UIスレッドの外（ワーカー）で始める
 - 処理:
@@ -1053,7 +1087,7 @@
   - 4: 結果を受け取る Future を返す（UIスレッドは完了を after のポーリングで確かめる）
 - 引数:
   - project_dir: 対象プロジェクトのフォルダー（engine_project.json がある場所）
-  - runtime: godot または python
+  - runtime: godot または python。None（省略）なら定義の runtimes の先頭
 - 戻り値:
   - future: PlaytestResult を持つ Future（例外は結果として持つ）
 - 副作用:
@@ -1474,7 +1508,7 @@
 
 - 種類: class
 - シグネチャ: `class ProjectManifest`
-- 場所: `engine/project_manifest.py:25`
+- 場所: `engine/project_manifest.py:31`
 - 責務: ProjectManifest: 検証済みのエンジンプロジェクトのパスと名前を持つ
 - フィールド:
   - schema_version: マニフェストの版
@@ -1485,12 +1519,13 @@
   - editors: エディター定義の一覧
   - content: 名前つきコンテンツのパス
   - content_manifest: 外部のコンテンツ用マニフェスト（無ければ None）
+  - runtimes: 選べる実行方式の一覧（先頭が既定。省略時は python だけ）
 
 ### `engine.project_manifest.ProjectManifest.editor`
 
 - 種類: method
 - シグネチャ: `def editor(self, editor_id: str) -> EditorDefinition`
-- 場所: `engine/project_manifest.py:52`
+- 場所: `engine/project_manifest.py:59`
 - 責務: editor: IDでエディター定義を1件取り出す
 - 処理:
   - 1: editors を先頭から比べ、id が一致するものを返す

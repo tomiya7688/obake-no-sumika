@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from . import playtest_ui, ui_theme
 from .diagnostics_dialog import show_diagnostics, summary_text
-from .godot_runner import GodotInvocation, supports_godot_runtime
+from .godot_runner import GodotInvocation
 from .manifest_loader import load_project_manifest
 from .playtest import GODOT, PYTHON, PlaytestResult
 from .process_launcher import LaunchedProcess, ProcessLauncher
@@ -23,6 +23,8 @@ PLAYTEST_STOPPED_TEXT = "プレイテスト: 停止中"
 PLAYTEST_POLL_MS = 1000
 # 停止の完了を確かめる間隔（ミリ秒）
 STOP_CHECK_MS = 100
+# 実行方式の選択部品に出す名前
+RUNTIME_LABELS = {GODOT: "Godot版", PYTHON: "Python版"}
 # 起動（検証・再起動・起動）の完了を確かめる間隔（ミリ秒）
 START_CHECK_MS = 100
 
@@ -38,6 +40,8 @@ START_CHECK_MS = 100
 #     project_creator: テンプレートからの作成担当
 #     status: 状態表示の変数
 #     _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
+#     _runtime: 選んでいる実行方式の変数（画面を作り直すと定義の先頭に戻る）
+#     _runtime_buttons: 実行方式の選択部品（選択肢が1つなら空）
 #     _godot_future: Godot起動の準備の結果（無ければ None）
 #     _playtest_future: プレイテスト起動の結果（無ければ None）
 #     _stop_future: プレイテスト停止の結果（無ければ None）
@@ -63,7 +67,10 @@ class MainWindow:
         self._state_poll_ids: set[str] = set()
         # 実行中のGodot準備。選択や画面が変わったら破棄し、起動しない
         self._godot_future: Future[GodotInvocation] | None = None
-        self._godot_button: ttk.Button | None = None
+        self._run_button: ttk.Button | None = None
+        # 選んでいる実行方式と、その選択部品。値は _build で定義の先頭にする
+        self._runtime = tk.StringVar()
+        self._runtime_buttons: dict[str, ttk.Radiobutton] = {}
         # プレイテストの起動中・停止中の表示。画面を作り直しても同じ変数を使う
         self._playtest_state = tk.StringVar(value=PLAYTEST_STOPPED_TEXT)
         # ワーカーで進めているプレイテストの停止と、そのボタン（停止中は押せない）
@@ -79,7 +86,7 @@ class MainWindow:
 
     # {
     #   "責務": "プロジェクト画面の部品（実行・編集・検証のボタン群）を組み立てる",
-    #   "処理": "マニフェストの種類と編集対象に応じてボタンを作り、編集ボタンは functools.partial で editor.id を束縛する",
+    #   "処理": "定義の内容に応じて部品を作る。実行方式は定義の先頭を選んだ状態にし、選択肢が2つ以上の時だけ選択部品を出す。編集ボタンは functools.partial で editor.id を束縛する",
     #   "引数": [],
     #   "戻り値": [],
     #   "エラー": "なし（部品の生成で例外が出た場合はそのまま送出する）"
@@ -98,12 +105,21 @@ class MainWindow:
         ttk.Label(frame, text=str(self.manifest.root), style=ui_theme.MUTED_LABEL).pack(
             anchor="w", pady=(0, 20)
         )
-        ttk.Button(frame, text="ゲームを実行", command=self._launch_game).pack(fill="x", pady=4)
-        if supports_godot_runtime(self.manifest):
-            self._godot_button = ttk.Button(
-                frame, text="ゲームを実行（Godot）", command=self._launch_godot
-            )
-            self._godot_button.pack(fill="x", pady=4)
+        # 選択は保存せず、画面を作るたびに定義の先頭へ戻す
+        self._runtime.set(self.manifest.runtimes[0])
+        self._runtime_buttons = {}
+        if len(self.manifest.runtimes) > 1:
+            choices = ttk.Frame(frame)
+            choices.pack(fill="x", pady=(0, 4))
+            ttk.Label(choices, text="実行方式").pack(side="left", padx=(0, 12))
+            for runtime in self.manifest.runtimes:
+                button = ttk.Radiobutton(
+                    choices, text=RUNTIME_LABELS[runtime], value=runtime, variable=self._runtime
+                )
+                button.pack(side="left", padx=(0, 12))
+                self._runtime_buttons[runtime] = button
+        self._run_button = ttk.Button(frame, text="ゲームを実行", command=self._run_selected)
+        self._run_button.pack(fill="x", pady=4)
         for editor in self.manifest.editors:
             ttk.Button(
                 frame,
@@ -200,6 +216,18 @@ class MainWindow:
             # 壊れた定義で画面を落とさない。対応は起動時の定義で調べる
             return self.manifest
 
+    # {
+    #   "責務": "選んでいる実行方式でゲームを起動する（実行ボタンの操作）",
+    #   "処理": "選択が godot なら準備を始め、python ならすぐ起動する。起動できなくても別の方式へは切り替えない",
+    #   "引数": [],
+    #   "戻り値": []
+    # }
+    def _run_selected(self) -> None:
+        if self._runtime.get() == GODOT:
+            self._launch_godot()
+        else:
+            self._launch_game()
+
     def _launch_game(self) -> None:
         self._run("ゲーム", self.launcher.launch_game)
 
@@ -207,7 +235,7 @@ class MainWindow:
     #   "責務": "開いているプロジェクトを検証してプレイテストを起動し、実行中なら再起動する（エディターと同じ共通導線）。画面を止めずにワーカーで行う",
     #   "処理": [
     #     "1: 起動中（起動・停止のどちらか）なら何もしない（二重起動を防ぐ）",
-    #     "2: 押した時点の self.manifest.root と runtime を固定し、playtest_ui.start_playtest でワーカーに起動を任せる",
+    #     "2: 押した時点の self.manifest.root と選んでいる実行方式を固定し、playtest_ui.start_playtest でワーカーに起動を任せる",
     #     "3: ボタンを無効にして状態を表示し、完了の確認を after に登録する"
     #   ],
     #   "引数": [],
@@ -218,8 +246,7 @@ class MainWindow:
     def _playtest(self) -> None:
         if self._playtest_future is not None or self._stop_future is not None:
             return
-        runtime = GODOT if self.manifest.project_type == "standard" else PYTHON
-        future = playtest_ui.start_playtest(self.manifest.root, runtime)
+        future = playtest_ui.start_playtest(self.manifest.root, self._runtime.get())
         self._playtest_future = future
         self._set_playtest_buttons_enabled(False)
         self.status.set("検証してプレイテストを起動しています")
@@ -396,8 +423,8 @@ class MainWindow:
             self.status.set("Godot版の起動に失敗しました")
             return
         self._godot_future = future
-        if self._godot_button is not None:
-            self._godot_button.state(["disabled"])
+        if self._run_button is not None:
+            self._run_button.state(["disabled"])
         self.status.set("Godot版を準備しています")
         self._schedule_godot_check(future)
 
@@ -436,8 +463,8 @@ class MainWindow:
             self._schedule_godot_check(future)
             return
         self._godot_future = None
-        if self._godot_button is not None:
-            self._godot_button.state(["!disabled"])
+        if self._run_button is not None:
+            self._run_button.state(["!disabled"])
         label = "Godot版"
         try:
             invocation = future.result()
@@ -577,7 +604,7 @@ class MainWindow:
         if self._godot_future is not None:
             self._godot_future.cancel()
             self._godot_future = None
-        self._godot_button = None
+        self._run_button = None
         # 起動中のプレイテストの結果は、古い選択の結果として捨てる（起動監視も予約しない）
         self._playtest_future = None
         self._playtest_button = None

@@ -2,6 +2,7 @@
   "schema_version": 1,
   "name": "おばけの住処",
   "project_type": "standard",
+  "runtimes": ["godot", "python"],
   "entrypoint": "game.py",
   "content_manifest": "game_content.json",
   "editors": [

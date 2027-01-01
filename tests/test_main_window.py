@@ -221,16 +221,32 @@ class GodotLaunchTests(TkSupport):
     def invocation(self, manifest):
         return GodotInvocation(command=("godot", "--path", "godot"), manifest=manifest)
 
-    def test_standard_project_shows_the_godot_button_next_to_the_python_game(self):
+    def test_the_bundled_project_offers_both_runtimes_and_selects_godot_first(self):
         root = self.make_root()
         try:
-            window, _ = self.make_godot_window(root, Future())
-            self.assertIsNotNone(window._godot_button)
-            self.assertEqual(window._godot_button.cget("text"), "ゲームを実行（Godot）")
+            window, launcher = self.make_godot_window(root, Future())
+            self.assertEqual(list(window._runtime_buttons), ["godot", "python"])
+            self.assertEqual(window._runtime.get(), "godot")
+            window._run_button.invoke()
+            self.assertEqual(launcher.prepare_calls, 1)
         finally:
             root.destroy()
 
-    def test_template_project_hides_the_godot_button(self):
+    def test_the_run_button_follows_the_selection_and_rebuilding_resets_it(self):
+        root = self.make_root()
+        try:
+            window, launcher = self.make_godot_window(root, Future())
+            window._runtime_buttons["python"].invoke()
+            with patch.object(launcher, "launch_game", return_value=FakeLaunched()) as python:
+                window._run_button.invoke()
+            python.assert_called_once_with()
+            self.assertEqual(launcher.prepare_calls, 0)
+            window._set_project(window.manifest)
+            self.assertEqual(window._runtime.get(), "godot")
+        finally:
+            root.destroy()
+
+    def test_template_project_runs_python_without_a_selector(self):
         from engine.project_creator import ProjectCreator
 
         root = self.make_root()
@@ -241,7 +257,8 @@ class GodotLaunchTests(TkSupport):
                 )
                 manifest = load_project_manifest(project_path)
                 window = MainWindow(root, manifest, FakeGodotLauncher(manifest, Future()))
-                self.assertIsNone(window._godot_button)
+                self.assertEqual(window._runtime_buttons, {})
+                self.assertEqual(window._runtime.get(), "python")
         finally:
             root.destroy()
 
@@ -252,7 +269,7 @@ class GodotLaunchTests(TkSupport):
             window, launcher = self.make_godot_window(root, future)
             window._launch_godot()
             self.assertEqual(window.status.get(), "Godot版を準備しています")
-            self.assertTrue(window._godot_button.instate(["disabled"]))
+            self.assertTrue(window._run_button.instate(["disabled"]))
             for _ in range(5):
                 root.update()
                 time.sleep(0.02)
@@ -260,7 +277,7 @@ class GodotLaunchTests(TkSupport):
             future.set_result(self.invocation(window.manifest))
             self.wait_for(root, lambda: "が終了しました" in window.status.get())
             self.assertEqual(len(launcher.launched), 1)
-            self.assertTrue(window._godot_button.instate(["!disabled"]))
+            self.assertTrue(window._run_button.instate(["!disabled"]))
             self.assertEqual(window._launch_poll_ids, set())
         finally:
             root.destroy()
@@ -287,7 +304,10 @@ class GodotLaunchTests(TkSupport):
             self.assertIn("Godot 4が見つかりません", error.call_args.args[1])
             self.assertEqual(window.status.get(), "Godot版の起動に失敗しました")
             self.assertEqual(launcher.launched, [])
-            self.assertTrue(window._godot_button.instate(["!disabled"]))
+            self.assertTrue(window._run_button.instate(["!disabled"]))
+            # 失敗しても選択と選択肢は変えない
+            self.assertEqual(window._runtime.get(), "godot")
+            self.assertEqual(list(window._runtime_buttons), ["godot", "python"])
         finally:
             root.destroy()
 
