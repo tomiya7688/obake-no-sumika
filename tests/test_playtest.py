@@ -583,13 +583,13 @@ class MainWindowPlaytestTests(unittest.TestCase):
     def pump_idle(self) -> bool:
         """画面の予約処理を進め、起動の確認が終わったら True を返す。"""
         self.root.update()
-        return self.window._playtest_future is None
+        return self.window._workspace._playtest_future is None
 
     def test_button_targets_the_open_project_with_the_selected_runtime(self) -> None:
         done: Future[PlaytestResult] = Future()
         done.set_result(PlaytestResult("started", "ok"))
         with mock.patch.object(playtest_ui, "start_playtest", return_value=done) as start:
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
         # テンプレートの定義には runtimes がないため、Python版になる
         start.assert_called_once_with(self.manifest.root, PYTHON)
@@ -606,12 +606,12 @@ class MainWindowPlaytestTests(unittest.TestCase):
                 "start_playtest",
                 side_effect=lambda project, runtime: real_start(project, PYTHON),
             ),
-            mock.patch("engine.main_window.messagebox"),
+            mock.patch("engine.launch_monitor.messagebox"),
         ):
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
             first = service.running_pid()
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
             second = service.running_pid()
         assert first is not None and second is not None
@@ -622,7 +622,7 @@ class MainWindowPlaytestTests(unittest.TestCase):
     def test_validation_error_does_not_launch_from_the_window(self) -> None:
         (self.manifest.root / "events.json").write_text("{broken", encoding="utf-8")
         with mock.patch.object(playtest_ui, "show_diagnostics") as shown:
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
         shown.assert_called_once()
         self.assertIsNone(PlaytestService(self.manifest.root / "engine_project.json").running_pid())
@@ -639,20 +639,20 @@ class MainWindowPlaytestTests(unittest.TestCase):
             return PlaytestResult("started", "起動しました")
 
         with mock.patch.object(PlaytestService, "start", slow_start):
-            self.window._playtest()
-            first = self.window._playtest_future
-            assert self.window._playtest_button is not None
+            self.window._workspace._playtest()
+            first = self.window._workspace._playtest_future
+            assert self.window._workspace._playtest_button is not None
             assert first is not None
             self.assertFalse(first.done())
-            self.assertIn("disabled", self.window._playtest_button.state())
-            self.window._playtest()
-            self.window._stop_playtest()
-            self.assertIs(self.window._playtest_future, first)
-            self.assertIsNone(self.window._stop_future)
+            self.assertIn("disabled", self.window._workspace._playtest_button.state())
+            self.window._workspace._playtest()
+            self.window._workspace._stop_playtest()
+            self.assertIs(self.window._workspace._playtest_future, first)
+            self.assertIsNone(self.window._workspace._stop_future)
             gate.set()
             self.assertTrue(wait_until(self.pump_idle))
         self.assertEqual(len(calls), 1)
-        self.assertNotIn("disabled", self.window._playtest_button.state())
+        self.assertNotIn("disabled", self.window._workspace._playtest_button.state())
         self.assertEqual(self.window.status.get(), "起動しました")
 
     def test_an_unexpected_start_error_is_shown_and_the_button_comes_back(self) -> None:
@@ -663,21 +663,19 @@ class MainWindowPlaytestTests(unittest.TestCase):
             mock.patch.object(PlaytestService, "start", broken_start),
             mock.patch.object(playtest_ui, "messagebox") as box,
         ):
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
         box.showerror.assert_called_once()
         self.assertEqual(self.window.status.get(), "プレイテストを起動できませんでした")
-        assert self.window._playtest_button is not None
-        self.assertNotIn("disabled", self.window._playtest_button.state())
+        assert self.window._workspace._playtest_button is not None
+        self.assertNotIn("disabled", self.window._workspace._playtest_button.state())
 
     def start_capturing_launches(self, launches: list[tuple[str, LaunchedProcess]]):
         """Pythonで起動し、起動監視へ渡される（label, launched）を記録する。"""
         real_start = playtest_ui.start_playtest
         return mock.patch.multiple(
-            self.window,
-            _schedule_launch_poll=lambda label, launched, announced: launches.append(
-                (label, launched)
-            ),
+            self.window._monitor,
+            watch_launch=lambda label, launched, announced: launches.append((label, launched)),
         ), mock.patch.object(
             playtest_ui,
             "start_playtest",
@@ -687,20 +685,20 @@ class MainWindowPlaytestTests(unittest.TestCase):
     def stop_idle(self) -> bool:
         """画面の予約処理を進め、停止の確認が終わったら True を返す。"""
         self.root.update()
-        return self.window._stop_future is None
+        return self.window._workspace._stop_future is None
 
     def test_restart_does_not_report_the_stopped_previous_game_as_an_error(self) -> None:
         """再起動で前回分を止めても、異常終了の画面は出さず停止の表示にする。"""
         launches: list[tuple[str, LaunchedProcess]] = []
         window_patch, start_patch = self.start_capturing_launches(launches)
-        with window_patch, start_patch, mock.patch("engine.main_window.messagebox") as box:
-            self.window._playtest()
+        with window_patch, start_patch, mock.patch("engine.launch_monitor.messagebox") as box:
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
-            self.window._playtest()
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
             label, first = launches[0]
             first.process.wait(timeout=30)
-            self.window._poll_launch(label, first, announced=False)
+            self.window._monitor.poll_launch(label, first, announced=False)
         box.showerror.assert_not_called()
         self.assertIn("止めました", self.window.status.get())
 
@@ -708,14 +706,14 @@ class MainWindowPlaytestTests(unittest.TestCase):
         """停止ボタンで止めたゲームは、異常終了の画面を出さない。"""
         launches: list[tuple[str, LaunchedProcess]] = []
         window_patch, start_patch = self.start_capturing_launches(launches)
-        with window_patch, start_patch, mock.patch("engine.main_window.messagebox") as box:
-            self.window._playtest()
+        with window_patch, start_patch, mock.patch("engine.launch_monitor.messagebox") as box:
+            self.window._workspace._playtest()
             self.assertTrue(wait_until(self.pump_idle))
-            self.window._stop_playtest()
+            self.window._workspace._stop_playtest()
             self.assertTrue(wait_until(self.stop_idle))
             label, launched = launches[0]
             launched.process.wait(timeout=30)
-            self.window._poll_launch(label, launched, announced=False)
+            self.window._monitor.poll_launch(label, launched, announced=False)
         box.showerror.assert_not_called()
         self.assertIn("止めました", self.window.status.get())
 
@@ -725,8 +723,10 @@ class MainWindowPlaytestTests(unittest.TestCase):
         log.write_text("boom\n", encoding="utf-8")
         process = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(3)"])
         process.wait(timeout=30)
-        with mock.patch("engine.main_window.messagebox") as box:
-            self.window._poll_launch("テスト", LaunchedProcess(process, log), announced=False)
+        with mock.patch("engine.launch_monitor.messagebox") as box:
+            self.window._monitor.poll_launch(
+                "テスト", LaunchedProcess(process, log), announced=False
+            )
         box.showerror.assert_called_once()
 
     def test_closing_the_window_cancels_the_pending_start_check(self) -> None:
@@ -738,10 +738,10 @@ class MainWindowPlaytestTests(unittest.TestCase):
             return PlaytestResult("started", "起動しました")
 
         with mock.patch.object(PlaytestService, "start", slow_start):
-            self.window._playtest()
-            self.assertTrue(self.window._state_poll_ids)
-            self.window._cancel_launch_polls(mock.Mock(widget=self.root))
-        self.assertEqual(self.window._state_poll_ids, set())
+            self.window._workspace._playtest()
+            self.assertTrue(self.window._monitor._state_poll_ids)
+            self.window._monitor.cancel_on_destroy(mock.Mock(widget=self.root))
+        self.assertEqual(self.window._monitor._state_poll_ids, set())
 
     def test_a_result_from_a_previous_project_is_ignored_after_switching(self) -> None:
         gate = threading.Event()
@@ -755,15 +755,15 @@ class MainWindowPlaytestTests(unittest.TestCase):
             mock.patch.object(PlaytestService, "start", slow_start),
             mock.patch.object(playtest_ui, "report_start_result") as report,
         ):
-            self.window._playtest()
-            future = self.window._playtest_future
+            self.window._workspace._playtest()
+            future = self.window._workspace._playtest_future
             assert future is not None
             self.window._set_project(self.manifest)
-            self.assertIsNone(self.window._playtest_future)
+            self.assertIsNone(self.window._workspace._playtest_future)
             gate.set()
             future.result(timeout=10)
             # 古い起動の完了を確認しても、結果は画面に出さず、起動監視も予約しない
-            self.window._check_playtest(future)
+            self.window._workspace._check_playtest(future)
         report.assert_not_called()
 
     def test_stop_runs_in_a_worker_and_disables_the_button_until_done(self) -> None:
@@ -776,19 +776,19 @@ class MainWindowPlaytestTests(unittest.TestCase):
 
         def pump() -> bool:
             self.root.update()
-            return self.window._stop_future is None
+            return self.window._workspace._stop_future is None
 
         with mock.patch.object(PlaytestService, "stop", slow_stop):
-            self.window._stop_playtest()
-            first = self.window._stop_future
-            self.window._stop_playtest()
-            self.assertIs(self.window._stop_future, first)
-            assert self.window._stop_button is not None
-            self.assertIn("disabled", self.window._stop_button.state())
+            self.window._workspace._stop_playtest()
+            first = self.window._workspace._stop_future
+            self.window._workspace._stop_playtest()
+            self.assertIs(self.window._workspace._stop_future, first)
+            assert self.window._workspace._stop_button is not None
+            self.assertIn("disabled", self.window._workspace._stop_button.state())
             gate.set()
             self.assertTrue(wait_until(pump))
-        assert self.window._stop_button is not None
-        self.assertNotIn("disabled", self.window._stop_button.state())
+        assert self.window._workspace._stop_button is not None
+        self.assertNotIn("disabled", self.window._workspace._stop_button.state())
         self.assertEqual(self.window.status.get(), "起動中のプレイテストはありません")
 
     def test_a_failing_state_check_still_schedules_the_next_one(self) -> None:
@@ -803,7 +803,7 @@ class MainWindowPlaytestTests(unittest.TestCase):
             with mock.patch.object(
                 playtest_ui, "playtest_running", side_effect=OSError("読めません")
             ):
-                self.window._schedule_playtest_poll()
+                self.window._workspace._schedule_playtest_poll()
                 with self.assertRaises(OSError):
                     scheduled[-1]()
         self.assertEqual(len(scheduled), 2)

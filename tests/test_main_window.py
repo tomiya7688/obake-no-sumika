@@ -87,8 +87,8 @@ class MainWindowTests(TkSupport):
                 window = self.make_window(root, directory, "raise RuntimeError('起動時の例外')\n")
                 statuses = []
                 window.status.trace_add("write", lambda *_: statuses.append(window.status.get()))
-                with patch("engine.main_window.messagebox.showerror") as error:
-                    window._launch_game()
+                with patch("engine.launch_monitor.messagebox.showerror") as error:
+                    window._workspace._launch_game()
                     self.assertIn("確認しています", window.status.get())
                     self.wait_for(root, lambda: error.called)
                 self.assertTrue(all("起動しました" not in status for status in statuses))
@@ -97,7 +97,7 @@ class MainWindowTests(TkSupport):
                 self.assertIn("RuntimeError: 起動時の例外", detail)
                 self.assertIn("終了コード: 1", detail)
                 self.assertIn(str(Path(directory) / "tmp" / "launch_logs"), detail)
-                self.assertEqual(window._launch_poll_ids, set())
+                self.assertEqual(window._monitor._launch_poll_ids, set())
         finally:
             root.destroy()
 
@@ -106,11 +106,11 @@ class MainWindowTests(TkSupport):
         try:
             with tempfile.TemporaryDirectory() as directory:
                 window = self.make_window(root, directory, "print('正常終了')\n")
-                with patch("engine.main_window.messagebox.showerror") as error:
-                    window._launch_game()
+                with patch("engine.launch_monitor.messagebox.showerror") as error:
+                    window._workspace._launch_game()
                     self.wait_for(root, lambda: "が終了しました" in window.status.get())
                     error.assert_not_called()
-                self.assertEqual(window._launch_poll_ids, set())
+                self.assertEqual(window._monitor._launch_poll_ids, set())
         finally:
             root.destroy()
 
@@ -124,8 +124,8 @@ class MainWindowTests(TkSupport):
                     "import time\ntime.sleep(1.2)\nraise RuntimeError('実行中の例外')\n",
                 )
                 original_name = window.manifest.name
-                with patch("engine.main_window.messagebox.showerror") as error:
-                    window._launch_game()
+                with patch("engine.launch_monitor.messagebox.showerror") as error:
+                    window._workspace._launch_game()
                     self.wait_for(root, lambda: "実行中" in window.status.get())
                     window._set_project(replace(window.manifest, name="別プロジェクト"))
                     self.wait_for(root, lambda: error.called)
@@ -140,11 +140,11 @@ class MainWindowTests(TkSupport):
         try:
             manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")
             window = MainWindow(root, manifest, ProcessLauncher(manifest))
-            with patch("engine.main_window.messagebox.showerror") as error:
-                window._run("ゲーム", lambda: (_ for _ in ()).throw(OSError("起動不可")))
+            with patch("engine.project_workspace.messagebox.showerror") as error:
+                window._workspace._run("ゲーム", lambda: (_ for _ in ()).throw(OSError("起動不可")))
             self.assertIn("起動に失敗", window.status.get())
             self.assertIn("起動不可", error.call_args.args[1])
-            self.assertEqual(window._launch_poll_ids, set())
+            self.assertEqual(window._monitor._launch_poll_ids, set())
         finally:
             root.destroy()
 
@@ -159,8 +159,8 @@ class MainWindowTests(TkSupport):
             launched.poll.return_value = 7
             launched.log_tail.side_effect = OSError("読取不可")
             launched.consume_engine_stop.return_value = False
-            with patch("engine.main_window.messagebox.showerror") as error:
-                window._poll_launch("ゲーム", launched, announced=False)
+            with patch("engine.launch_monitor.messagebox.showerror") as error:
+                window._monitor.poll_launch("ゲーム", launched, announced=False)
             self.assertIn("終了コード: 7", error.call_args.args[1])
             self.assertIn("missing.log", error.call_args.args[1])
             self.assertIn("読取不可", error.call_args.args[1])
@@ -174,10 +174,10 @@ class MainWindowTests(TkSupport):
         manifest = load_project_manifest(PROJECT_DIR / "engine_project.json")
         window = MainWindow(root, manifest, ProcessLauncher(manifest))
         launched = Mock()
-        window._run("ゲーム", lambda: launched)
-        self.assertTrue(window._launch_poll_ids)
+        window._workspace._run("ゲーム", lambda: launched)
+        self.assertTrue(window._monitor._launch_poll_ids)
         root.destroy()
-        self.assertEqual(window._launch_poll_ids, set())
+        self.assertEqual(window._monitor._launch_poll_ids, set())
         launched.process.terminate.assert_not_called()
 
 
@@ -225,9 +225,9 @@ class GodotLaunchTests(TkSupport):
         root = self.make_root()
         try:
             window, launcher = self.make_godot_window(root, Future())
-            self.assertEqual(list(window._runtime_buttons), ["godot", "python"])
-            self.assertEqual(window._runtime.get(), "godot")
-            window._run_button.invoke()
+            self.assertEqual(list(window._workspace._runtime_buttons), ["godot", "python"])
+            self.assertEqual(window._workspace._runtime.get(), "godot")
+            window._workspace._run_button.invoke()
             self.assertEqual(launcher.prepare_calls, 1)
         finally:
             root.destroy()
@@ -236,13 +236,13 @@ class GodotLaunchTests(TkSupport):
         root = self.make_root()
         try:
             window, launcher = self.make_godot_window(root, Future())
-            window._runtime_buttons["python"].invoke()
+            window._workspace._runtime_buttons["python"].invoke()
             with patch.object(launcher, "launch_game", return_value=FakeLaunched()) as python:
-                window._run_button.invoke()
+                window._workspace._run_button.invoke()
             python.assert_called_once_with()
             self.assertEqual(launcher.prepare_calls, 0)
             window._set_project(window.manifest)
-            self.assertEqual(window._runtime.get(), "godot")
+            self.assertEqual(window._workspace._runtime.get(), "godot")
         finally:
             root.destroy()
 
@@ -257,8 +257,8 @@ class GodotLaunchTests(TkSupport):
                 )
                 manifest = load_project_manifest(project_path)
                 window = MainWindow(root, manifest, FakeGodotLauncher(manifest, Future()))
-                self.assertEqual(window._runtime_buttons, {})
-                self.assertEqual(window._runtime.get(), "python")
+                self.assertEqual(window._workspace._runtime_buttons, {})
+                self.assertEqual(window._workspace._runtime.get(), "python")
         finally:
             root.destroy()
 
@@ -267,9 +267,9 @@ class GodotLaunchTests(TkSupport):
         try:
             future: Future[GodotInvocation] = Future()
             window, launcher = self.make_godot_window(root, future)
-            window._launch_godot()
+            window._workspace._launch_godot()
             self.assertEqual(window.status.get(), "Godot版を準備しています")
-            self.assertTrue(window._run_button.instate(["disabled"]))
+            self.assertTrue(window._workspace._run_button.instate(["disabled"]))
             for _ in range(5):
                 root.update()
                 time.sleep(0.02)
@@ -277,8 +277,8 @@ class GodotLaunchTests(TkSupport):
             future.set_result(self.invocation(window.manifest))
             self.wait_for(root, lambda: "が終了しました" in window.status.get())
             self.assertEqual(len(launcher.launched), 1)
-            self.assertTrue(window._run_button.instate(["!disabled"]))
-            self.assertEqual(window._launch_poll_ids, set())
+            self.assertTrue(window._workspace._run_button.instate(["!disabled"]))
+            self.assertEqual(window._monitor._launch_poll_ids, set())
         finally:
             root.destroy()
 
@@ -286,8 +286,8 @@ class GodotLaunchTests(TkSupport):
         root = self.make_root()
         try:
             window, launcher = self.make_godot_window(root, Future())
-            window._launch_godot()
-            window._launch_godot()
+            window._workspace._launch_godot()
+            window._workspace._launch_godot()
             self.assertEqual(launcher.prepare_calls, 1)
         finally:
             root.destroy()
@@ -297,17 +297,17 @@ class GodotLaunchTests(TkSupport):
         try:
             future: Future[GodotInvocation] = Future()
             window, launcher = self.make_godot_window(root, future)
-            with patch("engine.main_window.messagebox.showerror") as error:
-                window._launch_godot()
+            with patch("engine.project_workspace.messagebox.showerror") as error:
+                window._workspace._launch_godot()
                 future.set_exception(ValueError("Godot 4が見つかりません"))
                 self.wait_for(root, lambda: error.called)
             self.assertIn("Godot 4が見つかりません", error.call_args.args[1])
             self.assertEqual(window.status.get(), "Godot版の起動に失敗しました")
             self.assertEqual(launcher.launched, [])
-            self.assertTrue(window._run_button.instate(["!disabled"]))
+            self.assertTrue(window._workspace._run_button.instate(["!disabled"]))
             # 失敗しても選択と選択肢は変えない
-            self.assertEqual(window._runtime.get(), "godot")
-            self.assertEqual(list(window._runtime_buttons), ["godot", "python"])
+            self.assertEqual(window._workspace._runtime.get(), "godot")
+            self.assertEqual(list(window._workspace._runtime_buttons), ["godot", "python"])
         finally:
             root.destroy()
 
@@ -318,10 +318,10 @@ class GodotLaunchTests(TkSupport):
             with patch.object(
                 launcher, "prepare_godot_async", side_effect=ValueError("標準版のみ")
             ):
-                with patch("engine.main_window.messagebox.showerror") as error:
-                    window._launch_godot()
+                with patch("engine.project_workspace.messagebox.showerror") as error:
+                    window._workspace._launch_godot()
             self.assertIn("標準版のみ", error.call_args.args[1])
-            self.assertIsNone(window._godot_future)
+            self.assertIsNone(window._workspace._godot_future)
         finally:
             root.destroy()
 
@@ -330,14 +330,14 @@ class GodotLaunchTests(TkSupport):
         try:
             future: Future[GodotInvocation] = Future()
             window, launcher = self.make_godot_window(root, future)
-            window._launch_godot()
+            window._workspace._launch_godot()
             window._set_project(replace(window.manifest, name="別プロジェクト"))
             self.assertTrue(future.cancelled())
             for _ in range(10):
                 root.update()
                 time.sleep(0.02)
             self.assertEqual(launcher.launched, [])
-            self.assertIsNone(window._godot_future)
+            self.assertIsNone(window._workspace._godot_future)
         finally:
             root.destroy()
 
@@ -347,14 +347,14 @@ class GodotLaunchTests(TkSupport):
             future: Future[GodotInvocation] = Future()
             future.set_running_or_notify_cancel()  # 実行中は取り消せない
             window, launcher = self.make_godot_window(root, future)
-            window._launch_godot()
+            window._workspace._launch_godot()
             window._set_project(replace(window.manifest, name="別プロジェクト"))
             future.set_result(self.invocation(window.manifest))
             for _ in range(10):
                 root.update()
                 time.sleep(0.02)
             self.assertEqual(launcher.launched, [], "古い選択の準備でゲームを起動してはいけない")
-            self.assertIsNone(window._godot_future)
+            self.assertIsNone(window._workspace._godot_future)
         finally:
             root.destroy()
 
@@ -390,10 +390,10 @@ class DiagnosisEditorManifestTests(TkSupport):
     def diagnose(self):
         """診断を1回行い、ダイアログへ渡された引数を返す（ダイアログ本体は開かない）。"""
         with (
-            patch("engine.main_window.diagnose_project", return_value=[self.ITEM]),
-            patch("engine.main_window.show_diagnostics") as show,
+            patch("engine.project_workspace.diagnose_project", return_value=[self.ITEM]),
+            patch("engine.project_workspace.show_diagnostics") as show,
         ):
-            self.window._diagnose_project()
+            self.window._workspace._diagnose_project()
         return show.call_args.kwargs
 
     def test_diagnosis_reads_the_editors_written_on_disk_after_startup(self):

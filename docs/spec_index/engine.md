@@ -481,33 +481,114 @@
 - 戻り値:
   - returncode: Godotの終了コード
 
+## `engine/launch_monitor.py`
+
+### `engine.launch_monitor.LaunchMonitor`
+
+- 種類: class
+- シグネチャ: `class LaunchMonitor`
+- 場所: `engine/launch_monitor.py:22`
+- 責務: 起動したゲーム・エディター・プレイテストの終了監視と、ワーカーの完了確認の予約を1か所で管理し、画面を閉じる時にまとめて取り消す
+- フィールド:
+  - root: 親のTkウィンドウ
+  - status: 状態表示の変数（終了・異常終了の文言を出す）
+  - _launch_poll_ids: 起動の終了確認と、Godot準備の確認の予約ID
+  - _state_poll_ids: プレイテストの開始・停止の完了確認と、状態表示の定期確認の予約ID
+
+### `engine.launch_monitor.LaunchMonitor.after_launch`
+
+- 種類: method
+- シグネチャ: `def after_launch(self, ms: int, callback: Callable[[], None]) -> None`
+- 場所: `engine/launch_monitor.py:51`
+- 責務: 起動の終了監視に使う予約を1つ作る（予約は起動監視の集合で管理する）
+- 処理: root.after で callback を予約し、実行時に予約IDを集合から外してから callback を呼ぶ
+- 引数:
+  - ms: 待つ時間（ミリ秒）
+  - callback: 時間が経った時に呼ぶ関数
+- 戻り値: []
+- 副作用: root.after で予約を1つ作る
+
+### `engine.launch_monitor.LaunchMonitor.after_state`
+
+- 種類: method
+- シグネチャ: `def after_state(self, ms: int, callback: Callable[[], None]) -> None`
+- 場所: `engine/launch_monitor.py:64`
+- 責務: ワーカーの完了などの状態確認に使う予約を1つ作る（予約は状態確認の集合で管理する）
+- 処理: root.after で callback を予約し、実行時に予約IDを集合から外してから callback を呼ぶ
+- 引数:
+  - ms: 待つ時間（ミリ秒）
+  - callback: 時間が経った時に呼ぶ関数
+- 戻り値: []
+- 副作用: root.after で予約を1つ作る
+
+### `engine.launch_monitor.LaunchMonitor.watch_launch`
+
+- 種類: method
+- シグネチャ: `def watch_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None`
+- 場所: `engine/launch_monitor.py:97`
+- 責務: 起動したプロセスの終了を、一定間隔で確かめる予約を作る
+- 処理: LAUNCH_POLL_MS 後に poll_launch を呼ぶ予約を作る。announced は次の確認へ引き継ぐ
+- 引数:
+  - label: 画面に出す対象の名前
+  - launched: 起動したプロセス
+  - announced: 実行中の表示を出し済みかどうか
+- 戻り値: []
+- 副作用: root.after で起動監視の予約を1つ作る
+
+### `engine.launch_monitor.LaunchMonitor.poll_launch`
+
+- 種類: method
+- シグネチャ: `def poll_launch(self, label: str, launched: LaunchedProcess, *, announced: bool) -> None`
+- 場所: `engine/launch_monitor.py:120`
+- 責務: 起動したプロセスの終了を確かめ、実行中・正常終了・異常終了の表示を出す
+- 処理:
+  - 1: まだ動いていれば、初回だけ実行中の表示をして再予約する
+  - 2: エンジンが意図的に止めた（再起動・停止）プロセスなら、異常終了の画面を出さず停止の表示にする
+  - 3: 正常終了なら終了の表示にする
+  - 4: 勝手に異常終了したなら、終了コードとログ末尾を画面に出す
+- 引数:
+  - label: 画面に出す対象の名前
+  - launched: 起動したプロセス
+  - announced: 実行中の表示を出し済みかどうか
+- 戻り値: []
+- 副作用: 状態表示を変える。動いている間は次の確認を予約する。異常終了時はエラー画面を出す
+- エラー: ログを読めない場合はその旨を画面に出す。例外は送出しない
+
+### `engine.launch_monitor.LaunchMonitor.cancel_on_destroy`
+
+- 種類: method
+- シグネチャ: `def cancel_on_destroy(self, event: tk.Event) -> None`
+- 場所: `engine/launch_monitor.py:155`
+- 責務: エンジンのウィンドウが閉じられた時に、残っている監視の予約をすべて取り消す
+- 処理: イベントの発生元が root の時だけ、両方の集合の予約を after_cancel して空にする。子プロセスは止めない
+- 引数:
+  - event: Destroy のイベント
+- 戻り値: []
+- 副作用: 予約を取り消す。起動中のゲーム・エディターは止めず、ログは起動元に残る
+
 ## `engine/main_window.py`
 
 ### `engine.main_window.MainWindow`
 
 - 種類: class
 - シグネチャ: `class MainWindow`
-- 場所: `engine/main_window.py:50`
-- 責務: MainWindow: エンジンの画面を描き、マニフェストで定義された操作（エディター・ゲーム・プレイテスト・プロジェクト作成など）を担当する
+- 場所: `engine/main_window.py:29`
+- 責務: エンジンの画面を切り替え、開いているプロジェクトを保持する。作業画面の部品は ProjectWorkspace が、起動の監視は LaunchMonitor が担当する
 - フィールド:
   - root: 親のTkウィンドウ
   - manifest: 現在開いているプロジェクトの定義
   - launcher: プロセス起動の担当
   - project_creator: テンプレートからの作成担当
-  - status: 状態表示の変数
-  - _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
-  - _runtime: 選んでいる実行方式の変数（画面を作り直すと定義の先頭に戻る）
-  - _runtime_buttons: 実行方式の選択部品（選択肢が1つなら空）
-  - _godot_future: Godot起動の準備の結果（無ければ None）
-  - _playtest_future: プレイテスト起動の結果（無ければ None）
-  - _stop_future: プレイテスト停止の結果（無ければ None）
+  - status: 状態表示の変数（作業画面と監視が共有する）
+  - _monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）
+  - _workspace: 作業画面（1つだけ作り、プロジェクトを開き直す時は表示を作り直す）
 
 ### `engine.main_window.MainWindow.open_project`
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:582`
-- 責務: open_project: 指定した engine_project.json を読み込み、その定義で画面を作り直す
+- 場所: `engine/main_window.py:85`
+- 責務: 指定した engine_project.json を読み込み、その定義で画面を作り直す
 - 処理:
   - 1: load_project_manifest で検証して読む
   - 2: 画面の選択を切り替える（古い準備や起動の結果は捨てる）
@@ -1534,6 +1615,58 @@
   - editor_id: エディターのID
 - 戻り値:
   - editor: 見つかったエディター定義
+
+## `engine/project_workspace.py`
+
+### `engine.project_workspace.ProjectWorkspace`
+
+- 種類: class
+- シグネチャ: `class ProjectWorkspace`
+- 場所: `engine/project_workspace.py:51`
+- 責務: 開いているプロジェクトの作業画面（実行・エディター・プレイテスト・診断）を描き、その操作を担当する
+- フィールド:
+  - root: 親のTkウィンドウ
+  - status: 状態表示の変数（エンジンの画面と共有する）
+  - monitor: 起動の終了監視と予約の取り消し
+  - manifest: 現在開いているプロジェクトの定義
+  - launcher: プロセス起動の担当
+  - _frame: 作業画面の枠（作り直すたびに置き換える）
+  - _playtest_state: プレイテストの表示文言の変数（起動中・停止中）
+  - _runtime: 選んでいる実行方式の変数（画面を作り直すと定義の先頭に戻る）
+  - _runtime_buttons: 実行方式の選択部品（選択肢が1つなら空）
+  - _godot_future: Godot起動の準備の結果（無ければ None）
+  - _playtest_future: プレイテスト起動の結果（無ければ None）
+  - _stop_future: プレイテスト停止の結果（無ければ None）
+  - _run_button: 実行ボタン（Godot準備の間は押せない）
+  - _playtest_button: プレイテストのボタン（起動中は押せない）
+  - _stop_button: 停止のボタン（停止中は押せない）
+
+### `engine.project_workspace.ProjectWorkspace.show`
+
+- 種類: method
+- シグネチャ: `def show(self, manifest: ProjectManifest, launcher: ProcessLauncher) -> None`
+- 場所: `engine/project_workspace.py:112`
+- 責務: 開くプロジェクトを作業画面に表示し、画面を組み立てる
+- 処理:
+  - 1: 実行中の Godot準備を取り消し、プレイテストの起動の結果は捨てる（古い選択でゲームを起動しない）
+  - 2: 定義と起動担当を受け取る
+  - 3: 部品を作り直す（停止の途中なら停止ボタンを押せないままにする）
+- 引数:
+  - manifest: 表示する定義
+  - launcher: その定義で起動する担当
+- 戻り値: []
+- 副作用: 古い作業画面の部品を置き換える。停止中の予約はそのまま残す
+
+### `engine.project_workspace.ProjectWorkspace.start_state_poll`
+
+- 種類: method
+- シグネチャ: `def start_state_poll(self) -> None`
+- 場所: `engine/project_workspace.py:132`
+- 責務: 1秒ごとにプレイテストの状態表示を合わせる予約を始める（作業画面を作った時に1回だけ呼ぶ）
+- 処理: _schedule_playtest_poll で最初の確認を予約する。以後は確認の中で次を予約し続ける
+- 引数: []
+- 戻り値: []
+- 副作用: root.after で定期処理を1つ予約する
 
 ## `engine/room_definition.py`
 
