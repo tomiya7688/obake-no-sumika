@@ -7,10 +7,11 @@
   別のフォルダーのデータで動かすときは、末尾に --content-root <フォルダー> を付けます。
 
 操作:
-  左クリック: おばけを呼ぶ  F11 / Alt+Enter: 全画面  Esc: 終了
+  左クリック: 集合  右ボタン: 光
+  F11 / Alt+Enter: 全画面  Esc: 終了
 
 確認:
-  SHA256SUMS と GitHub の Artifact Attestation で、この zip の真正性を確認できます。
-  手順は docs/配布物の検証手順.md を参照してください。
+  zip に添えた SHA256SUMS で、この zip が壊れていないことを確認できます。
+  sha256sum --check SHA256SUMS-linux
 
-このzipはLinux x86_64のみです。Windows版は、コード署名（Authenticode）を用意できるまで配布しません。
+このzipはLinux x86_64用です。作者: Tomiya

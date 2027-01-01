@@ -1,0 +1,184 @@
+name: Godot Dist
+
+# Godot版（Linux / Windows x86_64）の配布 zip を作り、Windows 版は展開して起動まで確かめる。
+# 成果物は Actions の Artifact にだけ置く。GitHub Release・タグ・外部へのアップロードはしない。
+# EXE はコード署名をしていない。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "godot/**"
+      - "tools/release/**"
+      - "tests/test_godot_dist.py"
+      - "game_content.json"
+      - "characters.json"
+      - "conversations.json"
+      - "events.json"
+      - "placed_objects.json"
+      - "room.json"
+      - "engine_project.json"
+      - "assets/**"
+      - "objects/**"
+      - "LICENSE.md"
+      - "VERSION"
+      - ".github/workflows/godot-dist.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-dist-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  # 公式 Release の SHA512-SUMS.txt の値（4.7.2-stable）
+  GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+  TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python をセットアップ
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.10"
+
+      - name: Godot と書き出しテンプレートのキャッシュ
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/godot-download
+          key: godot-dist-${{ env.GODOT_SHA512 }}-${{ env.TEMPLATES_SHA512 }}
+
+      - name: 公式の Godot と書き出しテンプレートを取得
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/godot-download"
+          cd "$RUNNER_TEMP/godot-download"
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          for file in "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" "Godot_v${GODOT_VERSION}-stable_export_templates.tpz"; do
+            curl --fail --location --retry 3 --output "$file" "$base/$file"
+          done
+
+      - name: SHA512 を照合して展開（キャッシュ利用時も照合する）
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/godot-download"
+          printf '%s  %s\n' \
+            "$GODOT_SHA512" "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+            "$TEMPLATES_SHA512" "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            | sha512sum --check -
+          unzip -q "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -d "$RUNNER_TEMP/godot"
+          templates="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$templates"
+          if [ "${{ matrix.platform }}" = "linux" ]; then
+            pattern='templates/linux_*.x86_64'
+          else
+            pattern='templates/windows_*x86_64*'
+          fi
+          unzip -q -j "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" "$pattern" templates/version.txt -d "$templates"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: 素材を取り込む
+        run: |
+          "$GODOT_BIN" --version
+          "$GODOT_BIN" --headless --path godot --import
+
+      - name: 配布のテストを実行（この platform の書き出しは省略させない）
+        env:
+          OBAKE_REQUIRE_EXPORT_TEMPLATES: ${{ matrix.platform }}
+        run: python -m unittest tests.test_godot_dist -v
+
+      - name: 2回作ってバイト単位で一致することを確認
+        run: |
+          set -eu
+          for directory in dist dist-again; do
+            python tools/release/build_godot_dist.py --godot "$GODOT_BIN" \
+              --platform "${{ matrix.platform }}" --output-dir "$directory"
+          done
+          diff -r dist dist-again
+
+      - name: SHA256 を付ける
+        working-directory: dist
+        run: |
+          sha256sum *.zip > "SHA256SUMS-${{ matrix.platform }}"
+          cat "SHA256SUMS-${{ matrix.platform }}"
+          ls -l
+
+      - name: 成果物を Actions の Artifact に保存
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: godot-dist-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  windows_smoke:
+    name: Windows EXE 起動テスト
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Artifact を取得
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: godot-dist-windows
+          path: artifact
+
+      - name: 日本語と空白を含むパスに展開して、Python も Godot も無い PATH で起動
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = @(Get-ChildItem artifact -Filter *.zip)
+          if ($zip.Count -ne 1) { throw "zip が1つではありません" }
+          $expected = ((Get-Content artifact/SHA256SUMS-windows) -split '\s+')[0]
+          if ((Get-FileHash $zip[0].FullName -Algorithm SHA256).Hash -ne $expected) { throw "SHA256 が一致しません" }
+
+          $root = Join-Path $env:RUNNER_TEMP 'おばけ の 展開先'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $root
+          $folder = @(Get-ChildItem -LiteralPath $root -Directory)[0].FullName
+          $exe = Join-Path $folder 'ObakeNoSumika.exe'
+          $version = (Get-Content -LiteralPath (Join-Path $folder 'VERSION') -Raw).Trim()
+
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          Write-Host "ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion) CompanyName=$($info.CompanyName)"
+          if ($info.ProductName -ne 'おばけの住処') { throw "製品名が違います" }
+          if ($info.ProductVersion -ne "$version.0") { throw "製品の版が VERSION と違います" }
+          if ($info.CompanyName -ne 'Tomiya') { throw "作者表記が違います" }
+
+          $env:PATH = ($env:PATH -split ';' | Where-Object {
+              $_ -and -not (Test-Path (Join-Path $_ 'python*.exe')) -and
+              -not (Test-Path (Join-Path $_ 'py.exe')) -and -not (Test-Path (Join-Path $_ 'godot*.exe'))
+            }) -join ';'
+          $found = Get-Command python, python3, py, godot -ErrorAction SilentlyContinue
+          if ($found) { throw "PATH に残っています: $($found.Source -join ', ')" }
+
+          # 作業フォルダーは展開先の外にする（EXE の場所からデータを読むことの確認）
+          $log = Join-Path $root '起動 log.txt'
+          $arguments = @('--headless', '--fixed-fps', '60', '--log-file', "`"$log`"", '--', '--test-frames', '300', '--seed', '1')
+          $process = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          $null = $process.Handle
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw "120秒で終わりませんでした" }
+          $output = Get-Content -LiteralPath $log -Raw -Encoding utf8
+          Write-Host $output
+          Write-Host "exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) { throw "終了コードが $($process.ExitCode) です" }
+          if ($output -cmatch 'ERROR') { throw "出力に ERROR があります" }
+          if ($output -cnotmatch 'GODOT_SMOKE_OK frames=300 ghosts=\d') { throw "起動完了の行がありません" }

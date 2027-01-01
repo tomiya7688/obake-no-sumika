@@ -2,7 +2,7 @@
 config_version=5
 
 [application]
-config/name="おばけの住処 - GDScript移行版"
+config/name="おばけの住処"
 run/main_scene="res://main.tscn"
 
 [display]
