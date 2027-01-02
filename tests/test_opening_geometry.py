@@ -121,7 +121,8 @@ class OpeningGeometryEditorTests(unittest.TestCase):
         width, height, x, y = self.opened(root)
         self.assertLessEqual(height + TITLE_BAR_PX, WORK_AREA_HEIGHT_PX)
         self.assertEqual(y, 0)
-        self.assertLessEqual(width, 1366)
+        # 内容が欠けない最小幅は字体で変わり、画面より広い時は最小幅を優先する。
+        self.assertLessEqual(width, max(1366, root.minsize()[0]))
         self.assertGreaterEqual(x, 0)
 
     def test_conversation_editor_keeps_height_on_1080_screen(self) -> None:
