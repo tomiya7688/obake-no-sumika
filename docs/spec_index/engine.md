@@ -410,11 +410,24 @@
 - 戻り値:
   - supported: Godot版で起動できる構成なら True
 
+### `engine.godot_runner.describe_missing_godot`
+
+- 種類: function
+- シグネチャ: `def describe_missing_godot(exc: GodotNotFoundError) -> str`
+- 場所: `engine/godot_runner.py:135`
+- 責務: 見つからなかった Godot を、作業画面・エディターに出す日本語の文にする（英語の例外文を画面に出さない）
+- 処理:
+  - 1: kind で分ける。auto は「Godot の場所」の「変更」での指定を、env は GODOT_BIN が指すファイルが無いことを、settings は利用者設定のパスと「自動検出に戻す」を示す
+  - 2: それ以外の種類は例外の文（str(exc)）をそのまま返す
+- 引数:
+  - exc: choose_godot などが投げた GodotNotFoundError
+- 戻り値: 画面に出す日本語の文
+
 ### `engine.godot_runner.resolve_godot`
 
 - 種類: function
 - シグネチャ: `def resolve_godot(executable: Path | None=None, *, use_user_settings: bool=True) -> Path`
-- 場所: `engine/godot_runner.py:175`
+- 場所: `engine/godot_runner.py:195`
 - 責務: resolve_godot: 使うGodot実行ファイルのパスを決める（choose_godot の結果のパスだけを返す）
 - 処理:
   - 1: choose_godot に渡して、根拠は捨てる
@@ -431,7 +444,7 @@
 
 - 種類: function
 - シグネチャ: `def verify_godot(executable: Path) -> None`
-- 場所: `engine/godot_runner.py:216`
+- 場所: `engine/godot_runner.py:236`
 - 責務: Godot 4の実行ファイルを起動前に検査し、非対応や失敗なら例外にする
 - 処理: --version を10秒以内に実行し、終了コードと版番号の形式を確かめる。Windowsだけコンソール窓を出さない
 - 引数:
@@ -443,7 +456,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> GodotInvocation`
-- 場所: `engine/godot_runner.py:267`
+- 場所: `engine/godot_runner.py:287`
 - 責務: prepare_godot_invocation: Godotプレイテストの起動引数を、プロジェクトの検証を通してから組み立てる（ゲームは起動しない）
 - 処理:
   - 1: engine_project.json の標準プロジェクトかを確かめ、マニフェストを読む
@@ -467,7 +480,7 @@
 
 - 種類: function
 - シグネチャ: `def prepare_godot_invocation_async(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, expected_manifest: ProjectManifest | None=None, evaluation_log: Path | None=None) -> Future[GodotInvocation]`
-- 場所: `engine/godot_runner.py:343`
+- 場所: `engine/godot_runner.py:363`
 - 責務: Godotの起動準備（検証と引数の組み立て）を、呼び出し側を止めないワーカースレッドで始める
 - 処理:
   - 1: 相対パスと選択中の定義を呼び出し時点で固定する
@@ -488,7 +501,7 @@
 
 - 種類: function
 - シグネチャ: `def run_godot(project_path: Path, *, executable: Path | None=None, headless: bool=False, test_frames: int | None=None, seed: int | None=None, evaluation_log: Path | None=None) -> int`
-- 場所: `engine/godot_runner.py:415`
+- 場所: `engine/godot_runner.py:435`
 - 責務: run_godot: Godotを起動し、終了まで待って終了コードを返す
 - 処理:
   - 1: prepare_godot_invocation で検証と引数の組み立てを行う
@@ -1195,7 +1208,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestResult`
-- 場所: `engine/playtest.py:42`
+- 場所: `engine/playtest.py:43`
 - 責務: PlaytestResult: プレイテスト開始の結果を、画面に出せる形で持つ
 - フィールド:
   - status: started（起動した）/ blocked（検証エラーで起動しなかった）/ failed（起動に失敗した）
@@ -1208,7 +1221,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestIdentityError(OSError)`
-- 場所: `engine/playtest.py:266`
+- 場所: `engine/playtest.py:267`
 - 責務: 前回のプレイテストを起動したものだと確かめられないときに送出し、止めずに利用者へ知らせる
 - フィールド:
   - なし: メッセージだけを持つ（OSErrorと同じ扱い）
@@ -1217,7 +1230,7 @@
 
 - 種類: class
 - シグネチャ: `class PlaytestService`
-- 場所: `engine/playtest.py:281`
+- 場所: `engine/playtest.py:282`
 - 責務: PlaytestService: 診断で問題がないことを確かめてから、プロジェクトのゲームを1つだけ起動する
 - フィールド:
   - manifest_path: 対象の engine_project.json（取り違え防止のため明示する）
@@ -1229,7 +1242,7 @@
 
 - 種類: method
 - シグネチャ: `def running_pid(self) -> int | None`
-- 場所: `engine/playtest.py:312`
+- 場所: `engine/playtest.py:313`
 - 責務: running_pid: 前回のプレイテストが今も動いていればそのpidを返す
 - 戻り値:
   - pid: 動作中のpid。なければNone（記録も消す）
@@ -1240,7 +1253,7 @@
 
 - 種類: method
 - シグネチャ: `def is_running(self) -> bool`
-- 場所: `engine/playtest.py:365`
+- 場所: `engine/playtest.py:366`
 - 責務: is_running: このサービスが起動したプレイテストが今動いているかを返す
 - 処理:
   - 1: running_pid で記録されたpidの生存を確認する（ゲームが自分で終了していれば False）
@@ -1253,7 +1266,7 @@
 
 - 種類: method
 - シグネチャ: `def stop(self) -> bool`
-- 場所: `engine/playtest.py:388`
+- 場所: `engine/playtest.py:389`
 - 責務: stop: このサービスが起動したプレイテストを止める。他のプロセスには触れない
 - 処理:
   - 1: 記録されたpidが動いていなければ何もせず False を返す
@@ -1271,7 +1284,7 @@
 
 - 種類: method
 - シグネチャ: `def start(self, runtime: str | None=None) -> PlaytestResult`
-- 場所: `engine/playtest.py:428`
+- 場所: `engine/playtest.py:429`
 - 責務: start: 検証→（実行中なら停止）→起動までを1回で行い、結果を返す
 - 処理:
   - 1: プロジェクトを診断し、エラーがあれば起動せず blocked を返す
@@ -1845,7 +1858,7 @@
 
 - 種類: class
 - シグネチャ: `class ProjectWorkspace`
-- 場所: `engine/project_workspace.py:56`
+- 場所: `engine/project_workspace.py:74`
 - 責務: 開いているプロジェクトの作業画面（実行・エディター・プレイテスト・診断）を描き、その操作を担当する
 - フィールド:
   - root: 親のTkウィンドウ
@@ -1869,7 +1882,7 @@
 
 - 種類: method
 - シグネチャ: `def show(self, manifest: ProjectManifest, launcher: ProcessLauncher, manifest_path: Path) -> None`
-- 場所: `engine/project_workspace.py:116`
+- 場所: `engine/project_workspace.py:134`
 - 責務: 開くプロジェクトを作業画面に表示し、画面を組み立てる
 - 処理:
   - 1: leave で前の表示の準備と状態確認を取り消す
@@ -1886,7 +1899,7 @@
 
 - 種類: method
 - シグネチャ: `def leave(self) -> None`
-- 場所: `engine/project_workspace.py:138`
+- 場所: `engine/project_workspace.py:156`
 - 責務: 作業画面を離れる。準備中のGodot版と状態確認を取り消し、起動済みの監視と起動・停止の完了確認は続ける
 - 処理:
   - 1: Godot準備を取り消す（古い選択でゲームを起動しない）
@@ -2295,5 +2308,5 @@
 | 場所 | 宣言 | 状態 |
 | --- | --- | --- |
 | `engine/godot_runner.py:107` | `engine.godot_runner.GodotNotFoundError` | JSONが壊れている: Expecting property name enclosed in double quotes（コメント内の2行目） |
-| `engine/godot_runner.py:126` | `engine.godot_runner.choose_godot` | コメントが無い |
+| `engine/godot_runner.py:146` | `engine.godot_runner.choose_godot` | コメントが無い |
 

@@ -47,6 +47,7 @@ from engine.playtest import (
 )
 from engine.process_launcher import LaunchedProcess, ProcessLauncher
 from engine.project_creator import ProjectCreator
+from engine.user_settings import SETTINGS_ENV, SettingsStore, UserSettings
 from tests.godot_support import find_test_godot
 
 GODOT = find_test_godot()
@@ -193,6 +194,46 @@ class PlaytestServiceTests(unittest.TestCase):
         self.assertEqual(result.status, "started", result.message)
         state = json.loads(self.service.state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["runtime"], PYTHON)
+
+    # {
+    #   "責務": "画面の「保存してテスト」「プレイテスト」で Godot が無い時、英語の例外文ではなく日本語の案内を返すことを確かめる",
+    #   "処理": [
+    #     "1: GODOT_BIN・PATH を空にし、利用者設定を一時ファイルへ向ける（自動検出・利用者設定の両方を確かめる）",
+    #     "2: Godot の定義の検査だけを通し、start(GODOT) の結果の文を比べる"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_missing_godot_gives_japanese_guidance_and_no_env_name(self) -> None:
+        settings = Path(self.temp.name) / "settings.json"
+        missing = Path(self.temp.name) / "gone" / "Godot.exe"
+        cases = {
+            "auto": (
+                "Godot 4 が見つかりません。エンジンのホームにある「Godot の場所」の「変更」で",
+                None,
+            ),
+            "settings": (
+                f"利用者設定の Godot が見つかりません: {missing.resolve()}。エンジンのホームにある「自動検出に戻す」で直せます",
+                missing,
+            ),
+        }
+        for name, (expected, saved) in cases.items():
+            with self.subTest(kind=name):
+                if saved is not None:
+                    SettingsStore(settings).save(UserSettings().with_godot_path(str(saved)))
+                with (
+                    mock.patch.dict(
+                        os.environ, {SETTINGS_ENV: str(settings), "PATH": self.temp.name}
+                    ),
+                    mock.patch("engine.godot_runner.supports_godot_runtime", return_value=True),
+                ):
+                    os.environ.pop("GODOT_BIN", None)
+                    result = self.service.start("godot")
+                self.assertEqual(result.status, "failed")
+                self.assertIn(expected, result.message)
+                self.assertNotIn("GODOT_BIN", result.message)
+                self.assertNotIn("not found", result.message)
+                self.assertFalse(self.service.state_path.exists())
 
     def test_a_godot_first_manifest_never_falls_back_to_python(self) -> None:
         manifest = json.loads(self.service.manifest_path.read_text(encoding="utf-8"))

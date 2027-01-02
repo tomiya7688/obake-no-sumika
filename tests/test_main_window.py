@@ -18,7 +18,7 @@ require_tk()
 
 import tkinter as tk
 
-from engine.godot_runner import GodotInvocation
+from engine.godot_runner import GodotInvocation, GodotNotFoundError
 from engine.launch_monitor import LaunchOrigin
 from engine.main_window import MainWindow
 from engine.manifest_loader import load_project_manifest
@@ -315,6 +315,47 @@ class GodotLaunchTests(TkSupport):
             self.assertEqual(list(window._workspace._runtime_buttons), ["godot", "python"])
         finally:
             root.destroy()
+
+    # {
+    #   "責務": "作業画面の「ゲームを実行」で Godot が無い時、英語の例外文ではなく日本語の案内を出し、画面が使い続けられることを確かめる",
+    #   "処理": "自動検出・利用者設定の二つの例外を準備の失敗として渡し、案内の文・実行ボタンの有効化・準備の解除を確かめる",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_missing_godot_in_workspace_shows_japanese_guidance_and_recovers(self):
+        missing = Path("gone") / "Godot.exe"
+        cases = [
+            (
+                GodotNotFoundError(
+                    "Godot 4 not found; set GODOT_BIN or pass --godot-bin", kind="auto"
+                ),
+                "Godot 4 が見つかりません。エンジンのホームにある「Godot の場所」の「変更」で、実行ファイルを選んでください",
+            ),
+            (
+                GodotNotFoundError(
+                    "Godot executable does not exist", kind="settings", path=missing
+                ),
+                f"利用者設定の Godot が見つかりません: {missing}。エンジンのホームにある「自動検出に戻す」で直せます",
+            ),
+        ]
+        for exc, expected in cases:
+            with self.subTest(kind=exc.kind):
+                root = self.make_root()
+                try:
+                    future: Future[GodotInvocation] = Future()
+                    window, launcher = self.make_godot_window(root, future)
+                    with patch("engine.project_workspace.messagebox.showerror") as error:
+                        window._workspace._launch_godot()
+                        future.set_exception(exc)
+                        self.wait_for(root, lambda: error.called)
+                    shown = error.call_args.args[1]
+                    self.assertIn(expected, shown)
+                    self.assertNotIn("GODOT_BIN", shown)
+                    self.assertNotIn("not found", shown)
+                    self.assertIsNone(window._workspace._godot_future)
+                    self.assertTrue(window._workspace._run_button.instate(["!disabled"]))
+                finally:
+                    root.destroy()
 
     def test_synchronous_refusal_is_shown_as_an_error(self):
         root = self.make_root()
