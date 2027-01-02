@@ -15,6 +15,7 @@ var heading := Vector2.RIGHT
 var facing: int = 1
 var half_size: Vector2
 var bounds: Rect2
+var movement_area: Rect2 # 部屋の移動範囲。体の大きさが変わったら bounds をここから作り直す
 var water: Rect2
 var action: String = "forward"
 var action_timer: float
@@ -102,15 +103,15 @@ var talk_text: String = ""
 var bubble_y_offset: float
 
 
+# {"責務": "定義と体の大きさから、1匹の初期状態を作る",
+#  "処理": "定義の値と移動範囲を設定し、IDと基準の種から自分専用の乱数を作って最初の動きを決める",
+#  "引数": {"definition": "キャラクター定義", "size": "表示する大きさ", "movement": "部屋の移動範囲", "water_zone": "水場の範囲", "base_seed": "基準の乱数の種"}, "戻り値": []}
 func _init(definition: Dictionary, size: Vector2, movement: Rect2, water_zone: Rect2, base_seed: int) -> void:
 	id = definition.id
-	display_name = definition.display_name
-	native_facing = int(definition.native_facing)
 	personality = float(definition.personality)
-	weights = definition.get("behavior_weights", {}).duplicate()
-	carry_style = definition.get("carry_style", "hands")
-	half_size = size * 0.5
-	bounds = movement.grow_individual(-half_size.x, -half_size.y - 7, -half_size.x, -half_size.y - 7)
+	movement_area = movement
+	set_size(size)
+	set_appearance(definition)
 	water = water_zone
 	position = clamp_position(Vector2(definition.start_position[0], definition.start_position[1]))
 	# Stable ID-derived seeds; order and the partner's random draws cannot affect us.
@@ -126,7 +127,66 @@ func _init(definition: Dictionary, size: Vector2, movement: Rect2, water_zone: R
 	bob_speed = rng.randf_range(0.17, 0.29) * personality
 	bob_height = rng.randf_range(3.5, 6.5)
 	talk_cooldown = rng.randf_range(3, 9)
+
+
+# {"責務": "定義のうち、そのまま置き換えられる値を反映する",
+#  "処理": "表示名・元の向き・行動の重み・持ち方・吹き出しの高さを設定する",
+#  "引数": {"definition": "キャラクター定義"}, "戻り値": []}
+func set_appearance(definition: Dictionary) -> void:
+	display_name = definition.display_name
+	native_facing = int(definition.native_facing)
+	weights = definition.get("behavior_weights", {}).duplicate()
+	carry_style = definition.get("carry_style", "hands")
 	bubble_y_offset = float(definition.get("bubble_y_offset", 0))
+
+
+# {"責務": "体の大きさから当たりの半分と移動範囲を作る",
+#  "処理": "移動範囲を体の分だけ内側へ縮める",
+#  "引数": {"size": "表示する大きさ"}, "戻り値": []}
+func set_size(size: Vector2) -> void:
+	half_size = size * 0.5
+	bounds = movement_area.grow_individual(-half_size.x, -half_size.y - 7, -half_size.x, -half_size.y - 7)
+
+
+# {"責務": "体の大きさが変わった時に、位置と目的地を新しい範囲へ収める",
+#  "処理": "大きさと範囲を作り直し、目的地と驚かしの目標を収める。宙返り中の位置は loop_start から計算するので触らず、終わってからの通常移動に任せる",
+#  "引数": {"size": "表示する大きさ"}, "戻り値": []}
+func resize(size: Vector2) -> void:
+	set_size(size)
+	if action != "loop":
+		position = clamp_position(position)
+	if target != null:
+		target = clamp_position(target)
+	startle_goal = clamp_position(startle_goal)
+
+
+# {"責務": "起動中に読み直したキャラクター定義を反映する",
+#  "処理": "位置・向き・行動・乱数は変えない。浮く速さは乱数を引き直さず personality の比で変え、上下の位置が飛ばないよう位相を合わせる。start_position は使わない",
+#  "引数": {"definition": "キャラクター定義"}, "戻り値": []}
+func apply_definition(definition: Dictionary) -> void:
+	set_appearance(definition)
+	var next := float(definition.personality)
+	var old_speed := bob_speed
+	bob_speed *= next / personality
+	bob_phase += elapsed * TAU * (old_speed - bob_speed)
+	personality = next
+
+
+# {"責務": "水浴びの行き先を設定する",
+#  "処理": "行き先を範囲に収めて覚え、移動中なら目的地も合わせる。水場が無くなった時に水浴びへ移動中なら、その移動をやめる。乱数は使わない",
+#  "引数": {"point": "水場の上の位置。水場が無ければnull"}, "戻り値": []}
+func set_bath_point(point: Variant) -> void:
+	bath_point = null if point == null else clamp_position(point)
+	if target == null or navigation_action != "bath_move":
+		return
+	if bath_point != null:
+		target = bath_point
+		return
+	target = null
+	action = "stop"
+	action_timer = 1.0
+	velocity = Vector2.ZERO
+	pending_velocity = Vector2.ZERO
 
 
 func clamp_position(point: Vector2) -> Vector2:

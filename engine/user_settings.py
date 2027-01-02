@@ -8,10 +8,12 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from .atomic_write import write_text_atomic
+from .file_lock import exclusive_lock
 
 # 保存先を差し替える環境変数（テストは一時フォルダーを指定する）
 SETTINGS_ENV = "OBAKE_ENGINE_SETTINGS"
@@ -223,38 +225,131 @@ class SettingsStore:
             return UserSettings(), str(exc)
 
     # {
-    #   "責務": "設定を保存する。壊れたファイルは上書きせず退避してから保存する",
+    #   "責務": "設定を保存する。壊れたファイルは上書きせず退避してから保存する。ほかのエンジンの同時の保存を待つ",
     #   "処理": [
     #     "1: 保存先のフォルダーを作る",
-    #     "2: 既存ファイルが読めて形が不正なら、.broken（重なる時は .broken2 ...）へ移す",
-    #     "3: 既存ファイルが読めない時は何もせず例外にする（壊れていない可能性があるため）",
-    #     "4: 原子的な書き込みで保存する"
+    #     "2: 排他ロックを取る（ほかのエンジンの保存が終わるまで待つ）",
+    #     "3: 既存ファイルの扱い・書込みは _save_locked と同じ（壊れたファイルの退避、原子的な保存）"
     #   ],
     #   "引数": {"settings": "保存する設定"},
     #   "戻り値": "壊れたファイルを退避した先のパス（退避しなかった時は None）",
-    #   "副作用": "設定ファイルを書き換える。壊れたファイルを退避する",
-    #   "エラー": "OSError: 保存・退避・読込の失敗（呼び出し側が理由を表示する）"
+    #   "副作用": "設定ファイルを書き換える。壊れたファイルを退避する。ロックファイルを作る",
+    #   "エラー": "OSError: 保存・退避・読込・ロックの失敗（呼び出し側が理由を表示する）"
     # }
     def save(self, settings: UserSettings) -> Path | None:
         """Persist settings; report where a broken file was kept aside, if any."""
         path = self.path
         path.parent.mkdir(parents=True, exist_ok=True)
-        moved: Path | None = None
-        if path.exists():
-            try:
-                _parse(path.read_text(encoding="utf-8"))
-            except UnicodeDecodeError:
-                # UTF-8 として読めないファイルも壊れた設定として退避する
-                moved = _move_aside(path)
-            except ValueError:
-                moved = _move_aside(path)
-        payload = {
-            "schema_version": SCHEMA_VERSION,
-            "recent_projects": list(settings.recent_projects),
-            "godot_path": settings.godot_path,
-        }
-        write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-        return moved
+        with exclusive_lock(path):
+            return _save_locked(path, settings)
+
+    # {
+    #   "責務": "最新の設定を読み、変更を当てて保存する。ほかのエンジンの変更を消さない",
+    #   "処理": [
+    #     "1: 保存先のフォルダーを作り、排他ロックを取る",
+    #     "2: 最新のファイルを読む。無い・壊れている・UTF-8 として読めない時は current を元にする（壊れたファイルは保存時に退避される）",
+    #     "3: 読めない（権限など）時は何も書かず OSError にする",
+    #     "4: 読んだ設定に change を当て、_save_locked で保存する"
+    #   ],
+    #   "引数": {
+    #     "change": "最新の設定を受けて、変更した設定を返す関数（元の値は変えない想定）",
+    #     "current": "ファイルが使えない時の元になる設定（呼び出し側のメモリの値）"
+    #   },
+    #   "戻り値": "(保存した設定, 退避した先のパス。退避しなかった時は None)",
+    #   "副作用": "設定ファイルを書き換える。壊れたファイルを退避する。ロックファイルを作る",
+    #   "エラー": "OSError: ロックが取れない・読めない・保存できない時（呼び出し側が理由を表示する）"
+    # }
+    def update(
+        self,
+        change: Callable[[UserSettings], UserSettings],
+        current: UserSettings,
+    ) -> tuple[UserSettings, Path | None]:
+        """Apply change to the latest saved settings and save the result under the lock."""
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with exclusive_lock(path):
+            base = _latest_or(path, current)
+            settings = change(base)
+            moved = _save_locked(path, settings)
+        return settings, moved
+
+    # {
+    #   "責務": "今の保存先から最新の設定を読む。読めない時は None にして、呼び出し側のメモリを保てるようにする",
+    #   "処理": "ロックを取らずに読む（保存は原子的な差し替えなので途中の内容は見えない）。無い・読めない・形が不正なら None",
+    #   "引数": [],
+    #   "戻り値": "読めた設定（無い・壊れている・読めない時は None）",
+    #   "副作用": "なし（読むだけ。通知も出さない）"
+    # }
+    def latest(self) -> UserSettings | None:
+        """Return the saved settings, or None when the file is missing, broken or unreadable."""
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return None
+        try:
+            return _parse(text)
+        except ValueError:
+            return None
+
+
+# {
+#   "責務": "ロックを取った後で、設定ファイルへ設定を書く。壊れたファイルは退避してから上書きする",
+#   "処理": [
+#     "1: 既存ファイルが読めて形が不正なら、.broken（重なる時は .broken2 ...）へ移す",
+#     "2: 既存ファイルが読めない（権限など）時は何もせず例外にする（壊れていない可能性があるため）",
+#     "3: 原子的な書き込みで保存する"
+#   ],
+#   "引数": {
+#     "path": "保存先の設定ファイル（呼び出し側が排他ロックを取っていること）",
+#     "settings": "保存する設定"
+#   },
+#   "戻り値": "壊れたファイルを退避した先のパス（退避しなかった時は None）",
+#   "副作用": "設定ファイルを書き換える。壊れたファイルを退避する",
+#   "エラー": "OSError: 読込・退避・保存の失敗"
+# }
+def _save_locked(path: Path, settings: UserSettings) -> Path | None:
+    """Write settings while the caller holds the lock; keep a broken file aside first."""
+    moved: Path | None = None
+    if path.exists():
+        try:
+            _parse(path.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            # UTF-8 として読めないファイルも壊れた設定として退避する
+            moved = _move_aside(path)
+        except ValueError:
+            moved = _move_aside(path)
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "recent_projects": list(settings.recent_projects),
+        "godot_path": settings.godot_path,
+    }
+    write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return moved
+
+
+# {
+#   "責務": "ロックの中で最新の設定を読む。無い・壊れている時は元の設定を使う",
+#   "処理": "読んで解析する。無い（FileNotFoundError）、UTF-8 として読めない、形が不正な時は current を返す。ほかの OSError は送出する",
+#   "引数": {
+#     "path": "設定ファイル",
+#     "current": "ファイルが使えない時の元になる設定"
+#   },
+#   "戻り値": "読めた最新の設定、または current",
+#   "エラー": "OSError: 権限などで読めない時（上書きしないため送出する）"
+# }
+def _latest_or(path: Path, current: UserSettings) -> UserSettings:
+    """Read the newest saved settings, or fall back to current when the file cannot be trusted."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return current
+    except UnicodeDecodeError:
+        # 壊れた設定と同じ扱い（保存時に退避される）
+        return current
+    try:
+        return _parse(text)
+    except ValueError:
+        return current
 
 
 # {

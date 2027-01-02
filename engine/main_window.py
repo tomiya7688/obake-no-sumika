@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
+from collections.abc import Callable
 from pathlib import Path
 
 from . import ui_theme
@@ -13,7 +14,7 @@ from .process_launcher import ProcessLauncher
 from .project_creator import ProjectCreator
 from .project_manifest import ProjectManifest
 from .project_workspace import ProjectWorkspace
-from .user_settings import SettingsStore
+from .user_settings import SettingsStore, UserSettings
 
 # 最近のプロジェクトが空の時に最初の項目として出す、同梱のプロジェクトの定義
 BUNDLED_MANIFEST = Path(__file__).resolve().parents[1] / "engine_project.json"
@@ -42,8 +43,10 @@ def _read_name(path: Path) -> str | None:
 #       "failure: 直近に読めなかった定義（無ければ None。読込に成功したら消す）",
 #       "project_creator: テンプレートからの作成担当",
 #       "status: 状態表示の変数（ホーム・作業画面・監視が共有する）",
-#       "settings: 利用者設定（最近のプロジェクトと Godot の場所）",
+#       "settings: 利用者設定（最近のプロジェクトと Godot の場所）。保存の失敗時もここには変更を当てる",
 #       "_store: 利用者設定の読み書き担当",
+#       "_pending: 保存に失敗して、まだ保存できていない変更（古い順。次に保存できた時に最新の設定へ当て直す）",
+#       "_pending_base: _pending を当てる前の設定の控え（保留が無い時は None。保存の失敗時だけ入れ、保存できた時に消す）",
 #       "_monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）",
 #       "_workspace: 作業画面（1つだけ作り、起動・停止の完了確認を切替をまたいで持つ）",
 #       "_home: ホーム画面"
@@ -84,6 +87,8 @@ class MainWindow:
         self.status = tk.StringVar(value="準備できました")
         self._store = settings_store or SettingsStore()
         self._notices: list[str] = []
+        self._pending: list[Callable[[UserSettings], UserSettings]] = []
+        self._pending_base: UserSettings | None = None
         self.settings, problem = self._store.load()
         if problem is not None:
             # 状態表示は基になる文（準備できました）に残し、知らせは最後に1回だけ足す
@@ -154,8 +159,8 @@ class MainWindow:
         return True
 
     # {
-    #   "責務": "作業画面を離れてホームを表示する",
-    #   "処理": "作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残して、ホームを作り直す",
+    #   "責務": "作業画面を離れてホームを表示する。ほかのエンジンが足した最近のプロジェクトも出す",
+    #   "処理": "作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残す。設定を読み直してから（保存できていない変更がある時は読み直さない）ホームを作り直す",
     #   "引数": [],
     #   "戻り値": [],
     #   "副作用": "画面の子部品を作り直す。起動したプロセスは止めない"
@@ -164,7 +169,22 @@ class MainWindow:
         self._workspace.leave()
         self.manifest = None
         self.launcher = None
+        self._reload_settings()
         self._render_home()
+
+    # {
+    #   "責務": "保存ファイルの最新の設定をメモリへ取り込む。保存できていない変更は守る",
+    #   "処理": "保存できていない変更（_pending）がある時、またはファイルが無い・壊れている・読めない時は何もしない。読めた時だけ settings を置き換える。通知は増やさない",
+    #   "引数": [],
+    #   "戻り値": [],
+    #   "副作用": "settings を置き換える（読むだけでファイルには書かない）"
+    # }
+    def _reload_settings(self) -> None:
+        if self._pending:
+            return
+        latest = self._store.latest()
+        if latest is not None:
+            self.settings = latest
 
     # {
     #   "責務": "ホームの部品を、今の失敗・最近のプロジェクト・Godotの場所で作り直す",
@@ -217,30 +237,28 @@ class MainWindow:
 
     # {
     #   "責務": "最近のプロジェクトへ定義を入れて、設定を保存する",
-    #   "処理": "settings を更新し、保存する。保存の失敗は理由の文にして返す（画面の操作は続ける）",
+    #   "処理": "自分の変更を最新の設定へ当てて保存する（_update）。保存の失敗は理由の文にして返す（画面の操作は続ける）",
     #   "引数": {"manifest_path": "開けた定義ファイルの絶対パス"},
     #   "戻り値": "保存できなければ理由の文。成功なら None"
     # }
     def _remember(self, manifest_path: Path) -> str | None:
-        self.settings = self.settings.remember_project(manifest_path)
-        return self._save_settings()
+        return self._update(lambda settings: settings.remember_project(manifest_path))
 
     # {
     #   "責務": "最近のプロジェクトの一覧から1件を外す",
-    #   "処理": "設定を更新して保存し、ホームを出し直す。定義のファイルには触れない",
+    #   "処理": "外す変更を最新の設定へ当てて保存し、ホームを出し直す。定義のファイルには触れない",
     #   "引数": {"path_text": "外す定義ファイルのパスの文字列"},
     #   "戻り値": [],
     #   "副作用": "設定ファイルを書く。画面を作り直す"
     # }
     def forget_recent(self, path_text: str) -> None:
-        self.settings = self.settings.forget_project(path_text)
-        error = self._save_settings()
+        error = self._update(lambda settings: settings.forget_project(path_text))
         self.status.set(self._status("一覧から外しました", error))
         self._render_home()
 
     # {
     #   "責務": "利用者が選んだ Godot の実行ファイルを、使う場所として保存する",
-    #   "処理": "ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定し、保存してホームを出し直す",
+    #   "処理": "ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定として最新の設定へ当てて保存し、ホームを出し直す",
     #   "引数": {"path": "選ばれた実行ファイル"},
     #   "戻り値": [],
     #   "副作用": "設定ファイルを書く。画面を作り直す"
@@ -251,37 +269,59 @@ class MainWindow:
                 f"Godot の場所を変えられませんでした: ファイルが見つかりません（{path}）"
             )
             return
-        self.settings = self.settings.with_godot_path(str(path.resolve()))
-        error = self._save_settings()
+        godot = str(path.resolve())
+        error = self._update(lambda settings: settings.with_godot_path(godot))
         message = "Godot の場所を変えました"
         self.status.set(self._status(message, error))
         self._render_home()
 
     # {
     #   "責務": "Godot の場所の指定を消し、自動検出へ戻す",
-    #   "処理": "godot_path を未指定にして保存し、ホームを出し直す",
+    #   "処理": "godot_path を未指定にする変更を最新の設定へ当てて保存し、ホームを出し直す",
     #   "引数": [],
     #   "戻り値": [],
     #   "副作用": "設定ファイルを書く。画面を作り直す"
     # }
     def reset_godot_path(self) -> None:
-        self.settings = self.settings.with_godot_path(None)
-        error = self._save_settings()
+        error = self._update(lambda settings: settings.with_godot_path(None))
         message = "Godot を自動検出に戻しました"
         self.status.set(self._status(message, error))
         self._render_home()
 
     # {
-    #   "責務": "利用者設定を保存し、失敗を利用者に分かる文で返す",
-    #   "処理": "SettingsStore.save を呼び、OSError は理由の文にする。エンジンの操作は止めない",
-    #   "引数": [],
-    #   "戻り値": "保存できなければ理由の文。成功なら None"
+    #   "責務": "自分の変更を、ほかのエンジンの変更を消さずに利用者設定へ保存する",
+    #   "処理": [
+    #     "1: 保存できていない変更（_pending）と今回の変更を、古い順に最新の設定へ当てて保存する（SettingsStore.update）",
+    #     "2: 成功したら、保存した設定を settings にし、保留を空にする。退避があれば知らせを残す",
+    #     "3: 失敗（OSError）したら、今回の変更を保留に残し、settings には今回の変更だけを当てる（保留の分は既にメモリにある）。保留が空だった時だけ、今回の変更を当てる前の設定を _pending_base に控える",
+    #     "4: 次の保存では、保留がある時は _pending_base へ保留と今回の変更を当てる（settings を元にすると保留を二重に当ててしまうため）。保留が無い時は settings へ当てる",
+    #     "5: 成功したら保留と _pending_base を空にする"
+    #   ],
+    #   "引数": {"change": "最新の設定に当てる変更（純粋な関数）"},
+    #   "戻り値": "保存できなければ理由の文。成功なら None",
+    #   "副作用": "設定ファイルを書く。settings・保留・_pending_base を更新する"
     # }
-    def _save_settings(self) -> str | None:
+    def _update(self, change: Callable[[UserSettings], UserSettings]) -> str | None:
+        changes = [*self._pending, change]
+        # 保留がある時は、保留を当てる前の控えを元にして二重に当てないようにする
+        fallback = self._pending_base if self._pending_base is not None else self.settings
+
+        def apply_all(base: UserSettings) -> UserSettings:
+            for item in changes:
+                base = item(base)
+            return base
+
         try:
-            moved = self._store.save(self.settings)
+            settings, moved = self._store.update(apply_all, fallback)
         except OSError as exc:
+            if not self._pending:
+                self._pending_base = self.settings
+            self._pending = changes
+            self.settings = change(self.settings)
             return f"設定を保存できませんでした（{exc}）。エンジンの操作は続けられます"
+        self._pending = []
+        self._pending_base = None
+        self.settings = settings
         if moved is not None:
             self._notices.append(f"壊れた設定を {moved.name} に退避しました")
         return None

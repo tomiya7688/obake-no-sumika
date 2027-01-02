@@ -253,7 +253,9 @@ class CharacterEditor:
         except (ValueError, OSError) as exc:
             messagebox.showerror("保存できません", str(exc))
             return False
-        self.status_var.set("characters.jsonへ保存しました。次回のゲーム起動から反映されます")
+        self.status_var.set(
+            "characters.jsonへ保存しました。プレイテスト中のGodot版には自動で反映します（開始位置と他は次回起動時）"
+        )
         return True
 
     def _save_and_playtest(self) -> None:

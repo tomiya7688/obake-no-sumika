@@ -32,14 +32,6 @@ func show_message(text: String) -> void:
 	queue_redraw()
 
 
-# {"責務": "会話の読み直しに成功したことを表示する",
-#  "処理": "実行できる会話の件数を添えて show_message を呼ぶ。端末にも件数を出す",
-#  "引数": {"count": "実行できる会話の件数"}, "戻り値": []}
-func show_reloaded(count: int) -> void:
-	print("CONVERSATION_RELOADED runnable=", count)
-	show_message("会話を読み込み直しました（%d件）" % count)
-
-
 # {"責務": "表示時間が過ぎたら隠す",
 #  "処理": "残り時間を経過秒だけ減らす",
 #  "引数": {"delta": "経過秒"}, "戻り値": []}

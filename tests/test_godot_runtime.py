@@ -286,34 +286,52 @@ class GodotRuntimeTests(unittest.TestCase):
     # }
     def test_conversation_reload(self) -> None:
         for extra in (["--watch-content"], []):
-            with tempfile.TemporaryDirectory(prefix="reload 日本語 ") as directory:
-                root = Path(directory)
-                self.source_fixture(root)
-                result = subprocess.run(
-                    [
-                        str(GODOT),
-                        "--headless",
-                        "--path",
-                        str(ROOT / "godot"),
-                        "--script",
-                        "res://tests/test_content_reload.gd",
-                        "--",
-                        "--seed",
-                        "12345",
-                        "--content-root",
-                        str(root),
-                        *extra,
-                    ],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=90,
-                )
-                output = result.stdout + result.stderr
-                self.assertEqual(result.returncode, 0, output)
-                self.assertIn("failures=0", output)
-                self.assertNotIn("SCRIPT ERROR:", output)
+            self.run_reload_script("test_content_reload.gd", extra)
+
+    # {
+    #   "責務": "キャラクター設定と配置の読み直しを、書き換えてよい写しの上で実Godotに確かめさせる",
+    #   "処理": "--watch-content を付けて起動する",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_character_and_placement_reload(self) -> None:
+        self.run_reload_script("test_content_reload_scene.gd", ["--watch-content"])
+
+    # {
+    #   "責務": "読み直しのGDScriptテストを1回起動して結果を確かめる",
+    #   "処理": "内容の写しを作り、終了コードと失敗数と SCRIPT ERROR の有無を見る",
+    #   "引数": {"script": "godot/tests のファイル名", "extra": "追加の起動引数"},
+    #   "戻り値": []
+    # }
+    def run_reload_script(self, script: str, extra: list[str]) -> None:
+        with tempfile.TemporaryDirectory(prefix="reload 日本語 ") as directory:
+            root = Path(directory)
+            self.source_fixture(root)
+            result = subprocess.run(
+                [
+                    str(GODOT),
+                    "--headless",
+                    "--path",
+                    str(ROOT / "godot"),
+                    "--script",
+                    f"res://tests/{script}",
+                    "--",
+                    "--seed",
+                    "12345",
+                    "--content-root",
+                    str(root),
+                    *extra,
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=90,
+            )
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn("failures=0", output)
+            self.assertNotIn("SCRIPT ERROR:", output)
 
     def test_engine_cli_playtest_runs_real_godot(self) -> None:
         result = self.engine_playtest(ROOT / "engine_project.json")
