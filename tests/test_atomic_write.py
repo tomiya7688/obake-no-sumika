@@ -16,6 +16,7 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
 from engine.atomic_write import write_text_atomic
+from engine.pixel_object_repository import PixelObjectRepository
 
 
 class WriteTextAtomicTests(unittest.TestCase):
@@ -64,6 +65,29 @@ class WriteTextAtomicTests(unittest.TestCase):
         self.assertEqual(len(attempts), 3)
         self.assertEqual(self.target.read_text(encoding="utf-8"), "new\n")
         self.assertEqual([path.name for path in self.folder.iterdir()], ["data.json"])
+
+    # {"責務": "ピクセル画像の保存も一時的な拒否を再試行することを確かめる",
+    #  "処理": "PNGと元データの置き換えを1回ずつ PermissionError にしてから本物を呼ぶ", "引数": {}, "戻り値": []}
+    def test_pixel_object_save_retries_a_temporarily_denied_replace(self) -> None:
+        repository = PixelObjectRepository(self.folder, self.folder / "objects", (2,), 2)
+        pixels: list[list[str | None]] = [["#112233", None], [None, "#445566"]]
+        real = os.replace
+        denied: set[str] = set()
+
+        def flaky(source: Path, target: Path) -> None:
+            if str(target) not in denied:
+                denied.add(str(target))
+                raise PermissionError("使用中です")
+            real(source, target)
+
+        with mock.patch.object(os, "replace", side_effect=flaky):
+            png_path, source_path = repository.save("石", 2, pixels)
+        self.assertEqual(len(denied), 2)
+        self.assertEqual(repository.load(source_path), (2, pixels))
+        self.assertEqual(
+            sorted(path.name for path in png_path.parent.iterdir()),
+            sorted([png_path.name, source_path.name]),
+        )
 
     # {"責務": "拒否が続けば失敗し、元のファイルが残ることを確かめる",
     #  "処理": "os.replace を常に PermissionError にする", "引数": {}, "戻り値": []}

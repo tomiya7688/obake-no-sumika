@@ -7,6 +7,8 @@ from typing import cast
 
 from PIL import Image
 
+from engine.atomic_write import replace_with_retry
+
 
 # {
 #   責務: [
@@ -86,7 +88,7 @@ class PixelObjectRepository:
     #   処理: [
     #     1: image_from_pixels で検証して画像にし、書き出しの大きさへ最近傍で拡大縮小する
     #     2: 一時ファイルに PNG と元データを書く
-    #     3: 両方を置き換えて保存先にする
+    #     3: 両方を置き換えて保存先にする（起動中の内容の読み直しが開いている瞬間は replace_with_retry で再試行する）
     #   ]
     #   引数: [
     #     name: オブジェクトの名前
@@ -121,8 +123,8 @@ class PixelObjectRepository:
             + "\n",
             encoding="utf-8",
         )
-        temporary_png.replace(png_path)
-        temporary_source.replace(source_path)
+        replace_with_retry(temporary_png, png_path)
+        replace_with_retry(temporary_source, source_path)
         return png_path, source_path
 
     # {

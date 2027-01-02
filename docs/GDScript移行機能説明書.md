@@ -27,7 +27,7 @@
 | `godot/scripts/vignette_view.gd` | 部屋の減光設定の純粋な検証、静的RGBAマスクと背景だけへの表示 | `room.json` の `background.vignette` と部屋寸法。AIを変更しない |
 | `godot/scripts/mote_field.gd` | 粒子設定の検証、独立した環境用乱数、上昇・揺れ・再出現 | `room.json` の `motes` と基準seed。Node/Texture不要、AI乱数を共有しない |
 | `godot/scripts/mote_view.gd` | 粒子の位置・色・半径・alphaを四角いドットへ描画 | MoteFieldだけ。入力・更新・乱数を扱わない |
-| `godot/scripts/content_watcher.gd` | `--watch-content` の時だけ、会話・キャラクター設定・配置の変化を約1秒ごとに確かめ、会話中は保留して反映を頼む | ContentLoaderの読込と検査、会話コントローラー、main.gdの反映関数。乱数を使わない |
+| `godot/scripts/content_watcher.gd` | `--watch-content` の時だけ、部屋・イベント定義・会話・キャラクター設定・配置と画像の変化を約1秒ごとに確かめ、会話中は保留して反映を頼む | ContentLoaderの読込と検査、会話コントローラー、main.gdの反映関数。乱数を使わない |
 | `godot/scripts/notice_view.gd` | 読み直しの結果を画面左上に数秒表示する | 表示する文。入力を消費せず行動状態を変更しない |
 | `godot/scripts/main.gd` | 描画、入力、ウィンドウ、固定deltaスモーク、ログ | 読込済みデータとモデル |
 | `godot/tests/test_runtime.gd` | GDScriptの実挙動テスト | 読込アダプターとモデル |
@@ -332,11 +332,11 @@ GUIへ接続する時は未完了でresultを待たず、main threadのafter等�
 
 ## 内容の読み直し
 
-`--watch-content` を付けて起動した時だけ、会話・キャラクター設定・配置のファイルの変更を起動中に反映します。付けるのはエンジンと各エディターのプレイテストだけです。挙動の詳細は [エンジン化機能説明書](エンジン化機能説明書.md) の「起動中の内容の読み直し」を参照してください。
+`--watch-content` を付けて起動した時だけ、部屋・イベント定義・会話・キャラクター設定・配置のファイルと画像（PNG）の変更を起動中に反映します。付けるのはエンジンと各エディターのプレイテストだけです。挙動の詳細は [エンジン化機能説明書](エンジン化機能説明書.md) の「起動中の内容の読み直し」を参照してください。
 
-会話コントローラーの `replace_deck` は、会話中なら差し替えを保持し、`cancel()`（会話の終了と中断の共通処理）の最後に適用します。キャラクターと配置は `content_watcher.gd` が保持し、`cancel()` の `became_idle` で反映します。読込と検査は起動時と同じ `content_loader.gd` の関数を使います。
+会話コントローラーの `replace_deck` は、会話中なら差し替えを保持し、`cancel()`（会話の終了と中断の共通処理）の最後に適用します。イベント目録は会話デッキと組で保持し、デッキより先に入れ替えます。部屋・キャラクター・配置は `content_watcher.gd` が保持し、`cancel()` の `became_idle` で反映します。読込と検査は起動時と同じ `content_loader.gd` の関数（部屋は `load_room`）を使います。
 
-検証は `godot/tests/test_content_reload.gd` と `test_content_reload_scene.gd` です。どちらも、書き換えてよい写しを `--content-root` に指定します。起動引数の受け渡しは `tests/test_playtest.py` で確かめます。
+検証は `godot/tests/test_content_reload.gd`、`test_content_reload_scene.gd`、`test_content_reload_rooms.gd` です。いずれも、書き換えてよい写しを `--content-root` に指定します。起動引数の受け渡しは `tests/test_playtest.py` で確かめます。
 
 ## 未移植
 
