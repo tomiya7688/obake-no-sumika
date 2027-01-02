@@ -4,9 +4,10 @@ extends RefCounted
 #  "フィールド": {"id": "配置ID", "name": "表示名", "tag": "会話が指すタグ", "position": "現在位置",
 #    "home_position": "配置時の位置", "width": "表示幅", "visible": "表示中か",
 #    "glowing": "発光中か", "holder": "持っているおばけ。持たれていなければnull",
-#    "eat_elapsed": "食べ始めからの秒数。食べていなければ負の値"}}
+#    "eat_elapsed": "食べ始めからの秒数。食べていなければ負の値", "definition": "読み込んだ定義"}}
 
 var id: String
+var definition: Dictionary # 読み込んだ定義。読み直しで変わっていないかを比べる
 var name: String
 var tag: String
 var position: Vector2
@@ -24,7 +25,10 @@ static func normalize_tag(value: String) -> String:
 	return whitespace.sub(value.strip_edges(), "_", true)
 
 
-func _init(definition: Dictionary) -> void:
+# {"責務": "配置定義から1つの物の初期状態を作る", "処理": "定義を覚え、名前・タグ・位置・幅・表示を設定する",
+#  "引数": {"source": "配置定義"}, "戻り値": []}
+func _init(source: Dictionary) -> void:
+	definition = source
 	id = definition.id
 	name = definition.get("name", id)
 	tag = normalize_tag(definition.get("tag", ""))

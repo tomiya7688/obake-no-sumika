@@ -14,6 +14,7 @@ const BackgroundPalette = preload("res://scripts/background_palette.gd")
 const PolygonGeometry = preload("res://scripts/polygon_geometry.gd")
 var root: String
 var error: String = ""
+var image_error: bool = false # 直前の読込が画像の失敗で止まったか。監視はこの時だけ同じJSONを再試行する
 
 
 func fail(message: String) -> Dictionary:
@@ -71,18 +72,24 @@ func read_json(raw: Variant) -> Dictionary:
 	return data
 
 
+# {"責務": "プロジェクト内のPNGを読む",
+#  "処理": "相対パスを確かめて読み、指定があれば透明な余白を切り落とす。失敗は error に理由を入れ image_error を立てる",
+#  "引数": {"raw": "画像の相対パス", "crop": "余白を切るか"}, "戻り値": ["画像。失敗ならnull"]}
 func read_image(raw: Variant, crop: bool) -> Image:
 	var path := path_for(raw)
 	if path.is_empty():
+		image_error = true
 		return null
 	var image := Image.new()
 	if image.load(path) != OK:
 		error = "Cannot load image: " + str(raw)
+		image_error = true
 		return null
 	if crop:
 		var used := image.get_used_rect()
 		if not used.has_area():
 			error = "Character image has no visible pixels: " + str(raw)
+			image_error = true
 			return null
 		image = image.get_region(used)
 	return image
@@ -124,11 +131,66 @@ func validate_placements(value: Variant, room_width: float = 960.0, room_height:
 	return true
 
 
+# {"責務": "キャラクター定義と画像を読んで検証する",
+#  "処理": "共有の形式で正規化し、kadoka と maru の2件であることを確かめてから画像を読む。起動時と読み直しで同じ検査順とエラー文を使う",
+#  "引数": {"raw": "解析済みのキャラクターJSON", "room_size": "部屋の大きさ"}, "戻り値": ["definition と image の配列。失敗なら空で error に理由"]}
+func load_characters(raw: Variant, room_size: Vector2i) -> Array:
+	image_error = false
+	var character_reader := CharacterSchema.new()
+	var definitions := character_reader.parse(raw, room_size)
+	if not character_reader.error.is_empty():
+		error = character_reader.error
+		return []
+	if definitions.size() != 2:
+		error = "First-stage runtime requires two characters"
+		return []
+	var ids: Array = []
+	for definition in definitions:
+		if definition.id not in ["kadoka", "maru"] or definition.id in ids:
+			error = "Expected distinct kadoka and maru IDs"
+			return []
+		ids.append(definition.id)
+	var ghost_data: Array = []
+	for definition in definitions:
+		var image := read_image(definition.get("image"), true)
+		if image == null:
+			return []
+		ghost_data.append({"definition": definition, "image": image})
+	return ghost_data
+
+
+# {"責務": "配置定義と画像を読んで検証する",
+#  "処理": "配置の契約で検査してから、物ごとの画像を読む。起動時と読み直しで同じ検査順とエラー文を使う",
+#  "引数": {"value": "配置JSONの objects", "room_width": "部屋の幅", "room_height": "部屋の高さ"}, "戻り値": ["definition と image の配列。失敗なら空で error に理由（0件は成功でも空）"]}
+func load_placements(value: Variant, room_width: float, room_height: float) -> Array:
+	image_error = false
+	if not validate_placements(value, room_width, room_height):
+		return []
+	var object_data: Array = []
+	for definition in value:
+		var image := read_image(definition.get("image"), false)
+		if image == null:
+			return []
+		object_data.append({"definition": definition, "image": image})
+	return object_data
+
+
+# {"責務": "読み直しの基準にする内容のハッシュを取る",
+#  "処理": "相対パスを確かめて中身のSHA-256を求める。読込のエラー文は変えない",
+#  "引数": {"raw": "定義にある相対パス"}, "戻り値": ["SHA-256。読めない時は空文字"]}
+func content_sha256(raw: Variant) -> String:
+	var previous := error
+	var path := path_for(raw)
+	error = previous
+	return "" if path.is_empty() else FileAccess.get_file_as_string(path).sha256_text()
+
+
 # {"責務": "プロジェクトの共有JSONとPNGを読んで検証する",
-#  "処理": "定義・部屋・キャラクター・配置・イベント・会話を順に読み、不正なら error を入れて中断する。会話は読み直し用に相対パスと内容のハッシュも返す",
+#  "処理": "定義・部屋・キャラクター・配置・イベント・会話を順に読み、不正なら error を入れて中断する。会話・キャラクター・配置は読み直し用に相対パスと内容のハッシュも返す",
 #  "引数": {"project_root": "engine_project.json のあるフォルダー"}, "戻り値": ["読込結果。失敗なら空"]}
 func load_project(project_root: String) -> Dictionary:
 	error = ""
+	image_error = false
 	root = ""
 	var project_directory := DirAccess.open(project_root)
 	if project_directory == null:
@@ -145,6 +207,9 @@ func load_project(project_root: String) -> Dictionary:
 	if manifest.project_type != "standard":
 		return fail("This first-stage runtime supports standard schema v1 projects only")
 	var content: Dictionary = manifest.content
+	# 読み直しの基準。読込より先に取るので、間に書き換わった分は次の監視で読み直される。
+	var characters_sha256 := content_sha256(content.get("characters"))
+	var placements_sha256 := content_sha256(content.get("placements"))
 	var room := read_json(content.get("room"))
 	var characters := read_json(content.get("characters"))
 	var placements := read_json(content.get("placements"))
@@ -174,34 +239,13 @@ func load_project(project_root: String) -> Dictionary:
 	room.background.polygons = polygon_reader.parse(room.background.polygons)
 	if not polygon_reader.error.is_empty():
 		return fail(polygon_reader.error)
-	var character_reader := CharacterSchema.new()
-	var definitions := character_reader.parse(characters, Vector2i(size.width, size.height))
-	if not character_reader.error.is_empty():
-		return fail(character_reader.error)
-	if definitions.size() != 2:
-		return fail("First-stage runtime requires two characters")
-	var ghost_data: Array = []
-	var ids: Array = []
-	for definition in definitions:
-		if definition.id not in ["kadoka", "maru"] or definition.id in ids:
-			return fail("Expected distinct kadoka and maru IDs")
-		ids.append(definition.id)
-	for definition in definitions:
-		var image := read_image(definition.get("image"), true)
-		if image == null:
-			return {}
-		ghost_data.append({"definition": definition, "image": image})
-	if not validate_placements(placements.get("objects"), float(size.width), float(size.height)):
+	var ghost_data := load_characters(characters, Vector2i(size.width, size.height))
+	if not error.is_empty():
 		return {}
-	var object_data: Array = []
-	for definition in placements.objects:
-		var image := read_image(definition.get("image"), false)
-		if image == null:
-			return {}
-		object_data.append({"definition": definition, "image": image})
-	# 読み直しの基準。読込より先に取るので、間に書き換わった分は次の監視で読み直される。
-	var conversations_path := path_for(content.get("conversations"))
-	var conversations_sha256 := "" if conversations_path.is_empty() else FileAccess.get_file_as_string(conversations_path).sha256_text()
+	var object_data := load_placements(placements.get("objects"), float(size.width), float(size.height))
+	if not error.is_empty():
+		return {}
+	var conversations_sha256 := content_sha256(content.get("conversations"))
 	var raw_deck: Variant = read_json_value(content.get("conversations"))
 	var raw_events := read_json(content.get("events"))
 	if not error.is_empty():
@@ -212,4 +256,4 @@ func load_project(project_root: String) -> Dictionary:
 	var deck := ConversationDeck.parse(raw_deck, catalog.events)
 	if not deck.error.is_empty():
 		return fail(deck.error)
-	return {"room": room, "characters": ghost_data, "objects": object_data, "conversations": deck.cards, "events": catalog.events, "skipped_conversations": deck.skipped, "conversations_path": content.get("conversations"), "conversations_sha256": conversations_sha256}
+	return {"room": room, "characters": ghost_data, "objects": object_data, "conversations": deck.cards, "events": catalog.events, "skipped_conversations": deck.skipped, "conversations_path": content.get("conversations"), "conversations_sha256": conversations_sha256, "characters_path": content.get("characters"), "characters_sha256": characters_sha256, "placements_path": content.get("placements"), "placements_sha256": placements_sha256}
