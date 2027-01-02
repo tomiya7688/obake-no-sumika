@@ -1049,7 +1049,9 @@ class ObjectEditor:
         self.placement_list.selection_set(self.selected_placement)
         self.redraw_preview()
         if saved:
-            self.status_var.set("住処に置きました。ゲームを起動し直すと表示されます。")
+            self.status_var.set(
+                "住処に置きました。プレイテスト中のGodot版には自動で反映します（他は次回起動時）"
+            )
 
     def update_placement(self) -> None:
         if self.selected_placement is None:
