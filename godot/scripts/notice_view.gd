@@ -4,6 +4,8 @@ extends Node2D
 const FONT_SIZE := 14
 const UiFont = preload("res://scripts/ui_font.gd")
 const SECONDS := 4.0
+const MAX_WIDTH := 936.0 # 枠の最大幅。左右に12pxずつ残す
+const BREAK_FLAGS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 var font: Font = UiFont.get_font()
 var style := StyleBoxFlat.new()
 var message: String = ""
@@ -43,8 +45,24 @@ func _process(delta: float) -> void:
 		visible = false
 
 
-# {"責務": "表示を描く", "処理": "背景の枠と文を描く", "引数": [], "戻り値": []}
+# {"責務": "今の文を入れる枠の大きさを返す",
+#  "処理": "1行で画面内に収まる文は文の幅に合わせる。長い文は最大幅で折り返し、行数に合わせた高さにする",
+#  "引数": [], "戻り値": ["枠の大きさ"]}
+func box_size() -> Vector2:
+	var line := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE)
+	if line.x + 12 <= MAX_WIDTH:
+		return Vector2(line.x + 12, font.get_height(FONT_SIZE) + 6)
+	var text := font.get_multiline_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, MAX_WIDTH - 12, FONT_SIZE, -1, BREAK_FLAGS)
+	# 1行目の基準線は font の高さで置くので、行の高さとの差を足して下が欠けないようにする。
+	return Vector2(MAX_WIDTH, text.y + font.get_height(FONT_SIZE) - line.y + 6)
+
+
+# {"責務": "表示を描く", "処理": "背景の枠と文を描く。長い文は折り返して描く", "引数": [], "戻り値": []}
 func _draw() -> void:
-	var size := Vector2(font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x + 12, font.get_height(FONT_SIZE) + 6)
+	var size := box_size()
 	draw_style_box(style, Rect2(Vector2.ZERO, size))
-	draw_string(font, Vector2(6, 3 + font.get_ascent(FONT_SIZE)), message, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color8(235, 236, 229))
+	var origin := Vector2(6, 3 + font.get_ascent(FONT_SIZE))
+	if size.x < MAX_WIDTH:
+		draw_string(font, origin, message, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color8(235, 236, 229))
+	else:
+		draw_multiline_string(font, origin, message, HORIZONTAL_ALIGNMENT_LEFT, MAX_WIDTH - 12, FONT_SIZE, -1, Color8(235, 236, 229), BREAK_FLAGS)

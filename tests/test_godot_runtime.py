@@ -298,6 +298,15 @@ class GodotRuntimeTests(unittest.TestCase):
         self.run_reload_script("test_content_reload_scene.gd", ["--watch-content"])
 
     # {
+    #   "責務": "部屋・イベント定義・画像だけの読み直しを、書き換えてよい写しの上で実Godotに確かめさせる",
+    #   "処理": "--watch-content を付けて起動する",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_room_event_and_image_reload(self) -> None:
+        self.run_reload_script("test_content_reload_rooms.gd", ["--watch-content"])
+
+    # {
     #   "責務": "読み直しのGDScriptテストを1回起動して結果を確かめる",
     #   "処理": "内容の写しを作り、終了コードと失敗数と SCRIPT ERROR の有無を見る",
     #   "引数": {"script": "godot/tests のファイル名", "extra": "追加の起動引数"},

@@ -26,6 +26,8 @@ var object_views: Array[Sprite2D] = []
 var object_sizes: Array = []
 var object_base_scales: Array[Vector2] = []
 var ghost_images: Array[Image] = [] # 表示中の絵。読み直しで変わったかを比べる
+var object_images: Array[Image] = [] # 配置物の表示中の絵。objects と同じ順
+var base_seed: int = 0 # 起動時の乱数の種。粒子の作り直しにも使う
 var event_view := EventView.new()
 var world := Node2D.new()
 var frame_count: int = 0
@@ -89,10 +91,8 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	room = data.room
-	var raw_bounds: Array = room.movement_bounds
-	var bounds := Rect2(raw_bounds[0], raw_bounds[1], raw_bounds[2], raw_bounds[3])
-	var raw_water: Array = room.zones.water_rest
-	var water := Rect2(raw_water[0], raw_water[1], raw_water[2], raw_water[3])
+	var bounds := room_rect(room.movement_bounds)
+	var water := room_rect(room.zones.water_rest)
 	# The mask is background-only: water, objects, ghosts and UI draw above it.
 	vignette = VignetteView.new(room.background.vignette, Vector2i(room.size.width, room.size.height))
 	add_child(vignette)
@@ -109,8 +109,8 @@ func _ready() -> void:
 	pointer_window_position = get_viewport().get_final_transform() * get_viewport().get_mouse_position()
 	for item in data.objects:
 		var model := ObjectModel.new(item.definition)
-		append_object(model, create_object_view(item, model))
-	var base_seed := int(option("seed", str(Time.get_ticks_usec() ^ int(Time.get_unix_time_from_system()))))
+		append_object(model, create_object_view(item, model), item.image)
+	base_seed = int(option("seed", str(Time.get_ticks_usec() ^ int(Time.get_unix_time_from_system()))))
 	motes = MoteField.new(room.motes, base_seed)
 	mote_view = MoteView.new(motes)
 	# Above the floor/water, below z=1 rocks/ghosts and all dialogue/UI.
@@ -151,6 +151,43 @@ func _ready() -> void:
 	queue_redraw()
 
 
+# {"責務": "部屋の定義の [x, y, 幅, 高さ] を矩形にする", "処理": "4要素をそのまま使う", "引数": {"raw": "配列"}, "戻り値": ["矩形"]}
+func room_rect(raw: Array) -> Rect2:
+	return Rect2(raw[0], raw[1], raw[2], raw[3])
+
+
+# {"責務": "2枚の絵が同じかを返す", "処理": "大きさ・形式・画素を比べる", "引数": {"a": "絵", "b": "絵"}, "戻り値": ["同じなら真"]}
+func same_image(a: Image, b: Image) -> bool:
+	return a.get_size() == b.get_size() and a.get_format() == b.get_format() and a.get_data() == b.get_data()
+
+
+# {"責務": "読み直した部屋を画面と2匹と会話へ反映する",
+#  "処理": "移動範囲・水場を2匹へ渡し、会話距離と水浴びの行き先を更新する。粒子は motes が変わった時だけ起動時の種で作り直し、減光マスクは vignette が変わった時だけ同じ描画順で作り直す。背景は描き直す。おばけの乱数は使わない",
+#  "引数": {"next_room": "load_room の結果"}, "戻り値": []}
+func apply_room(next_room: Dictionary) -> void:
+	var previous := room
+	room = next_room
+	var bounds := room_rect(room.movement_bounds)
+	var water := room_rect(room.zones.water_rest)
+	for ghost in ghosts:
+		ghost.set_room(bounds, water)
+	conversations.distance = float(room.conversation_distance)
+	conversations.events.distance = float(room.conversation_distance)
+	conversations.update_bath_points()
+	if room.motes != previous.motes:
+		motes = MoteField.new(room.motes, base_seed)
+		mote_view.field = motes
+	if room.background.vignette != previous.background.vignette:
+		var next_vignette := VignetteView.new(room.background.vignette, Vector2i(room.size.width, room.size.height))
+		add_child(next_vignette)
+		move_child(next_vignette, vignette.get_index())
+		remove_child(vignette)
+		vignette.queue_free()
+		vignette = next_vignette
+	queue_redraw()
+	refresh_views()
+
+
 # {"責務": "キャラクターの絵を定義の高さにそろえる",
 #  "処理": "縦横比を保って display_height へ縮小・拡大する",
 #  "引数": {"item": "definition と image"}, "戻り値": ["表示する絵"]}
@@ -175,9 +212,10 @@ func create_object_view(item: Dictionary, model: ObjectModel) -> Sprite2D:
 
 
 # {"責務": "配置物のモデルと絵を同じ順で一覧に足す",
-#  "処理": "モデル・絵・元の倍率・表示の大きさの4つの並びをそろえて追加する",
-#  "引数": {"model": "配置物モデル", "sprite": "絵"}, "戻り値": []}
-func append_object(model: ObjectModel, sprite: Sprite2D) -> void:
+#  "処理": "モデル・絵・元の倍率・表示の大きさ・読んだ画像の5つの並びをそろえて追加する",
+#  "引数": {"model": "配置物モデル", "sprite": "絵", "image": "絵の元の画像"}, "戻り値": []}
+func append_object(model: ObjectModel, sprite: Sprite2D, image: Image) -> void:
+	object_images.append(image)
 	var base: Vector2 = Vector2.ONE * model.width / sprite.texture.get_width()
 	objects.append(model)
 	object_views.append(sprite)
@@ -186,24 +224,27 @@ func append_object(model: ObjectModel, sprite: Sprite2D) -> void:
 
 
 # {"責務": "読み直した配置を画面と会話へ反映する",
-#  "処理": "IDで対応付け、定義が同じ物はモデルと絵をそのまま使い、変わった物と増えた物は作り直し、消えた物は外す。描画順は起動時と同じ（物がファイルの順、その後におばけ）にする",
+#  "処理": "IDで対応付け、定義が同じ物はモデルと絵をそのまま使い（画像だけ変わった時はモデルを保ってテクスチャ・倍率・大きさを直す）、変わった物と増えた物は作り直し、消えた物は外す。描画順は起動時と同じ（物がファイルの順、その後におばけ）にする",
 #  "引数": {"items": "definition と image の配列"}, "戻り値": []}
 func apply_placements(items: Array) -> void:
 	var previous := {}
 	for index in objects.size():
-		previous[objects[index].id] = [objects[index], object_views[index]]
+		previous[objects[index].id] = [objects[index], object_views[index], object_images[index]]
 	objects.clear()
 	object_views.clear()
+	object_images.clear()
 	object_base_scales.clear()
 	object_sizes.clear()
 	for item in items:
 		var old: Variant = previous.get(item.definition.id)
 		if old != null and old[0].definition == item.definition:
 			previous.erase(item.definition.id)
-			append_object(old[0], old[1])
+			if not same_image(old[2], item.image):
+				old[1].texture = ImageTexture.create_from_image(item.image)
+			append_object(old[0], old[1], item.image)
 		else:
 			var model := ObjectModel.new(item.definition)
-			append_object(model, create_object_view(item, model))
+			append_object(model, create_object_view(item, model), item.image)
 	for old in previous.values():
 		world.remove_child(old[1])
 		old[1].queue_free()
@@ -225,7 +266,7 @@ func apply_characters(items: Array) -> void:
 				continue
 			model.apply_definition(item.definition)
 			var image := character_image(item)
-			if image.get_size() == ghost_images[index].get_size() and image.get_data() == ghost_images[index].get_data():
+			if same_image(image, ghost_images[index]):
 				continue
 			ghost_images[index] = image
 			views[index].texture = ImageTexture.create_from_image(image)
@@ -245,7 +286,7 @@ func start_watching(loader: ContentLoader, data: Dictionary, log_path: String) -
 		return
 	notice = NoticeView.new()
 	add_child(notice)
-	content_watcher = ContentWatcher.new(loader, data, conversations, apply_characters, apply_placements)
+	content_watcher = ContentWatcher.new(loader, data, conversations, apply_characters, apply_placements, apply_room)
 	content_watcher.announced.connect(notice.show_message)
 
 

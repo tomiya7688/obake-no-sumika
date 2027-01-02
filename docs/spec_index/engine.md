@@ -29,6 +29,20 @@
   - OSError などの書き込み・置き換えの失敗は、そのまま送出する。
   - PermissionError は再試行の時間内に成功しなければ送出し、元のファイルは残る
 
+### `engine.atomic_write.replace_with_retry`
+
+- 種類: function
+- シグネチャ: `def replace_with_retry(source: Path, target: Path) -> None`
+- 場所: `engine/atomic_write.py:71`
+- 責務: replace_with_retry: 保存先が一時的に開かれていても置き換えられるようにする
+- 処理:
+  - 1: os.replace を試し、PermissionError なら短く待って再試行する
+  - 2: 期限を過ぎたら最後の PermissionError を送出する。他の例外は再試行しない
+- 引数:
+  - source: 差し替えに使う一時ファイル
+  - target: 保存先のファイル
+- 戻り値: []
+
 ## `engine/character_definition.py`
 
 ### `engine.character_definition.CharacterDefinition`
@@ -975,7 +989,7 @@
 
 - 種類: class
 - シグネチャ: `class PixelObjectRepository`
-- 場所: `engine/pixel_object_repository.py:44`
+- 場所: `engine/pixel_object_repository.py:46`
 - 責務: PixelObjectRepository: 透過PNGの書き出しと、編集用のピクセル元データの保存・読込を担当する
 - フィールド:
   - project_root: プロジェクトのルート
@@ -987,7 +1001,7 @@
 
 - 種類: method
 - シグネチャ: `def paths_for(self, name: str) -> tuple[Path, Path]`
-- 場所: `engine/pixel_object_repository.py:75`
+- 場所: `engine/pixel_object_repository.py:77`
 - 責務: paths_for: オブジェクト名から PNG と元データ（.source.json）のパスを決める
 - 処理:
   - 1: safe_object_stem で語幹を作る
@@ -1001,12 +1015,12 @@
 
 - 種類: method
 - シグネチャ: `def save(self, name: str, canvas_size: int, pixels: list[list[str | None]]) -> tuple[Path, Path]`
-- 場所: `engine/pixel_object_repository.py:100`
+- 場所: `engine/pixel_object_repository.py:102`
 - 責務: save: ピクセルの絵を透過PNGと元データとして保存する
 - 処理:
   - 1: image_from_pixels で検証して画像にし、書き出しの大きさへ最近傍で拡大縮小する
   - 2: 一時ファイルに PNG と元データを書く
-  - 3: 両方を置き換えて保存先にする
+  - 3: 両方を置き換えて保存先にする（起動中の内容の読み直しが開いている瞬間は replace_with_retry で再試行する）
 - 引数:
   - name: オブジェクトの名前
   - canvas_size: キャンバスの大きさ
@@ -1018,7 +1032,7 @@
 
 - 種類: method
 - シグネチャ: `def load(self, source_path: Path) -> tuple[int, list[list[str | None]]]`
-- 場所: `engine/pixel_object_repository.py:143`
+- 場所: `engine/pixel_object_repository.py:145`
 - 責務: load: 元データ（.source.json）を読み、検証して返す
 - 処理:
   - 1: プロジェクト内のパスか、JSONがオブジェクトかを確かめる
@@ -1032,7 +1046,7 @@
 
 - 種類: method
 - シグネチャ: `def image_from_pixels(self, canvas_size: object, pixels: object) -> Image.Image`
-- 場所: `engine/pixel_object_repository.py:171`
+- 場所: `engine/pixel_object_repository.py:173`
 - 責務: image_from_pixels: ピクセルの色の並びを RGBA 画像にする（検証を含む）
 - 処理:
   - 1: キャンバスの大きさと行・列の数を確かめる
@@ -1048,7 +1062,7 @@
 
 - 種類: method
 - シグネチャ: `def library_images(self, extra_images: list[Path]) -> list[Path]`
-- 場所: `engine/pixel_object_repository.py:218`
+- 場所: `engine/pixel_object_repository.py:220`
 - 責務: library_images: ライブラリに出すPNGの一覧を、保存先と追加分から集める
 - 処理:
   - 1: 保存先の .png を集める
@@ -1063,7 +1077,7 @@
 
 - 種類: method
 - シグネチャ: `def source_for_image(self, image_path: Path) -> Path`
-- 場所: `engine/pixel_object_repository.py:243`
+- 場所: `engine/pixel_object_repository.py:245`
 - 責務: source_for_image: PNG の隣にある元データ（.source.json）のパスを返す
 - 処理:
   - 1: プロジェクト内のパスか確かめる
@@ -1077,7 +1091,7 @@
 
 - 種類: function
 - シグネチャ: `def safe_object_stem(name: str) -> str`
-- 場所: `engine/pixel_object_repository.py:27`
+- 場所: `engine/pixel_object_repository.py:29`
 - 責務: safe_object_stem: オブジェクト名から、読みやすく安全なファイル名の語幹を作る
 - 処理:
   - 1: 英数字・かな・漢字・_ と - 以外の並びを _ に置き換える

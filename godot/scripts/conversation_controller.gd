@@ -16,6 +16,7 @@ var ghosts: Array
 var deck: Array
 var all_cards: Array = [] # 絞り込む前の会話カード。配置が変わったらここから選び直す
 var pending_cards: Variant = null # 会話中に届いた、終了後に差し替える会話カード
+var pending_catalog: Variant = null # pending_cards と組で保留するイベント目録
 var distance: float
 var phase: String = "idle"
 var seeker: Variant = null
@@ -115,19 +116,24 @@ func _load_cards(cards: Array) -> void:
 
 # {"責務": "会話デッキの差し替えを受け付ける",
 #  "処理": "会話中でなければすぐ差し替える。会話中は保持し、その会話が終わった時に差し替える（後から届いた分で上書きする）",
-#  "引数": {"cards": "新しい会話カード"}, "戻り値": []}
-func replace_deck(cards: Array) -> void:
+#  "引数": {"cards": "新しい会話カード", "event_catalog": "cards を作った時のイベント目録。省くと今の目録のまま"}, "戻り値": []}
+func replace_deck(cards: Array, event_catalog: Variant = null) -> void:
 	pending_cards = cards
+	if event_catalog != null:
+		pending_catalog = event_catalog
 	if phase == "idle":
 		_apply_pending_deck()
 
 
 # {"責務": "保持した会話カードへ差し替える",
-#  "処理": "デッキと conversation_available を更新する。会話が0件なら talk_request も下ろす。位置・行動・完了数などの状態は変えない",
+#  "処理": "目録を先に入れ替えてから、デッキと conversation_available を更新する。会話が0件なら talk_request も下ろす。位置・行動・完了数などの状態は変えない",
 #  "引数": [], "戻り値": []}
 func _apply_pending_deck() -> void:
 	if pending_cards == null:
 		return
+	if pending_catalog != null:
+		catalog = pending_catalog
+		pending_catalog = null
 	_load_cards(pending_cards)
 	pending_cards = null
 	_update_availability()
