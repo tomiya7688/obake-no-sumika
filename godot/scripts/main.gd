@@ -25,6 +25,7 @@ var objects: Array = []
 var object_views: Array[Sprite2D] = []
 var object_sizes: Array = []
 var object_base_scales: Array[Vector2] = []
+var ghost_images: Array[Image] = [] # 表示中の絵。読み直しで変わったかを比べる
 var event_view := EventView.new()
 var world := Node2D.new()
 var frame_count: int = 0
@@ -77,6 +78,9 @@ func default_content_root() -> String:
 	return ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir()
 
 
+# {"責務": "内容を読み込んで画面とモデルを組み立てる",
+#  "処理": "部屋・配置物・おばけ・会話を順に作り、指定があれば読み直しの監視を始める。読込に失敗したら終了する",
+#  "引数": [], "戻り値": []}
 func _ready() -> void:
 	var loader := ContentLoader.new()
 	var data := loader.load_project(option("content-root", default_content_root()))
@@ -105,16 +109,7 @@ func _ready() -> void:
 	pointer_window_position = get_viewport().get_final_transform() * get_viewport().get_mouse_position()
 	for item in data.objects:
 		var model := ObjectModel.new(item.definition)
-		var sprite := Sprite2D.new()
-		sprite.texture = ImageTexture.create_from_image(item.image)
-		sprite.scale = Vector2.ONE * float(item.definition.width) / item.image.get_width()
-		# The spring is a floor surface, not a wall that occludes bathing faces.
-		sprite.z_index = 0 if model.tag == "water" else 1
-		world.add_child(sprite)
-		objects.append(model)
-		object_views.append(sprite)
-		object_base_scales.append(sprite.scale)
-		object_sizes.append(sprite.texture.get_size() * sprite.scale)
+		append_object(model, create_object_view(item, model))
 	var base_seed := int(option("seed", str(Time.get_ticks_usec() ^ int(Time.get_unix_time_from_system()))))
 	motes = MoteField.new(room.motes, base_seed)
 	mote_view = MoteView.new(motes)
@@ -124,9 +119,8 @@ func _ready() -> void:
 	light_layer.draw.connect(draw_light)
 	add_child(light_layer)
 	for item in data.characters:
-		var image: Image = item.image
-		var height := int(item.definition.display_height)
-		image.resize(maxi(1, roundi(float(image.get_width()) * height / image.get_height())), height, Image.INTERPOLATE_LANCZOS)
+		var image := character_image(item)
+		ghost_images.append(image)
 		var size := Vector2(image.get_width(), image.get_height())
 		var model := GhostModel.new(item.definition, size, bounds, water, base_seed)
 		var sprite := Sprite2D.new()
@@ -157,7 +151,93 @@ func _ready() -> void:
 	queue_redraw()
 
 
-# {"責務": "会話ファイルの監視と、画面の小さな表示を始める",
+# {"責務": "キャラクターの絵を定義の高さにそろえる",
+#  "処理": "縦横比を保って display_height へ縮小・拡大する",
+#  "引数": {"item": "definition と image"}, "戻り値": ["表示する絵"]}
+func character_image(item: Dictionary) -> Image:
+	var image: Image = item.image
+	var height := int(item.definition.display_height)
+	image.resize(maxi(1, roundi(float(image.get_width()) * height / image.get_height())), height, Image.INTERPOLATE_LANCZOS)
+	return image
+
+
+# {"責務": "配置物1つの絵を world に追加する",
+#  "処理": "定義の幅に拡大縮小し、水場は床の面、他は手前の層に置く",
+#  "引数": {"item": "definition と image", "model": "配置物モデル"}, "戻り値": ["追加した絵"]}
+func create_object_view(item: Dictionary, model: ObjectModel) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.texture = ImageTexture.create_from_image(item.image)
+	sprite.scale = Vector2.ONE * float(item.definition.width) / item.image.get_width()
+	# The spring is a floor surface, not a wall that occludes bathing faces.
+	sprite.z_index = 0 if model.tag == "water" else 1
+	world.add_child(sprite)
+	return sprite
+
+
+# {"責務": "配置物のモデルと絵を同じ順で一覧に足す",
+#  "処理": "モデル・絵・元の倍率・表示の大きさの4つの並びをそろえて追加する",
+#  "引数": {"model": "配置物モデル", "sprite": "絵"}, "戻り値": []}
+func append_object(model: ObjectModel, sprite: Sprite2D) -> void:
+	var base: Vector2 = Vector2.ONE * model.width / sprite.texture.get_width()
+	objects.append(model)
+	object_views.append(sprite)
+	object_base_scales.append(base)
+	object_sizes.append(sprite.texture.get_size() * base)
+
+
+# {"責務": "読み直した配置を画面と会話へ反映する",
+#  "処理": "IDで対応付け、定義が同じ物はモデルと絵をそのまま使い、変わった物と増えた物は作り直し、消えた物は外す。描画順は起動時と同じ（物がファイルの順、その後におばけ）にする",
+#  "引数": {"items": "definition と image の配列"}, "戻り値": []}
+func apply_placements(items: Array) -> void:
+	var previous := {}
+	for index in objects.size():
+		previous[objects[index].id] = [objects[index], object_views[index]]
+	objects.clear()
+	object_views.clear()
+	object_base_scales.clear()
+	object_sizes.clear()
+	for item in items:
+		var old: Variant = previous.get(item.definition.id)
+		if old != null and old[0].definition == item.definition:
+			previous.erase(item.definition.id)
+			append_object(old[0], old[1])
+		else:
+			var model := ObjectModel.new(item.definition)
+			append_object(model, create_object_view(item, model))
+	for old in previous.values():
+		world.remove_child(old[1])
+		old[1].queue_free()
+	for index in object_views.size():
+		world.move_child(object_views[index], index)
+	conversations.update_placements(objects)
+	refresh_views()
+
+
+# {"責務": "読み直したキャラクター定義を2匹へ反映する",
+#  "処理": "IDで対応付けて値を反映する。高さか画像で絵が変わった時は、テクスチャ・大きさ・移動範囲・影と水浴びの行き先を作り直す",
+#  "引数": {"items": "definition と image の配列"}, "戻り値": []}
+func apply_characters(items: Array) -> void:
+	var resized := false
+	for item in items:
+		for index in ghosts.size():
+			var model = ghosts[index]
+			if model.id != item.definition.id:
+				continue
+			model.apply_definition(item.definition)
+			var image := character_image(item)
+			if image.get_size() == ghost_images[index].get_size() and image.get_data() == ghost_images[index].get_data():
+				continue
+			ghost_images[index] = image
+			views[index].texture = ImageTexture.create_from_image(image)
+			model.resize(Vector2(image.get_size()))
+			shadows[index].resize(Vector2(image.get_size()))
+			resized = true
+	if resized:
+		conversations.update_bath_points()
+	refresh_views()
+
+
+# {"責務": "内容ファイルの監視と、画面の小さな表示を始める",
 #  "処理": "起動引数に --watch-content があり、フレーム数指定・評価ログのない実行だけで監視する。それ以外では何も作らない",
 #  "引数": {"loader": "起動時の読込に使ったローダー", "data": "load_project の結果", "log_path": "評価ログの出力先"}, "戻り値": []}
 func start_watching(loader: ContentLoader, data: Dictionary, log_path: String) -> void:
@@ -165,8 +245,8 @@ func start_watching(loader: ContentLoader, data: Dictionary, log_path: String) -
 		return
 	notice = NoticeView.new()
 	add_child(notice)
-	content_watcher = ContentWatcher.new(loader, data.conversations_path, data.conversations_sha256, data.events, conversations)
-	conversations.deck_replaced.connect(notice.show_reloaded)
+	content_watcher = ContentWatcher.new(loader, data, conversations, apply_characters, apply_placements)
+	content_watcher.announced.connect(notice.show_message)
 
 
 # {"責務": "モデルの状態を画面へ反映する",
@@ -275,15 +355,13 @@ func pointer_present(point: Vector2) -> bool:
 
 
 # {"責務": "1フレーム分の進行",
-#  "処理": "監視中なら会話ファイルの変化を確かめ、粒子・おばけ・会話を進めて画面へ反映し、評価ログと自動終了を処理する",
+#  "処理": "監視中なら内容ファイルの変化を確かめ、粒子・おばけ・会話を進めて画面へ反映し、評価ログと自動終了を処理する",
 #  "引数": {"delta": "経過秒数"}, "戻り値": []}
 func _process(delta: float) -> void:
 	if ghosts.is_empty():
 		return
 	if content_watcher != null:
-		var warning := content_watcher.step()
-		if not warning.is_empty():
-			notice.show_message(warning)
+		content_watcher.step()
 	var fixed_delta := 1.0 / 60.0 if test_frames > 0 else minf(delta, 0.05)
 	motes.step(fixed_delta)
 	var light_point := pointer_world_position()
