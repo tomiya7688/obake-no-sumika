@@ -36,16 +36,36 @@ class PortableConversationContractTests(unittest.TestCase):
                     )
                     # 寛容読込: ゲーム実行時と同じ正規化結果
                     self.assertEqual(repository.load_editable(), case["loaded"])
-                    # 厳密検証: エディター保存時（配列は保存可否、配列以外は診断）
-                    if isinstance(case["input"], list):
-                        try:
+                    # 最上位が配列でない入力は、保存APIの引数にせず読込診断で検証する。
+                    if not isinstance(case["input"], list):
+                        self.assertEqual(not repository.load_problems(), case["strict_ok"])
+                        continue
+
+                    # 既存デッキと異なるデータを保存し、受理時に実際に置換されたことを確認する。
+                    data_path.write_text(
+                        '[{"weight":1,"steps":[{"type":"say","speaker":"maru","text":"before"}]}]',
+                        encoding="utf-8",
+                    )
+                    before = data_path.read_bytes()
+                    if not case["strict_ok"]:
+                        with self.assertRaises(ValueError):
                             repository.save_editable(case["input"])
-                            strict_ok = True
-                        except ValueError:
-                            strict_ok = False
-                    else:
-                        strict_ok = not repository.load_problems()
-                    self.assertEqual(strict_ok, case["strict_ok"])
+                        self.assertEqual(data_path.read_bytes(), before)
+                        self.assertEqual(list(data_path.parent.iterdir()), [data_path])
+                        continue
+
+                    repository.save_editable(case["input"])
+                    saved = json.loads(data_path.read_text(encoding="utf-8"))
+                    self.assertEqual(saved, case["loaded"])
+                    # Pythonの数値比較では2と2.0が等しいため、保存時の整数表記も別途確認する。
+                    for item, expected in zip(saved, case["loaded"]):
+                        self.assertIs(type(item["weight"]), type(expected["weight"]))
+                    self.assertEqual(repository.load_editable(), case["loaded"])
+                    self.assertEqual(repository.load_problems(), [])
+                    repository.save_editable(repository.load_editable())
+                    self.assertEqual(
+                        json.loads(data_path.read_text(encoding="utf-8")), case["loaded"]
+                    )
 
 
 @unittest.skipUnless(GODOT, "Godot runtime unavailable; set GODOT_BIN")
