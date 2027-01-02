@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .godot_runner import GodotNotFoundError, describe_missing_godot
 from .manifest_loader import load_project_manifest
 from .process_launcher import LaunchedProcess, ProcessLauncher, mark_intentional_stop
 from .project_diagnostics import ERROR, Diagnostic, diagnose_project, summarize
@@ -464,6 +465,11 @@ class PlaytestService:
                 launcher.launch_godot(**self.godot_options, watch_content=watch)
                 if selected == GODOT
                 else launcher.launch_game()
+            )
+        except GodotNotFoundError as error:
+            # 画面には英語の例外文を出さず、直し方を示す日本語の文にする（CLI は engine_app.py が別に表示する）
+            return PlaytestResult(
+                "failed", f"起動できませんでした: {describe_missing_godot(error)}", diagnostics
             )
         except (OSError, ValueError) as error:
             return PlaytestResult("failed", f"起動できませんでした: {error}", diagnostics)

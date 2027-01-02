@@ -9,7 +9,7 @@ from tkinter import messagebox, ttk
 
 from . import playtest_ui, ui_theme
 from .diagnostics_dialog import show_diagnostics, summary_text
-from .godot_runner import GodotInvocation
+from .godot_runner import GodotInvocation, GodotNotFoundError, describe_missing_godot
 from .launch_monitor import LaunchMonitor, LaunchOrigin
 from .manifest_loader import load_project_manifest
 from .playtest import GODOT, PYTHON, PlaytestResult
@@ -26,6 +26,24 @@ PLAYTEST_POLL_MS = 1000
 STOP_CHECK_MS = 100
 # 実行方式の選択部品に出す名前
 RUNTIME_LABELS = {GODOT: "Godot版", PYTHON: "Python版"}
+
+
+# {
+#   "責務": "作業画面に出す起動失敗の理由の文を作る。Godot が無い時だけ日本語の案内にする",
+#   "処理": [
+#     "1: GodotNotFoundError なら describe_missing_godot の文を使う",
+#     "2: それ以外は例外の文（str）をそのまま使う"
+#   ],
+#   "引数": {"exc": "起動準備・起動で投げられた例外"},
+#   "戻り値": "画面に出す文"
+# }
+def _godot_error_text(exc: BaseException) -> str:
+    """Use the Japanese guidance for a missing Godot; other errors keep their text."""
+    if isinstance(exc, GodotNotFoundError):
+        return describe_missing_godot(exc)
+    return str(exc)
+
+
 # 起動（検証・再起動・起動）の完了を確かめる間隔（ミリ秒）
 START_CHECK_MS = 100
 # パスと状態表示を折り返す幅（ピクセル）。長いパスで画面が横に広がらないようにする
@@ -530,7 +548,9 @@ class ProjectWorkspace:
         try:
             future = self._require_launcher().prepare_godot_async()
         except (OSError, ValueError) as exc:
-            messagebox.showerror("起動できません", f"Godot版を起動できませんでした。\n{exc}")
+            messagebox.showerror(
+                "起動できません", f"Godot版を起動できませんでした。\n{_godot_error_text(exc)}"
+            )
             self.status.set("Godot版の起動に失敗しました")
             return
         self._godot_future = future
@@ -582,7 +602,9 @@ class ProjectWorkspace:
             launched = self._require_launcher().launch_prepared_godot(invocation)
         except (OSError, ValueError) as exc:
             messagebox.showerror(
-                "起動できません", f"{label}を起動できませんでした。\n{exc}", parent=self.root
+                "起動できません",
+                f"{label}を起動できませんでした。\n{_godot_error_text(exc)}",
+                parent=self.root,
             )
             self.status.set(f"{label}の起動に失敗しました")
             return

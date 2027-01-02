@@ -48,7 +48,7 @@ def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
             handle.write(text)
         if path.exists():
             os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
-        _replace_with_retry(temporary, path)
+        replace_with_retry(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
@@ -56,7 +56,7 @@ def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
 
 # {
 #   責務: [
-#     _replace_with_retry: 保存先が一時的に開かれていても置き換えられるようにする
+#     replace_with_retry: 保存先が一時的に開かれていても置き換えられるようにする
 #   ]
 #   処理: [
 #     1: os.replace を試し、PermissionError なら短く待って再試行する
@@ -68,7 +68,7 @@ def write_text_atomic(path: Path, text: str, encoding: str = "utf-8") -> None:
 #   ]
 #   戻り値: []
 # }
-def _replace_with_retry(source: Path, target: Path) -> None:
+def replace_with_retry(source: Path, target: Path) -> None:
     deadline = time.monotonic() + REPLACE_RETRY_SECONDS
     while True:
         try:

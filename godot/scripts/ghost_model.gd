@@ -160,6 +160,15 @@ func resize(size: Vector2) -> void:
 	startle_goal = clamp_position(startle_goal)
 
 
+# {"責務": "読み直した部屋の移動範囲と水場を反映する",
+#  "処理": "範囲と水場を差し替え、resize と同じ収め方をする（宙返り中の位置は触らず、目的地と驚かしの目標は収める）。乱数は使わない",
+#  "引数": {"movement": "部屋の移動範囲", "water_zone": "水場の範囲"}, "戻り値": []}
+func set_room(movement: Rect2, water_zone: Rect2) -> void:
+	movement_area = movement
+	water = water_zone
+	resize(half_size * 2)
+
+
 # {"責務": "起動中に読み直したキャラクター定義を反映する",
 #  "処理": "位置・向き・行動・乱数は変えない。浮く速さは乱数を引き直さず personality の比で変え、上下の位置が飛ばないよう位相を合わせる。start_position は使わない",
 #  "引数": {"definition": "キャラクター定義"}, "戻り値": []}

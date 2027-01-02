@@ -123,6 +123,26 @@ class GodotNotFoundError(FileNotFoundError):
         self.path = path
 
 
+# {
+#   "責務": "見つからなかった Godot を、作業画面・エディターに出す日本語の文にする（英語の例外文を画面に出さない）",
+#   "処理": [
+#     "1: kind で分ける。auto は「Godot の場所」の「変更」での指定を、env は GODOT_BIN が指すファイルが無いことを、settings は利用者設定のパスと「自動検出に戻す」を示す",
+#     "2: それ以外の種類は例外の文（str(exc)）をそのまま返す"
+#   ],
+#   "引数": {"exc": "choose_godot などが投げた GodotNotFoundError"},
+#   "戻り値": "画面に出す日本語の文"
+# }
+def describe_missing_godot(exc: GodotNotFoundError) -> str:
+    """Explain a missing Godot by its kind, never by matching the message text."""
+    if exc.kind == "auto":
+        return "Godot 4 が見つかりません。エンジンのホームにある「Godot の場所」の「変更」で、実行ファイルを選んでください"
+    if exc.kind == "env":
+        return f"環境変数 GODOT_BIN が指すファイルがありません: {exc.path}"
+    if exc.kind == "settings":
+        return f"利用者設定の Godot が見つかりません: {exc.path}。エンジンのホームにある「自動検出に戻す」で直せます"
+    return str(exc)
+
+
 def choose_godot(
     executable: Path | None = None, *, use_user_settings: bool = True
 ) -> tuple[str, Path]:
