@@ -2,8 +2,10 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,8 +14,30 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_DIR))
 
 from engine import godot_runner, user_settings
+from engine.file_lock import exclusive_lock
 from engine.user_settings import MAX_RECENT_PROJECTS, SettingsStore, UserSettings
 from tests.user_settings_support import SETTINGS_ENV
+
+# 別プロセスから update を1回呼ぶ子プロセスの中身（引数: プロジェクトのパス）
+UPDATE_CHILD = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from engine.user_settings import SettingsStore, UserSettings
+project = Path(sys.argv[2])
+SettingsStore().update(lambda s: s.remember_project(project), UserSettings())
+"""
+
+# ロックを取ったまま待つ子プロセスの中身（引数: プロジェクトフォルダーの設定ファイル）
+HOLD_CHILD = """
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from engine.file_lock import exclusive_lock
+with exclusive_lock(Path(sys.argv[2])):
+    print("locked", flush=True)
+    time.sleep(60)
+"""
 
 
 # {
@@ -243,6 +267,190 @@ class GodotChoiceTests(SettingsTestCase):
             os.environ.pop("GODOT_BIN", None)
             path = godot_runner.resolve_godot(use_user_settings=False)
         self.assertEqual(path, Path(str(self.other)).resolve())
+
+
+# {
+#   "責務": "複数のエンジンが同じ設定を更新した時に、互いの変更を消さず、ロックで待ち・解放することを確かめる",
+#   "フィールド": []
+# }
+class SharedUpdateTests(SettingsTestCase):
+    """古い値を持つ Store が更新しても、他方の変更が残ることを一時フォルダーで確かめる。"""
+
+    def test_both_recent_lists_survive_stale_stores(self):
+        first = self.folder / "a" / "engine_project.json"
+        second = self.folder / "b" / "engine_project.json"
+        stale = UserSettings()
+        SettingsStore(self.path).update(lambda s: s.remember_project(first), stale)
+        SettingsStore(self.path).update(lambda s: s.remember_project(second), stale)
+        loaded, problem = self.store.load()
+        self.assertIsNone(problem)
+        self.assertEqual(loaded.recent_projects, (str(second), str(first)))
+
+    def test_a_godot_change_and_a_project_change_are_both_kept(self):
+        project = self.folder / "game" / "engine_project.json"
+        godot = self.folder / "godot.exe"
+        stale = UserSettings()
+        SettingsStore(self.path).update(lambda s: s.with_godot_path(str(godot)), stale)
+        SettingsStore(self.path).update(lambda s: s.remember_project(project), stale)
+        loaded = self.store.load()[0]
+        self.assertEqual(loaded.godot_path, str(godot))
+        self.assertEqual(loaded.recent_projects, (str(project),))
+
+    def test_an_item_removed_by_one_store_does_not_come_back_from_a_stale_store(self):
+        first = self.folder / "a" / "engine_project.json"
+        second = self.folder / "b" / "engine_project.json"
+        third = self.folder / "c" / "engine_project.json"
+        self.store.save(UserSettings(recent_projects=(str(first), str(second))))
+        stale = self.store.load()[0]
+        SettingsStore(self.path).update(lambda s: s.forget_project(str(first)), stale)
+        SettingsStore(self.path).update(lambda s: s.remember_project(third), stale)
+        self.assertEqual(self.store.load()[0].recent_projects, (str(third), str(second)))
+
+    def test_the_later_godot_choice_wins(self):
+        first = self.folder / "first.exe"
+        second = self.folder / "second.exe"
+        stale = UserSettings()
+        SettingsStore(self.path).update(lambda s: s.with_godot_path(str(first)), stale)
+        SettingsStore(self.path).update(lambda s: s.with_godot_path(str(second)), stale)
+        self.assertEqual(self.store.load()[0].godot_path, str(second))
+
+    def test_a_missing_file_uses_the_current_settings_as_the_base(self):
+        current = UserSettings(recent_projects=("kept",))
+        settings, moved = self.store.update(lambda s: s.with_godot_path("g.exe"), current)
+        self.assertIsNone(moved)
+        self.assertEqual(settings, UserSettings(("kept",), "g.exe"))
+        self.assertEqual(self.store.load()[0], settings)
+
+    def test_a_broken_file_is_moved_aside_and_the_current_settings_are_the_base(self):
+        self.path.write_text("{", encoding="utf-8")
+        current = UserSettings(recent_projects=("kept",))
+        settings, moved = self.store.update(lambda s: s.with_godot_path("g.exe"), current)
+        self.assertEqual(moved, self.path.with_name("settings.json.broken"))
+        self.assertEqual(settings, UserSettings(("kept",), "g.exe"))
+
+    def test_a_file_that_is_not_utf8_is_moved_aside_by_an_update(self):
+        self.path.write_bytes(b"\x83\x41{")
+        settings, moved = self.store.update(
+            lambda s: s.remember_project(self.folder / "x.json"), UserSettings()
+        )
+        self.assertEqual(moved, self.path.with_name("settings.json.broken"))
+        self.assertEqual(self.store.load()[0], settings)
+
+    def test_a_file_that_cannot_be_read_is_not_overwritten(self):
+        self.store.save(UserSettings(recent_projects=("keep",)))
+        before = self.path.read_bytes()
+        calls = []
+        original = Path.read_text
+
+        def deny(target, *args, **kwargs):
+            if target == self.path:
+                raise PermissionError("denied")
+            return original(target, *args, **kwargs)
+
+        def change(settings):
+            calls.append(settings)
+            return settings.forget_project("keep")
+
+        with patch.object(Path, "read_text", deny):
+            with self.assertRaises(OSError):
+                self.store.update(change, UserSettings())
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(calls, [])
+
+    def test_the_latest_reader_gives_none_for_missing_or_broken_files(self):
+        self.assertIsNone(self.store.latest())
+        self.path.write_text("{", encoding="utf-8")
+        self.assertIsNone(self.store.latest())
+        self.path.write_bytes(b"\x83\x41{")
+        self.assertIsNone(self.store.latest())
+        self.assertEqual(self.path.read_bytes(), b"\x83\x41{")
+
+    def test_the_latest_reader_returns_the_saved_values(self):
+        self.store.save(UserSettings(recent_projects=("x",)))
+        self.assertEqual(self.store.latest(), UserSettings(recent_projects=("x",)))
+
+    def test_four_processes_each_add_a_project_and_all_survive(self):
+        projects = [self.folder / str(index) / "engine_project.json" for index in range(4)]
+        env = {**os.environ, SETTINGS_ENV: str(self.path)}
+        children = [
+            subprocess.Popen(
+                [sys.executable, "-c", UPDATE_CHILD, str(PROJECT_DIR), str(project)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            for project in projects
+        ]
+        for child in children:
+            _, err = child.communicate(timeout=60)
+            self.assertEqual(child.returncode, 0, err.decode(errors="replace"))
+        loaded, problem = self.store.load()
+        self.assertIsNone(problem)
+        self.assertEqual(
+            sorted(loaded.recent_projects), sorted(str(project) for project in projects)
+        )
+
+
+# {
+#   "責務": "プロセス間の排他ロックが、待ち・時間切れ・解放・プロセスの強制終了で正しく働くことを確かめる",
+#   "フィールド": []
+# }
+class FileLockTests(SettingsTestCase):
+    """ロックは settings.json の隣の .lock で行い、ロックファイルは消さないことを確かめる。"""
+
+    def test_the_lock_file_is_next_to_the_settings_and_is_kept(self):
+        self.store.save(UserSettings())
+        self.assertTrue(self.path.with_name("settings.json.lock").exists())
+
+    def test_a_held_lock_makes_a_second_attempt_fail_in_time(self):
+        with exclusive_lock(self.path, timeout=0.2):
+            start = time.monotonic()
+            with self.assertRaises(OSError) as raised:
+                with exclusive_lock(self.path, timeout=0.2):
+                    pass
+            elapsed = time.monotonic() - start
+        self.assertIn("ほかのエンジンが設定を保存中です", str(raised.exception))
+        self.assertLess(elapsed, 2.0)
+
+    def test_an_update_during_a_held_lock_fails_and_leaves_the_file_alone(self):
+        self.store.save(UserSettings(recent_projects=("x",)))
+        before = self.path.read_bytes()
+        with exclusive_lock(self.path, timeout=5.0):
+            with self.assertRaises(OSError):
+                self.store.update(lambda s: s.forget_project("x"), UserSettings())
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_the_lock_can_be_taken_again_after_release(self):
+        with exclusive_lock(self.path):
+            pass
+        with exclusive_lock(self.path, timeout=0.2):
+            pass
+
+    def test_a_killed_lock_holder_releases_the_lock(self):
+        env = {**os.environ, SETTINGS_ENV: str(self.path)}
+        holder = subprocess.Popen(
+            [sys.executable, "-c", HOLD_CHILD, str(PROJECT_DIR), str(self.path)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        stdout, stderr = holder.stdout, holder.stderr
+        assert stdout is not None and stderr is not None
+        try:
+            self.assertEqual(stdout.readline().decode().strip(), "locked")
+            with self.assertRaises(OSError):
+                with exclusive_lock(self.path, timeout=0.2):
+                    pass
+            holder.kill()
+            holder.wait(timeout=30)
+            with exclusive_lock(self.path, timeout=2.0):
+                pass
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait(timeout=30)
+            stdout.close()
+            stderr.close()
 
 
 if __name__ == "__main__":

@@ -362,6 +362,28 @@
   - available_tags: 配置物のタグの一覧
 - 戻り値: []
 
+## `engine/file_lock.py`
+
+### `engine.file_lock.exclusive_lock`
+
+- 種類: function
+- シグネチャ: `def exclusive_lock(path: Path, timeout: float=2.0) -> Iterator[None]`
+- 場所: `engine/file_lock.py:92`
+- 責務: 設定ファイルを書く間、ほかのエンジンが同時に書かないように排他ロックを取る
+- 処理:
+  - 1: settings.json の隣の settings.json.lock を開く（無ければ作る）
+  - 2: ロックを取る。取れなければ 20ms 間隔で再試行し、timeout を過ぎたら日本語の理由の OSError にする
+  - 3: 呼び出し側の処理を実行する。終了時（例外でも）にロックを解放して閉じる
+  - 4: ロックファイルは消さない。消すと、古いファイルをロックしているプロセスと新しいファイルをロックするプロセスが同時に入れてしまうため
+- 引数:
+  - path: 保護する設定ファイルのパス（ロックはその隣の .lock に掛ける）
+  - timeout: ロックを待つ秒数（既定 2.0 秒）
+- 戻り値: with の中で何も返さない（コンテキストマネージャー）
+- 副作用: ロックファイルを作る。ロックを持つ間、ほかのプロセスの保存を待たせる
+- エラー:
+  - OSError: 時間内にロックが取れない時（「ほかのエンジンが設定を保存中です」）
+  - OSError: ロックファイルを開けない等、ロック以外の失敗（そのまま送出する）
+
 ## `engine/godot_runner.py`
 
 ### `engine.godot_runner.GodotInvocation`
@@ -700,7 +722,7 @@
 
 - 種類: class
 - シグネチャ: `class MainWindow`
-- 場所: `engine/main_window.py:52`
+- 場所: `engine/main_window.py:55`
 - 責務: エンジンの画面（ホームと作業画面）を切り替え、開いているプロジェクト・直近の読込の失敗・利用者設定を保持する
 - フィールド:
   - root: 親のTkウィンドウ
@@ -709,8 +731,10 @@
   - failure: 直近に読めなかった定義（無ければ None。読込に成功したら消す）
   - project_creator: テンプレートからの作成担当
   - status: 状態表示の変数（ホーム・作業画面・監視が共有する）
-  - settings: 利用者設定（最近のプロジェクトと Godot の場所）
+  - settings: 利用者設定（最近のプロジェクトと Godot の場所）。保存の失敗時もここには変更を当てる
   - _store: 利用者設定の読み書き担当
+  - _pending: 保存に失敗して、まだ保存できていない変更（古い順。次に保存できた時に最新の設定へ当て直す）
+  - _pending_base: _pending を当てる前の設定の控え（保留が無い時は None。保存の失敗時だけ入れ、保存できた時に消す）
   - _monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）
   - _workspace: 作業画面（1つだけ作り、起動・停止の完了確認を切替をまたいで持つ）
   - _home: ホーム画面
@@ -719,7 +743,7 @@
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:133`
+- 場所: `engine/main_window.py:138`
 - 責務: 指定した定義を読み込み、その作業画面にして最近のプロジェクトへ入れる
 - 処理:
   - 1: load_project_manifest で検証して読む
@@ -737,7 +761,7 @@
 
 - 種類: method
 - シグネチャ: `def try_open(self, manifest_path: Path) -> bool`
-- 場所: `engine/main_window.py:146`
+- 場所: `engine/main_window.py:151`
 - 責務: 定義を開き、読めなければホームにパスと理由を出す（起動時・開く・再読込の共通入口）
 - 処理: open_project を呼び、OSError と ValueError は日本語の理由にして失敗として保持し、ホームを表示する
 - 引数:
@@ -748,9 +772,9 @@
 
 - 種類: method
 - シグネチャ: `def show_home(self) -> None`
-- 場所: `engine/main_window.py:163`
-- 責務: 作業画面を離れてホームを表示する
-- 処理: 作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残して、ホームを作り直す
+- 場所: `engine/main_window.py:168`
+- 責務: 作業画面を離れてホームを表示する。ほかのエンジンが足した最近のプロジェクトも出す
+- 処理: 作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残す。設定を読み直してから（保存できていない変更がある時は読み直さない）ホームを作り直す
 - 引数: []
 - 戻り値: []
 - 副作用: 画面の子部品を作り直す。起動したプロセスは止めない
@@ -759,9 +783,9 @@
 
 - 種類: method
 - シグネチャ: `def forget_recent(self, path_text: str) -> None`
-- 場所: `engine/main_window.py:235`
+- 場所: `engine/main_window.py:254`
 - 責務: 最近のプロジェクトの一覧から1件を外す
-- 処理: 設定を更新して保存し、ホームを出し直す。定義のファイルには触れない
+- 処理: 外す変更を最新の設定へ当てて保存し、ホームを出し直す。定義のファイルには触れない
 - 引数:
   - path_text: 外す定義ファイルのパスの文字列
 - 戻り値: []
@@ -771,9 +795,9 @@
 
 - 種類: method
 - シグネチャ: `def set_godot_path(self, path: Path) -> None`
-- 場所: `engine/main_window.py:248`
+- 場所: `engine/main_window.py:266`
 - 責務: 利用者が選んだ Godot の実行ファイルを、使う場所として保存する
-- 処理: ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定し、保存してホームを出し直す
+- 処理: ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定として最新の設定へ当てて保存し、ホームを出し直す
 - 引数:
   - path: 選ばれた実行ファイル
 - 戻り値: []
@@ -783,9 +807,9 @@
 
 - 種類: method
 - シグネチャ: `def reset_godot_path(self) -> None`
-- 場所: `engine/main_window.py:267`
+- 場所: `engine/main_window.py:285`
 - 責務: Godot の場所の指定を消し、自動検出へ戻す
-- 処理: godot_path を未指定にして保存し、ホームを出し直す
+- 処理: godot_path を未指定にする変更を最新の設定へ当てて保存し、ホームを出し直す
 - 引数: []
 - 戻り値: []
 - 副作用: 設定ファイルを書く。画面を作り直す
@@ -2097,7 +2121,7 @@
 
 - 種類: class
 - シグネチャ: `class UserSettings`
-- 場所: `engine/user_settings.py:30`
+- 場所: `engine/user_settings.py:32`
 - 責務: 利用者設定の値を持つ。読み書きは SettingsStore が行う
 - フィールド:
   - recent_projects: 最近開いた定義ファイルの絶対パス（新しい順、同じパスは1つ、最大5件）
@@ -2107,7 +2131,7 @@
 
 - 種類: method
 - シグネチャ: `def remember_project(self, manifest_path: Path) -> UserSettings`
-- 場所: `engine/user_settings.py:42`
+- 場所: `engine/user_settings.py:44`
 - 責務: 指定の定義を最近のプロジェクトの先頭に入れた設定を作る
 - 処理: 同じパス（Windows は大文字小文字を区別しない）を外して先頭に置き、最大件数で切る
 - 引数:
@@ -2118,7 +2142,7 @@
 
 - 種類: method
 - シグネチャ: `def forget_project(self, path_text: str) -> UserSettings`
-- 場所: `engine/user_settings.py:58`
+- 場所: `engine/user_settings.py:60`
 - 責務: 指定の定義を最近のプロジェクトの一覧から外した設定を作る
 - 処理: 同じパスの項目を一覧から取り除く。プロジェクトのファイルには触れない
 - 引数:
@@ -2129,7 +2153,7 @@
 
 - 種類: method
 - シグネチャ: `def with_godot_path(self, godot_path: str | None) -> UserSettings`
-- 場所: `engine/user_settings.py:72`
+- 場所: `engine/user_settings.py:74`
 - 責務: Godot の指定を変えた設定を作る
 - 処理: godot_path だけを置き換える。None にすると自動検出へ戻る
 - 引数:
@@ -2140,7 +2164,7 @@
 
 - 種類: class
 - シグネチャ: `class SettingsStore`
-- 場所: `engine/user_settings.py:177`
+- 場所: `engine/user_settings.py:179`
 - 責務: 利用者設定ファイルを読み、原子的に保存する
 - フィールド:
   - _path: 保存先を指定した場合のパス（None なら利用時に既定の場所を使う）
@@ -2149,7 +2173,7 @@
 
 - 種類: method
 - シグネチャ: `def path(self) -> Path`
-- 場所: `engine/user_settings.py:196`
+- 場所: `engine/user_settings.py:198`
 - 責務: 今の保存先を返す
 - 処理: 指定があればそれを、無ければ既定の場所を返す
 - 引数: []
@@ -2159,7 +2183,7 @@
 
 - 種類: method
 - シグネチャ: `def load(self) -> tuple[UserSettings, str | None]`
-- 場所: `engine/user_settings.py:209`
+- 場所: `engine/user_settings.py:211`
 - 責務: 設定を読む。無い・壊れている時は既定値で動けるようにする
 - 処理:
   - 1: ファイルが無ければ既定値を返す（問題なし）
@@ -2171,24 +2195,52 @@
 
 - 種類: method
 - シグネチャ: `def save(self, settings: UserSettings) -> Path | None`
-- 場所: `engine/user_settings.py:238`
-- 責務: 設定を保存する。壊れたファイルは上書きせず退避してから保存する
+- 場所: `engine/user_settings.py:239`
+- 責務: 設定を保存する。壊れたファイルは上書きせず退避してから保存する。ほかのエンジンの同時の保存を待つ
 - 処理:
   - 1: 保存先のフォルダーを作る
-  - 2: 既存ファイルが読めて形が不正なら、.broken（重なる時は .broken2 ...）へ移す
-  - 3: 既存ファイルが読めない時は何もせず例外にする（壊れていない可能性があるため）
-  - 4: 原子的な書き込みで保存する
+  - 2: 排他ロックを取る（ほかのエンジンの保存が終わるまで待つ）
+  - 3: 既存ファイルの扱い・書込みは _save_locked と同じ（壊れたファイルの退避、原子的な保存）
 - 引数:
   - settings: 保存する設定
 - 戻り値: 壊れたファイルを退避した先のパス（退避しなかった時は None）
-- 副作用: 設定ファイルを書き換える。壊れたファイルを退避する
-- エラー: OSError: 保存・退避・読込の失敗（呼び出し側が理由を表示する）
+- 副作用: 設定ファイルを書き換える。壊れたファイルを退避する。ロックファイルを作る
+- エラー: OSError: 保存・退避・読込・ロックの失敗（呼び出し側が理由を表示する）
+
+### `engine.user_settings.SettingsStore.update`
+
+- 種類: method
+- シグネチャ: `def update(self, change: Callable[[UserSettings], UserSettings], current: UserSettings) -> tuple[UserSettings, Path | None]`
+- 場所: `engine/user_settings.py:262`
+- 責務: 最新の設定を読み、変更を当てて保存する。ほかのエンジンの変更を消さない
+- 処理:
+  - 1: 保存先のフォルダーを作り、排他ロックを取る
+  - 2: 最新のファイルを読む。無い・壊れている・UTF-8 として読めない時は current を元にする（壊れたファイルは保存時に退避される）
+  - 3: 読めない（権限など）時は何も書かず OSError にする
+  - 4: 読んだ設定に change を当て、_save_locked で保存する
+- 引数:
+  - change: 最新の設定を受けて、変更した設定を返す関数（元の値は変えない想定）
+  - current: ファイルが使えない時の元になる設定（呼び出し側のメモリの値）
+- 戻り値: (保存した設定, 退避した先のパス。退避しなかった時は None)
+- 副作用: 設定ファイルを書き換える。壊れたファイルを退避する。ロックファイルを作る
+- エラー: OSError: ロックが取れない・読めない・保存できない時（呼び出し側が理由を表示する）
+
+### `engine.user_settings.SettingsStore.latest`
+
+- 種類: method
+- シグネチャ: `def latest(self) -> UserSettings | None`
+- 場所: `engine/user_settings.py:283`
+- 責務: 今の保存先から最新の設定を読む。読めない時は None にして、呼び出し側のメモリを保てるようにする
+- 処理: ロックを取らずに読む（保存は原子的な差し替えなので途中の内容は見えない）。無い・読めない・形が不正なら None
+- 引数: []
+- 戻り値: 読めた設定（無い・壊れている・読めない時は None）
+- 副作用: なし（読むだけ。通知も出さない）
 
 ### `engine.user_settings.default_settings_path`
 
 - 種類: function
 - シグネチャ: `def default_settings_path() -> Path`
-- 場所: `engine/user_settings.py:87`
+- 場所: `engine/user_settings.py:89`
 - 責務: 利用者設定ファイルの保存先を決める
 - 処理:
   - 1: 環境変数 OBAKE_ENGINE_SETTINGS があれば、そのパスを使う
@@ -2201,7 +2253,7 @@
 
 - 種類: function
 - シグネチャ: `def describe_json_error(exc: json.JSONDecodeError) -> str`
-- 場所: `engine/user_settings.py:122`
+- 場所: `engine/user_settings.py:124`
 - 責務: JSON の解析失敗を、利用者に分かる位置付きの日本語にする
 - 処理: 行と列（1始まり）を使って文を作る
 - 引数:
