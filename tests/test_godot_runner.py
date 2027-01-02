@@ -37,6 +37,46 @@ class GodotRunnerTests(unittest.TestCase):
         self.executable = Path(self.temp.name) / "Godot with spaces.exe"
         self.executable.touch()
 
+    # {
+    #   "責務": "画面向けの日本語の文が種類ごとに変わり、CLI が使う英語の例外文は変わらないことを確かめる",
+    #   "処理": "種類を指定した例外を作って describe_missing_godot を比べ、自動検出の例外文は従来どおりか確かめる",
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def test_missing_godot_is_described_in_japanese_by_kind(self) -> None:
+        auto = godot_runner.GodotNotFoundError("Godot 4 not found", kind="auto")
+        self.assertEqual(
+            godot_runner.describe_missing_godot(auto),
+            "Godot 4 が見つかりません。エンジンのホームにある「Godot の場所」の「変更」で、実行ファイルを選んでください",
+        )
+        env = godot_runner.GodotNotFoundError("x", kind="env", path=self.executable)
+        self.assertEqual(
+            godot_runner.describe_missing_godot(env),
+            f"環境変数 GODOT_BIN が指すファイルがありません: {self.executable}",
+        )
+        saved = godot_runner.GodotNotFoundError("x", kind="settings", path=self.executable)
+        self.assertEqual(
+            godot_runner.describe_missing_godot(saved),
+            f"利用者設定の Godot が見つかりません: {self.executable}。エンジンのホームにある「自動検出に戻す」で直せます",
+        )
+        other = godot_runner.GodotNotFoundError("Godot executable does not exist", kind="arg")
+        self.assertEqual(
+            godot_runner.describe_missing_godot(other), "Godot executable does not exist"
+        )
+
+    def test_cli_message_for_missing_automatic_godot_stays_english(self) -> None:
+        with (
+            patch.dict(os.environ, {"PATH": self.temp.name}),
+            patch.dict(os.environ, {}, clear=False),
+        ):
+            os.environ.pop("GODOT_BIN", None)
+            with self.assertRaises(godot_runner.GodotNotFoundError) as caught:
+                godot_runner.choose_godot(use_user_settings=False)
+        self.assertEqual(caught.exception.kind, "auto")
+        self.assertEqual(
+            str(caught.exception), "Godot 4 not found; set GODOT_BIN or pass --godot-bin"
+        )
+
     def test_explicit_executable_overrides_environment(self) -> None:
         with patch.dict(os.environ, {"GODOT_BIN": "missing.exe"}):
             self.assertEqual(godot_runner.resolve_godot(self.executable), self.executable.resolve())

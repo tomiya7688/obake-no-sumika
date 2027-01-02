@@ -13,6 +13,7 @@ from engine.event_repository import EventRepository
 from engine.placement_repository import PlacementRepository
 from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
+from engine.scroll_frame import open_within_screen
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DECK_PATH = PROJECT_DIR / "conversations.json"
@@ -95,8 +96,9 @@ class ConversationEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("おばけの住処・会話エディタ")
-        self.root.geometry("1180x680")
         self.root.minsize(960, 560)
+        # 小さい画面では画面に収めて上端に置く（最小サイズを設定した後に開く）
+        open_within_screen(self.root, 1180, 680)
         ui_theme.apply(self.root)
         self.data = CONVERSATION_REPOSITORY.load_editable()
         self.load_problems = CONVERSATION_REPOSITORY.load_problems()
@@ -250,7 +252,7 @@ class ConversationEditor:
         needed = 24 + left + middle + right
         self.root.minsize(max(960, needed), 560)
         if needed > 1180:
-            self.root.geometry(f"{needed}x680")
+            open_within_screen(self.root, needed, 680)
 
     def conversation_label(self, item: dict) -> str:
         parts = [self.step_label(step) for step in item["steps"][:2]]
