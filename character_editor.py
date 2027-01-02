@@ -13,6 +13,7 @@ from engine.character_definition import CharacterDefinition
 from engine.character_repository import CharacterRepository
 from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
+from engine.scroll_frame import open_within_screen
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CHARACTER_PATH = PROJECT_DIR / "characters.json"
@@ -28,8 +29,9 @@ class CharacterEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("おばけの住処・キャラクターエディター")
-        self.root.geometry("920x620")
         self.root.minsize(820, 560)
+        # 小さい画面では画面に収めて上端に置く（最小サイズを設定した後に開く）
+        open_within_screen(self.root, 920, 620)
         ui_theme.apply(self.root)
         self.repository = CharacterRepository(
             PROJECT_DIR,

@@ -1972,7 +1972,7 @@
 
 - 種類: class
 - シグネチャ: `class ScrollFrame(ttk.Frame)`
-- 場所: `engine/scroll_frame.py:34`
+- 場所: `engine/scroll_frame.py:38`
 - 責務: ScrollFrame: ウィンドウが小さい時だけスクロールバーを出す枠。中身は body に置く
 - フィールド:
   - canvas: スクロールさせる描画面
@@ -1984,7 +1984,7 @@
 
 - 種類: method
 - シグネチャ: `def scrollbar_visible(self) -> bool`
-- 場所: `engine/scroll_frame.py:66`
+- 場所: `engine/scroll_frame.py:70`
 - 責務: scrollbar_visible: 縦のスクロールバーが今出ているかを返す
 - 処理:
   - 1: 表示状態の記録の v を返す
@@ -1996,7 +1996,7 @@
 
 - 種類: method
 - シグネチャ: `def hscrollbar_visible(self) -> bool`
-- 場所: `engine/scroll_frame.py:82`
+- 場所: `engine/scroll_frame.py:86`
 - 責務: hscrollbar_visible: 横のスクロールバーが今出ているかを返す
 - 処理:
   - 1: 表示状態の記録の h を返す
@@ -2008,11 +2008,41 @@
 
 - 種類: function
 - シグネチャ: `def fit_to_body(scroll: ScrollFrame) -> None`
-- 場所: `engine/scroll_frame.py:174`
+- 場所: `engine/scroll_frame.py:178`
 - 責務: ScrollFrame の要求サイズを中身に合わせ、ウィンドウが中身の大きさで開くようにする
 - 処理: 中身の要求サイズを調べ、画面に入る高さまでを描画面の要求サイズにする。超える分はスクロールで届く。中身を作り終えた後に呼ぶ
 - 引数:
   - scroll: 中身を置き終えた ScrollFrame
+- 戻り値: []
+
+### `engine.scroll_frame.opening_geometry`
+
+- 種類: function
+- シグネチャ: `def opening_geometry(width: int, height: int, min_width: int, min_height: int, screen_width: int, screen_height: int) -> str`
+- 場所: `engine/scroll_frame.py:190`
+- 責務: 窓を画面に収まる大きさと位置で開くための geometry 文字列を計算する（Tk に触れない純粋な計算）
+- 処理: 高さと幅を最小サイズと画面の余白の内に収める。画面に余裕があれば位置を OS に任せ、余裕がなければ上端に寄せて左右中央に置く
+- 引数:
+  - width: 希望の幅(px)
+  - height: 希望の高さ(px)
+  - min_width: 最小の幅(px)
+  - min_height: 最小の高さ(px)
+  - screen_width: 画面の幅(px)
+  - screen_height: 画面の高さ(px)
+- 戻り値:
+  - geometry: Tk の geometry 文字列（'幅x高さ' または '幅x高さ+x+y'）
+
+### `engine.scroll_frame.open_within_screen`
+
+- 種類: function
+- シグネチャ: `def open_within_screen(window: tk.Tk | tk.Toplevel, width: int, height: int) -> None`
+- 場所: `engine/scroll_frame.py:213`
+- 責務: 窓を画面に収まる大きさと位置で開く
+- 処理: 窓の最小サイズと画面の大きさを読み、opening_geometry の結果を geometry へ渡す。minsize を設定した後に呼ぶ
+- 引数:
+  - window: 開く窓（Tk root または Toplevel）
+  - width: 希望の幅(px)
+  - height: 希望の高さ(px)
 - 戻り値: []
 
 ## `engine/template_dialog.py`

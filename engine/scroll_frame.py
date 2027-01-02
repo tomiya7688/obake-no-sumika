@@ -18,6 +18,10 @@ SHIFT_MASK = 0x1
 CONTROL_MASK = 0x4
 # 画面の高さから引く余白（タイトルバー・タスクバー・状態表示の分）
 SCREEN_MARGIN = 160
+# 開く時に画面の高さから引く分。タイトルバー約31px＋タスクバー約40px＋余裕。
+WINDOW_MARGIN = 80
+# 開く時に画面の幅から引く分。左右の枠（ウィンドウの縁）の合計。
+BORDER_WIDTH = 16
 
 
 # {
@@ -176,6 +180,47 @@ def fit_to_body(scroll: ScrollFrame) -> None:
     limit = scroll.winfo_screenheight() - SCREEN_MARGIN
     scroll.canvas.configure(
         width=scroll.body.winfo_reqwidth(), height=min(scroll.body.winfo_reqheight(), limit)
+    )
+
+
+# {"責務": "窓を画面に収まる大きさと位置で開くための geometry 文字列を計算する（Tk に触れない純粋な計算）",
+#  "処理": "高さと幅を最小サイズと画面の余白の内に収める。画面に余裕があれば位置を OS に任せ、余裕がなければ上端に寄せて左右中央に置く",
+#  "引数": ["width: 希望の幅(px)", "height: 希望の高さ(px)", "min_width: 最小の幅(px)", "min_height: 最小の高さ(px)", "screen_width: 画面の幅(px)", "screen_height: 画面の高さ(px)"],
+#  "戻り値": ["geometry: Tk の geometry 文字列（'幅x高さ' または '幅x高さ+x+y'）"]}
+def opening_geometry(
+    width: int,
+    height: int,
+    min_width: int,
+    min_height: int,
+    screen_width: int,
+    screen_height: int,
+) -> str:
+    # 高さは画面の余白の内に収め、最小の高さより小さくはしない（画面が小さい時は最小を優先）
+    fit_height = max(min_height, min(height, screen_height - WINDOW_MARGIN))
+    fit_width = max(min_width, min(width, screen_width - BORDER_WIDTH))
+    # 画面に余裕があれば、従来どおり位置は OS に任せる
+    if height <= screen_height - SCREEN_MARGIN and width <= screen_width - BORDER_WIDTH:
+        return f"{fit_width}x{fit_height}"
+    # 余裕がなければ上端に寄せ、左右中央に置く（下がはみ出さないようにする）
+    x = max(0, (screen_width - fit_width - BORDER_WIDTH) // 2)
+    return f"{fit_width}x{fit_height}+{x}+0"
+
+
+# {"責務": "窓を画面に収まる大きさと位置で開く",
+#  "処理": "窓の最小サイズと画面の大きさを読み、opening_geometry の結果を geometry へ渡す。minsize を設定した後に呼ぶ",
+#  "引数": ["window: 開く窓（Tk root または Toplevel）", "width: 希望の幅(px)", "height: 希望の高さ(px)"],
+#  "戻り値": []}
+def open_within_screen(window: tk.Tk | tk.Toplevel, width: int, height: int) -> None:
+    min_width, min_height = window.minsize()
+    window.geometry(
+        opening_geometry(
+            width,
+            height,
+            min_width,
+            min_height,
+            window.winfo_screenwidth(),
+            window.winfo_screenheight(),
+        )
     )
 
 
