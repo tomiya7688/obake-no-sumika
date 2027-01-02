@@ -14,7 +14,7 @@ from engine.pixel_object_repository import PixelObjectRepository
 from engine.placement_repository import PlacementRepository, normalize_tag
 from engine.playtest_ui import PlaytestLauncher
 from engine.room_repository import RoomRepository
-from engine.scroll_frame import ScrollFrame
+from engine.scroll_frame import ScrollFrame, open_within_screen
 
 PROJECT_DIR = Path(__file__).resolve().parent
 OBJECT_DIR = PROJECT_DIR / "objects"
@@ -167,10 +167,11 @@ class ObjectEditor:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("おばけの住処　オブジェクトエディター")
-        self.root.geometry("1380x860")
         # 最小高さは768pxの画面の作業領域（約728px）に、タイトルバー約31pxを足した分へ収まる値にする（Issue #131）。
         # 幅は変えない。高さが足りないぶんは ScrollFrame のスクロールで全ボタンへ届く。
         self.root.minsize(1160, 680)
+        # 小さい画面では画面に収めて上端に置く（最小サイズを設定した後に開く）
+        open_within_screen(self.root, 1380, 860)
         ui_theme.apply(self.root)
 
         self.canvas_size = 32
