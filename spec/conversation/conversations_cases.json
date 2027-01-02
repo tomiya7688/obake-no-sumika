@@ -61,6 +61,22 @@
       "strict_ok": true
     },
     {
+      "id": "save_explicit_integer_weight_and_known_fields_only",
+      "input": [{"weight": 2.0, "memo": "editor metadata", "steps": [
+        {"type": "say", "speaker": "kadoka", "text": "  「こんにちは」  ", "note": "extra field"}
+      ]}],
+      "loaded": [{"weight": 2, "steps": [
+        {"type": "say", "speaker": "kadoka", "text": "「こんにちは」"}
+      ]}],
+      "strict_ok": true
+    },
+    {
+      "id": "late_invalid_conversation_rejects_entire_save",
+      "input": [{"steps": [{"text": "valid first"}]}, {"steps": [{"type": "dance"}]}],
+      "loaded": [{"weight": 1, "steps": [{"type": "say", "speaker": "maru", "text": "valid first"}]}],
+      "strict_ok": false
+    },
+    {
       "id": "invalid_weight_tolerated_but_strict_rejected",
       "input": [{"weight": "heavy", "steps": [{"text": "a"}]}, {"weight": true, "steps": [{"text": "b"}]}],
       "loaded": [

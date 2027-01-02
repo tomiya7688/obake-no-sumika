@@ -1,6 +1,6 @@
-# 会話デッキ読込契約
+# 会話デッキ読込・保存契約
 
-目的: 言語実装が `conversations.json` を同じ規則で正規化するための共通契約です。状態: Python版（`engine/conversation_repository.py`）が参照実装です。Godot版（`godot/scripts/conversation_deck.gd`）も、共有ケース14件すべてで同じ正規化結果になります。関連: [共通ケース](conversations_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
+目的: 言語実装が `conversations.json` を同じ規則で読込・保存するための共通契約です。状態: Python版（`engine/conversation_repository.py`）が読込・保存の参照実装です。Godot版（`godot/scripts/conversation_deck.gd`）の照合範囲は読込です。関連: [共通ケース](conversations_cases.json)、[移植・配布時の共有契約](../../docs/context/portability.md)。
 
 ## 入力と文脈
 
@@ -36,13 +36,22 @@
 | 読込（ゲーム実行時） | 不正な段階は捨てる。段階が残らない会話は捨てる。`weight` が数値でなければ1。ファイルが読めない・JSONでない・最上位が配列でないなら会話0件 |
 | 厳密検証（エディター保存） | 不正な段階・会話・非数値の `weight` はすべて拒否する。会話が0件でも拒否する |
 
+## エディター保存と再読込
+
+保存対象はプロジェクトの会話デッキです。ゲーム実行中の進行状況・キャラクター状態のセーブデータ形式は未定義です。
+
+- 厳密検証を全件に行い、会話配列を受理した場合だけ既存ファイルを置き換える。途中の会話で検証に失敗しても既存ファイルの内容を保持する。
+- UTF-8 JSONの配列として保存する。会話は `weight` と `steps`、段階は「段階の正規化」表に従う正規化済みのフィールドを持つ。旧形式や未知の追加フィールドは書き出さず、会話と段階の順序を保持する。
+- 保存結果を同じ許可IDで再読込すると、正規化済みの会話デッキと一致する。そのデッキを再保存してもJSONとしての内容は変わらない。JSONの字下げ、改行形式、キー順序、文字のエスケープ方法の一致は要求しない。
+- Python版では検証後に同じディレクトリの一時ファイルへ書き出し、置換する。I/O障害や同時保存時の競合処理は共有契約の対象外とする。
+
 ## 言語非依存のテストケース
 
-[conversations_cases.json](conversations_cases.json) に、許可ID、入力、期待する正規化結果（寛容読込）と厳密検証の可否を置きます。Pythonは `tests/test_portable_conversation_contract.py` で検証します。対象外（未保証）: 巨大数・NaN・無限大の `weight`、文字列でない `text` / `tag` / ID（実装は文字列化して検証するが、他言語に同じ変換を要求しない。共有ケースにも含めない）。
+[conversations_cases.json](conversations_cases.json) に、許可ID、入力、期待する正規化結果（`loaded`）と厳密検証の可否（`strict_ok`）を置きます。配列を保存する場合、`strict_ok` が真なら `loaded` が保存結果と再読込結果の期待値になり、偽なら既存ファイルを保持します。最上位が配列でない入力は読込診断で検証します。Pythonは `tests/test_portable_conversation_contract.py` で読込と保存を検証します。Godotは同じケースの読込のみを検証します。対象外（未保証）: 巨大数・NaN・無限大の `weight`、文字列でない `text` / `tag` / ID（実装は文字列化して検証するが、他言語に同じ変換を要求しない。共有ケースにも含めない）。
 
 ## Godot版との一致
 
-Godot版の読込は、Python版の寛容読込（ゲーム実行時）と同じ規則で正規化し、共有ケース14件すべてで結果が一致します。不正な段階を捨てる、段階が残らない会話を捨てる、`weight` を1〜999にする、旧形式を `speaker_ids` の順に段階へ直す、最上位が配列でなければ会話0件、といった規則も同じです。許可ID（`speaker_ids` `actor_ids`）は呼び出し側が渡し、先頭が既定の話者・行為者になります（Godot版の既定は `kadoka` / `maru` の順）。
+Godot版の読込は、Python版の寛容読込（ゲーム実行時）と同じ規則で正規化し、共有ケース16件すべてで結果が一致します。不正な段階を捨てる、段階が残らない会話を捨てる、`weight` を1〜999にする、旧形式を `speaker_ids` の順に段階へ直す、最上位が配列でなければ会話0件、といった規則も同じです。許可ID（`speaker_ids` `actor_ids`）は呼び出し側が渡し、先頭が既定の話者・行為者になります（Godot版の既定は `kadoka` / `maru` の順）。
 
 契約の外で、Godot版の実行ランタイムに固有の扱いが2つあります。どちらも、契約どおりに正規化した結果（`normalized`）には含めたまま、**実行する会話（`cards`）から除外**します。
 
