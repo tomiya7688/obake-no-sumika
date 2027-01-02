@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +12,8 @@ sys.path.insert(0, str(PROJECT_DIR))
 from tests.tk_support import require_tk
 
 require_tk()
+
+import tkinter as tk
 
 from engine import godot_runner, scroll_frame
 from engine.main_window import MainWindow
@@ -275,6 +276,23 @@ class TwoEnginesTests(HomeSupport):
             self.store.load()[0].recent_projects,
             (str(BUNDLED.resolve()), str(other.resolve())),
         )
+
+    def test_failed_changes_are_applied_once_to_the_saved_list_when_the_file_was_missing(self):
+        saved_five = tuple(str(self.temp / f"x{i}" / "engine_project.json") for i in range(1, 6))
+        added = self.temp / "a" / "engine_project.json"
+        later = self.temp / "b" / "engine_project.json"
+        self.store.update(lambda _: UserSettings(recent_projects=saved_five), UserSettings())
+        window = MainWindow(self.root)
+        self.store.path.unlink()
+        with patch.object(SettingsStore, "update", side_effect=OSError("blocked")):
+            window._remember(added)
+            window.forget_recent(str(added))
+            window._remember(later)
+            failing = window.settings.recent_projects
+        window.reset_godot_path()
+        expected = (str(later), *saved_five[:4])
+        self.assertEqual(self.store.load()[0].recent_projects, expected)
+        self.assertEqual(failing, expected)
 
 
 if __name__ == "__main__":

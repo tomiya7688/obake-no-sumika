@@ -46,6 +46,7 @@ def _read_name(path: Path) -> str | None:
 #       "settings: 利用者設定（最近のプロジェクトと Godot の場所）。保存の失敗時もここには変更を当てる",
 #       "_store: 利用者設定の読み書き担当",
 #       "_pending: 保存に失敗して、まだ保存できていない変更（古い順。次に保存できた時に最新の設定へ当て直す）",
+#       "_pending_base: _pending を当てる前の設定の控え（保留が無い時は None。保存の失敗時だけ入れ、保存できた時に消す）",
 #       "_monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）",
 #       "_workspace: 作業画面（1つだけ作り、起動・停止の完了確認を切替をまたいで持つ）",
 #       "_home: ホーム画面"
@@ -87,6 +88,7 @@ class MainWindow:
         self._store = settings_store or SettingsStore()
         self._notices: list[str] = []
         self._pending: list[Callable[[UserSettings], UserSettings]] = []
+        self._pending_base: UserSettings | None = None
         self.settings, problem = self._store.load()
         if problem is not None:
             # 状態表示は基になる文（準備できました）に残し、知らせは最後に1回だけ足す
@@ -291,14 +293,18 @@ class MainWindow:
     #   "処理": [
     #     "1: 保存できていない変更（_pending）と今回の変更を、古い順に最新の設定へ当てて保存する（SettingsStore.update）",
     #     "2: 成功したら、保存した設定を settings にし、保留を空にする。退避があれば知らせを残す",
-    #     "3: 失敗（OSError）したら、今回の変更を保留に残し、settings には今回の変更だけを当てる（保留の分は既にメモリにある）"
+    #     "3: 失敗（OSError）したら、今回の変更を保留に残し、settings には今回の変更だけを当てる（保留の分は既にメモリにある）。保留が空だった時だけ、今回の変更を当てる前の設定を _pending_base に控える",
+    #     "4: 次の保存では、保留がある時は _pending_base へ保留と今回の変更を当てる（settings を元にすると保留を二重に当ててしまうため）。保留が無い時は settings へ当てる",
+    #     "5: 成功したら保留と _pending_base を空にする"
     #   ],
     #   "引数": {"change": "最新の設定に当てる変更（純粋な関数）"},
     #   "戻り値": "保存できなければ理由の文。成功なら None",
-    #   "副作用": "設定ファイルを書く。settings と保留を更新する"
+    #   "副作用": "設定ファイルを書く。settings・保留・_pending_base を更新する"
     # }
     def _update(self, change: Callable[[UserSettings], UserSettings]) -> str | None:
         changes = [*self._pending, change]
+        # 保留がある時は、保留を当てる前の控えを元にして二重に当てないようにする
+        fallback = self._pending_base if self._pending_base is not None else self.settings
 
         def apply_all(base: UserSettings) -> UserSettings:
             for item in changes:
@@ -306,12 +312,15 @@ class MainWindow:
             return base
 
         try:
-            settings, moved = self._store.update(apply_all, self.settings)
+            settings, moved = self._store.update(apply_all, fallback)
         except OSError as exc:
+            if not self._pending:
+                self._pending_base = self.settings
             self._pending = changes
             self.settings = change(self.settings)
             return f"設定を保存できませんでした（{exc}）。エンジンの操作は続けられます"
         self._pending = []
+        self._pending_base = None
         self.settings = settings
         if moved is not None:
             self._notices.append(f"壊れた設定を {moved.name} に退避しました")

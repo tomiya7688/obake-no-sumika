@@ -722,7 +722,7 @@
 
 - 種類: class
 - シグネチャ: `class MainWindow`
-- 場所: `engine/main_window.py:54`
+- 場所: `engine/main_window.py:55`
 - 責務: エンジンの画面（ホームと作業画面）を切り替え、開いているプロジェクト・直近の読込の失敗・利用者設定を保持する
 - フィールド:
   - root: 親のTkウィンドウ
@@ -734,6 +734,7 @@
   - settings: 利用者設定（最近のプロジェクトと Godot の場所）。保存の失敗時もここには変更を当てる
   - _store: 利用者設定の読み書き担当
   - _pending: 保存に失敗して、まだ保存できていない変更（古い順。次に保存できた時に最新の設定へ当て直す）
+  - _pending_base: _pending を当てる前の設定の控え（保留が無い時は None。保存の失敗時だけ入れ、保存できた時に消す）
   - _monitor: 起動の終了監視と予約の取り消し（画面の切替をまたいで持ち続ける）
   - _workspace: 作業画面（1つだけ作り、起動・停止の完了確認を切替をまたいで持つ）
   - _home: ホーム画面
@@ -742,7 +743,7 @@
 
 - 種類: method
 - シグネチャ: `def open_project(self, manifest_path: Path) -> None`
-- 場所: `engine/main_window.py:136`
+- 場所: `engine/main_window.py:138`
 - 責務: 指定した定義を読み込み、その作業画面にして最近のプロジェクトへ入れる
 - 処理:
   - 1: load_project_manifest で検証して読む
@@ -760,7 +761,7 @@
 
 - 種類: method
 - シグネチャ: `def try_open(self, manifest_path: Path) -> bool`
-- 場所: `engine/main_window.py:149`
+- 場所: `engine/main_window.py:151`
 - 責務: 定義を開き、読めなければホームにパスと理由を出す（起動時・開く・再読込の共通入口）
 - 処理: open_project を呼び、OSError と ValueError は日本語の理由にして失敗として保持し、ホームを表示する
 - 引数:
@@ -771,7 +772,7 @@
 
 - 種類: method
 - シグネチャ: `def show_home(self) -> None`
-- 場所: `engine/main_window.py:166`
+- 場所: `engine/main_window.py:168`
 - 責務: 作業画面を離れてホームを表示する。ほかのエンジンが足した最近のプロジェクトも出す
 - 処理: 作業画面の準備と状態確認を取り消し、起動済みの監視と完了確認は残す。設定を読み直してから（保存できていない変更がある時は読み直さない）ホームを作り直す
 - 引数: []
@@ -782,7 +783,7 @@
 
 - 種類: method
 - シグネチャ: `def forget_recent(self, path_text: str) -> None`
-- 場所: `engine/main_window.py:252`
+- 場所: `engine/main_window.py:254`
 - 責務: 最近のプロジェクトの一覧から1件を外す
 - 処理: 外す変更を最新の設定へ当てて保存し、ホームを出し直す。定義のファイルには触れない
 - 引数:
@@ -794,7 +795,7 @@
 
 - 種類: method
 - シグネチャ: `def set_godot_path(self, path: Path) -> None`
-- 場所: `engine/main_window.py:264`
+- 場所: `engine/main_window.py:266`
 - 責務: 利用者が選んだ Godot の実行ファイルを、使う場所として保存する
 - 処理: ファイルが無ければ保存せず状態表示に出す。あれば絶対パスを設定として最新の設定へ当てて保存し、ホームを出し直す
 - 引数:
@@ -806,7 +807,7 @@
 
 - 種類: method
 - シグネチャ: `def reset_godot_path(self) -> None`
-- 場所: `engine/main_window.py:283`
+- 場所: `engine/main_window.py:285`
 - 責務: Godot の場所の指定を消し、自動検出へ戻す
 - 処理: godot_path を未指定にする変更を最新の設定へ当てて保存し、ホームを出し直す
 - 引数: []
