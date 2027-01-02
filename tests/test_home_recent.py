@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
 
@@ -189,6 +190,90 @@ class RepairTests(HomeSupport):
             MainWindow(self.root)
         self.assertIn(
             f"環境変数 GODOT_BIN が指すファイルがありません: {missing.resolve()}", self.labels()
+        )
+
+
+# {
+#   "責務": "二つのエンジンの画面が同じ利用者設定を使う時に、互いの最近のプロジェクトを消さず、保存の失敗後も一覧を保つことを確かめる",
+#   "フィールド": []
+# }
+class TwoEnginesTests(HomeSupport):
+    """同じ設定ファイルを指す二つの画面を、一時フォルダーの設定で確かめる。"""
+
+    def setUp(self):
+        super().setUp()
+        self.store = SettingsStore(self.temp / "settings.json")
+        env = patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("GODOT_BIN", None)
+        self.other_root = tk.Tk()
+        self.other_root.withdraw()
+        self.addCleanup(self.other_root.destroy)
+
+    def labels(self):
+        return [label.cget("text") for label in widgets(self.root, "TLabel")]
+
+    def other_project(self):
+        """読める別のプロジェクトの定義を一時フォルダーに作る。"""
+        folder = self.temp / "other-game"
+        folder.mkdir()
+        (folder / "game.py").write_text("", encoding="utf-8")
+        manifest = folder / "engine_project.json"
+        manifest.write_text(
+            json.dumps({"schema_version": 1, "name": "別のゲーム", "entrypoint": "game.py"}),
+            encoding="utf-8",
+        )
+        return manifest
+
+    def test_a_project_opened_in_one_window_is_listed_on_the_other_home(self):
+        other = self.other_project()
+        first = MainWindow(self.root)
+        second = MainWindow(self.other_root)
+        self.assertTrue(first.try_open(other))
+        second.show_home()
+        self.assertIn("別のゲーム", texts(self.other_root))
+        self.assertIn(str(other.resolve()), second.settings.recent_projects)
+
+    def test_the_other_windows_change_is_not_lost_when_this_window_saves(self):
+        other = self.other_project()
+        first = MainWindow(self.root)
+        second = MainWindow(self.other_root)
+        self.assertTrue(first.try_open(other))
+        second.reset_godot_path()
+        self.assertEqual(self.store.load()[0].recent_projects, (str(other.resolve()),))
+
+    def test_the_home_keeps_memory_when_the_file_is_broken_and_adds_no_notice(self):
+        window = MainWindow(self.root)
+        self.assertTrue(window.try_open(BUNDLED))
+        self.store.path.write_text("{", encoding="utf-8")
+        window.show_home()
+        self.assertIn(load_project_manifest(BUNDLED).name, texts(self.root))
+        self.assertNotIn("既定値で動きます", window.status.get())
+
+    def test_the_list_in_memory_survives_a_failed_save(self):
+        window = MainWindow(self.root)
+        self.assertTrue(window.try_open(BUNDLED))
+        blocker = self.temp / "blocked"
+        blocker.write_text("file", encoding="utf-8")
+        with patch.dict(os.environ, {SETTINGS_ENV: str(blocker / "settings.json")}):
+            window.reset_godot_path()
+            self.assertIn("設定を保存できませんでした", window.status.get())
+            window.show_home()
+            self.assertIn(load_project_manifest(BUNDLED).name, texts(self.root))
+
+    def test_a_change_that_failed_to_save_is_written_with_the_next_save(self):
+        other = self.other_project()
+        window = MainWindow(self.root)
+        blocker = self.temp / "blocked"
+        blocker.write_text("file", encoding="utf-8")
+        with patch.dict(os.environ, {SETTINGS_ENV: str(blocker / "settings.json")}):
+            self.assertTrue(window.try_open(other))
+        self.assertFalse(self.store.path.exists())
+        self.assertTrue(window.try_open(BUNDLED))
+        self.assertEqual(
+            self.store.load()[0].recent_projects,
+            (str(BUNDLED.resolve()), str(other.resolve())),
         )
 
 
